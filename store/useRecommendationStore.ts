@@ -13,6 +13,7 @@ import type {
   ReplayRecommendationRunResponse,
 } from '@/types/api';
 import { generateUuidV4 } from '@/utils/uuid';
+import { onLogout } from '@/store/useAuthStore';
 import type {
   FeedbackActionType,
   FeedbackLogEntry,
@@ -1412,13 +1413,17 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       ]);
 
       const state = get();
+      // Chỉ dùng lại run đang giữ nếu nó thuộc CHÍNH meetup này. Phải so với `prev` (trước khi set
+      // activeMeetupId ở trên) — so với `state` luôn đúng → lấy nhầm run của meetup khác → 404.
       const candidateRunId =
         explicitRunId && UUID_REGEX.test(explicitRunId)
           ? explicitRunId
           : meetup.chosenRunId ??
-            (state.activeMeetupId === meetupId && UUID_REGEX.test(state.runId)
-              ? state.runId
-              : undefined);
+            // FE-12: run hiện tại của meetup (đề xuất BE) → mọi thành viên xem/vote cùng một run, không tạo run riêng
+            (meetup.latestRecommendationRunId && UUID_REGEX.test(meetup.latestRecommendationRunId)
+              ? meetup.latestRecommendationRunId
+              : undefined) ??
+            (isSameMeetup && UUID_REGEX.test(prev.runId) ? prev.runId : undefined);
 
       let run: RecommendationRunResponse;
       if (candidateRunId) {
@@ -2181,3 +2186,10 @@ export function selectComputedRecommendations(state: RecommendationState): {
   return { places: sorted, runWarnings };
 }
 
+/**
+ * Trạng thái ban đầu (kể cả action) — chụp ngay sau khi tạo store.
+ * Phiên kết thúc → trả store về ban đầu: không để phiếu vote, yêu thích, cache AI, run của tài khoản trước
+ * hiện sang tài khoản đăng nhập sau (vd. B thấy "Phiếu của bạn" là phiếu của A).
+ */
+const INITIAL_RECOMMENDATION_STATE = useRecommendationStore.getState();
+onLogout(() => useRecommendationStore.setState(INITIAL_RECOMMENDATION_STATE, true));

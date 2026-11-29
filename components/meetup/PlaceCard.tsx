@@ -7,6 +7,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
+import { CheckCircle2, Flag, Sparkles, Vote } from 'lucide-react-native';
+import { Badge } from '@/components/common/Badge';
 import type {
   RecommendationPlaceItem,
   RoutingPreference,
@@ -88,25 +90,15 @@ export function PlaceCard({
           <View style={styles.rankRow}>
             <Text style={styles.rank}>#{place.rank}</Text>
             {place.voteCount > 0 && (
-              <View style={[styles.statusBadge, { backgroundColor: colors.infoLight }]}>
-                <Text style={[styles.statusBadgeText, { color: colors.info }]}>
-                  🗳️ {t('fe2.recommendation.vote_count_badge', { count: place.voteCount })}
-                </Text>
-              </View>
+              <Badge
+                label={t('fe2.recommendation.vote_count_badge', { count: place.voteCount })}
+                tone="info"
+                icon={Vote}
+              />
             )}
-            {isFinalized && (
-              <View style={[styles.statusBadge, { backgroundColor: colors.successLight }]}>
-                <Text style={[styles.statusBadgeText, { color: colors.success }]}>
-                  {t('fe2.recommendation.finalized_badge')}
-                </Text>
-              </View>
-            )}
+            {isFinalized && <Badge label={t('fe2.recommendation.finalized_badge')} tone="success" icon={Flag} />}
             {!isFinalized && isVoted && (
-              <View style={[styles.statusBadge, { backgroundColor: colors.primaryLight }]}>
-                <Text style={[styles.statusBadgeText, { color: colors.primary }]}>
-                  {t('fe2.recommendation.voted_badge')}
-                </Text>
-              </View>
+              <Badge label={t('fe2.recommendation.voted_badge')} tone="primary" icon={CheckCircle2} />
             )}
           </View>
           <Text style={styles.name} numberOfLines={2}>
@@ -355,6 +347,7 @@ export function PlaceCard({
         style={[styles.whyBtn, { borderTopColor: colors.divider }]}
         onPress={handleWhyPress}
       >
+        <Sparkles size={14} color={colors.purple} />
         <Text style={[styles.whyBtnText, { color: colors.purple }]}>
           {t('fe2.recommendation.why_button')}
         </Text>
@@ -379,12 +372,6 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
     header: { flexDirection: 'row', gap: 8, marginBottom: 8 },
     rankRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     rank: { fontSize: 12, color: c.placeholder, fontWeight: '700' },
-    statusBadge: {
-      borderRadius: 6,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-    },
-    statusBadgeText: { fontSize: 10, fontWeight: '700' },
     name: { fontSize: 16, fontWeight: '700', color: c.text, marginTop: 2 },
     address: { fontSize: 12, color: c.placeholder, marginTop: 2 },
     scaleBadge: {
@@ -441,6 +428,13 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       paddingVertical: 2,
     },
     tagPillText: { fontSize: 10, fontWeight: '700' },
-    whyBtn: { borderTopWidth: 1, paddingTop: 10, alignItems: 'center' },
+    whyBtn: {
+      borderTopWidth: 1,
+      paddingTop: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
     whyBtnText: { fontSize: 13, fontWeight: '600' },
   });

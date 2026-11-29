@@ -27,6 +27,11 @@ const seedAccounts: MockAccount[] = [
     user: { id: 'u1', email: 'user@meetup.dev', displayName: 'Người dùng Demo', avatarUrl: null, role: 'user', shareLocation: true },
     password: MOCK_PASSWORD,
   },
+  // Lan: người tạo nhiều meetup mẫu (mockMeetupServer) và là bạn của user@meetup.dev → test 2 tài khoản thật
+  {
+    user: { id: 'u-lan', email: 'lan@meetup.dev', displayName: 'Trần Thị Lan', avatarUrl: null, role: 'user', shareLocation: false },
+    password: MOCK_PASSWORD,
+  },
   {
     user: { id: 'admin-1', email: 'admin@meetup.dev', displayName: 'Admin', avatarUrl: null, role: 'admin', shareLocation: false },
     password: MOCK_PASSWORD,
@@ -54,6 +59,7 @@ const SERVER_ERROR_EMAIL = 'error500@meetup.dev';
 
 export const MOCK_ACCOUNTS_HINT = [
   `user@meetup.dev / ${MOCK_PASSWORD}`,
+  `lan@meetup.dev / ${MOCK_PASSWORD} (bạn của user, tạo nhiều meetup mẫu)`,
   `admin@meetup.dev / ${MOCK_PASSWORD}`,
   `locked@meetup.dev → tài khoản bị khóa`,
   `${NETWORK_ERROR_EMAIL} → mất mạng · ${SERVER_ERROR_EMAIL} → lỗi server`,

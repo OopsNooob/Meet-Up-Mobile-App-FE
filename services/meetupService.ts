@@ -111,6 +111,10 @@ const toMeetup = (dto: MeetupSummaryResponse): Meetup => ({
   updatedAt: dto.updatedAt,
   cancelledAt: dto.cancelledAt,
   finishedAt: dto.finishedAt,
+  chosenRunId: dto.chosenRunId ?? null,
+  chosenRecommendationPlaceId: dto.chosenRecommendationPlaceId ?? null,
+  chosenAt: dto.chosenAt ?? null,
+  latestRunId: dto.latestRecommendationRunId ?? null,
 });
 
 const toMember = (dto: MeetupParticipantResponse): MeetupMember => ({

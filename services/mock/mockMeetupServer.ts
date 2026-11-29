@@ -13,7 +13,12 @@ import type {
   PreferenceLevel,
   SetMeetupPreferencesRequest,
   UpdateMeetupRequest,
+  CandidateSearchResponse,
+  CastMeetupVoteResponse,
+  FinalizeMeetupResponse,
+  RecommendationRunResponse,
 } from '@/types/api';
+import { generateUuidV4 } from '@/utils/uuid';
 import { PREFERENCE_LEVELS } from '@/types/domain';
 import { getMockActivityTags, getMockProfilePreferenceTags } from './mockProfileServer';
 
@@ -59,6 +64,7 @@ function seedMeetup(id: string, organizerId: string, title: string, status: Meet
     chosenRunId: null,
     chosenById: null,
     chosenAt: null,
+    latestRecommendationRunId: null,
     participants: [
       participant(id, organizerId, organizerId, 'accepted'),
       ...others.map(([userId, s]) => participant(id, userId, organizerId, s)),
@@ -80,6 +86,8 @@ let rows: Row[] = [
   // FE-09: lưu sở thích → meetup bị chốt ngay lúc đó (409) để test refetch + khóa
   seedMeetup('m-pref-race', 'u-lan', 'Trà sữa #prefrace', 'choosing', 36, [['u1', 'accepted']]),
   // FE-09: đã chốt, mình đã có sở thích riêng → chỉ xem
+  // FE-12: vote xong thì người tạo vừa chốt (409) để test refetch + khóa
+  seedMeetup('m-vote-race', 'u-lan', 'Lẩu tối #voterace', 'choosing', 44, [['u1', 'accepted'], ['u-minh', 'accepted']]),
   seedMeetup('m-pref-locked', 'u-lan', 'Đi dạo hồ (đã chốt)', 'selected', 20, [['u1', 'accepted'], ['u-minh', 'accepted']]),
 ];
 
@@ -145,7 +153,186 @@ type Fail = (status: number, code: string) => unknown;
 
 export const isMockMeetupPath = (path: string) =>
   path === '/meetups' ||
-  /^\/meetups\/[^/]+(\/cancel|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?|\/preferences(\/summary)?)?$/.test(path);
+  /^\/meetups\/[^/]+(\/cancel|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?|\/preferences(\/summary)?)?$/.test(path) ||
+  /^\/meetups\/[^/]+\/(recommendations\/candidates|recommendation-runs(\/[^/]+(\/(vote|finalize|impressions|feedback-events|ai-explanations))?)?)$/.test(path);
+
+// ─── FE-12: run gợi ý + vote + chốt (mock tối thiểu, đủ cho màn Gợi ý FE2 và màn Vote) ─────────
+
+type MockPlace = { key: string; providerPlaceId: string; name: string; address: string; rating: number; lat: number; lng: number; eta: number };
+const MOCK_PLACES: MockPlace[] = [
+  { key: 'mock:p1', providerPlaceId: 'mock_p1', name: 'The Coffee House - Nguyễn Huệ', address: '86 Nguyễn Huệ, Q.1', rating: 4.5, lat: 10.7745, lng: 106.7032, eta: 720 },
+  { key: 'mock:p2', providerPlaceId: 'mock_p2', name: 'Highlands Coffee - Nhà thờ Đức Bà', address: '1 Công xã Paris, Q.1', rating: 4.3, lat: 10.7798, lng: 106.699, eta: 840 },
+  { key: 'mock:p3', providerPlaceId: 'mock_p3', name: 'Cộng Cà Phê - Lý Tự Trọng', address: '26 Lý Tự Trọng, Q.1', rating: 4.4, lat: 10.7781, lng: 106.7017, eta: 900 },
+  { key: 'mock:p4', providerPlaceId: 'mock_p4', name: 'Phúc Long - Ngô Đức Kế', address: '42 Ngô Đức Kế, Q.1', rating: 4.2, lat: 10.7735, lng: 106.7052, eta: 960 },
+  { key: 'mock:p5', providerPlaceId: 'mock_p5', name: 'Katinat - Đồng Khởi', address: '91 Đồng Khởi, Q.1', rating: 4.1, lat: 10.7752, lng: 106.7036, eta: 1080 },
+];
+
+type MockRun = {
+  id: string;
+  meetupId: string;
+  requestedAt: string;
+  scheduledAtSnapshot: string;
+  placeIds: string[];
+  /** userId → recommendationPlaceId (một phiếu/người) */
+  votes: Map<string, string>;
+};
+const mockRuns = new Map<string, MockRun>();
+
+function createMockRun(row: Row): MockRun {
+  const run: MockRun = {
+    id: generateUuidV4(),
+    meetupId: row.id,
+    requestedAt: new Date().toISOString(),
+    scheduledAtSnapshot: row.scheduledAt,
+    placeIds: MOCK_PLACES.map(() => generateUuidV4()),
+    votes: new Map(),
+  };
+  mockRuns.set(run.id, run);
+  // Mock hành vi đề xuất: run mới tạo trở thành run hiện tại của meetup (mọi thành viên dùng chung)
+  row.latestRecommendationRunId = run.id;
+  return run;
+}
+
+function toRunResponse(run: MockRun, row: Row, viewerId: string): RecommendationRunResponse {
+  const accepted = row.participants.filter((p) => p.status === 'accepted');
+  const counts = new Map<string, number>();
+  run.votes.forEach((placeId) => counts.set(placeId, (counts.get(placeId) ?? 0) + 1));
+  return {
+    id: run.id,
+    meetupId: row.id,
+    requestId: run.id,
+    status: 'COMPLETED',
+    requestedAt: run.requestedAt,
+    scheduledAtSnapshot: run.scheduledAtSnapshot,
+    openingFilter: 'OPEN_AT_SCHEDULED_TIME',
+    openingEvaluatorVersion: 'mock',
+    routingPreferenceRequested: 'TRAFFIC_AWARE',
+    routingPreferenceEffective: 'TRAFFIC_AWARE',
+    weatherPolicyRequested: 'WARN_ONLY',
+    weatherPolicyEffective: 'WARN_ONLY',
+    contextStatus: run.scheduledAtSnapshot === row.scheduledAt ? 'CURRENT_CONTEXT' : 'STALE_CONTEXT',
+    warnings: [],
+    results: MOCK_PLACES.map((place, index) => ({
+      rank: index + 1,
+      recommendationPlaceId: run.placeIds[index],
+      voteCount: counts.get(run.placeIds[index]) ?? 0,
+      avgEtaSeconds: place.eta,
+      maxEtaSeconds: place.eta + 300,
+      etaRangeSeconds: 600,
+      scheduledOpeningStatus: 'OPEN',
+      candidate: {
+        canonicalCandidateKey: place.key,
+        provider: 'mock',
+        providerPlaceId: place.providerPlaceId,
+        name: place.name,
+        rating0To5: place.rating,
+        userRatingCount: 500,
+        formattedAddress: place.address,
+        latitude: place.lat,
+        longitude: place.lng,
+        categories: [row.placeType],
+      },
+      memberEtas: accepted.map((p, i) => ({ participantId: p.userId, etaSeconds: place.eta + i * 120 })),
+      viewerFeature: { participantId: viewerId, matchedTags: [], travelUtility: 0.8, preferenceUtility: 0.7, placeQualityUtility: 0.8, memberUtility: 0.77 },
+      explanation: { summaryCode: 'BALANCED_ETA', facts: [], warnings: [] },
+    })),
+  };
+}
+
+// Meetup đã chốt sẵn để test màn Vote ở trạng thái khóa
+{
+  const locked = rows.find((r) => r.id === 'm-pref-locked');
+  if (locked) {
+    const run = createMockRun(locked);
+    Object.assign(locked, { chosenRunId: run.id, chosenRecommendationPlaceId: run.placeIds[0], chosenById: 'u-lan', chosenAt: iso(Date.now() - HOUR) });
+  }
+}
+
+const VOTABLE: MeetupStatus[] = ['inviting', 'choosing'];
+
+function handleRecommendationRequest(
+  method: string,
+  row: Row,
+  sub: string,
+  runId: string | undefined,
+  action: string | undefined,
+  body: Record<string, unknown>,
+  me: UserDto,
+  fail: Fail,
+): { status: number; data: unknown } | null {
+  const mine = row.participants.find((p) => p.userId === me.id);
+  if (!mine || mine.status !== 'accepted') throw fail(403, 'MEETUP_FORBIDDEN');
+
+  if (sub === 'recommendations' && runId === 'candidates' && method === 'post') {
+    const data: CandidateSearchResponse = {
+      meetupId: row.id,
+      placeType: row.placeType,
+      searchedAround: { latitude: 10.7769, longitude: 106.7009 },
+      candidates: MOCK_PLACES.map((p) => ({
+        providerPlaceId: p.providerPlaceId, name: p.name, categories: [row.placeType], latitude: p.lat, longitude: p.lng,
+        formattedAddress: p.address, rating: p.rating, openingHours: { openNow: true },
+      })),
+    };
+    return { status: 200, data };
+  }
+  if (sub !== 'recommendation-runs') return null;
+
+  if (!runId && method === 'post') return { status: 201, data: toRunResponse(createMockRun(row), row, me.id) };
+
+  const run = runId ? mockRuns.get(runId) : undefined;
+  if (!run || run.meetupId !== row.id) throw fail(404, 'RECOMMENDATION_RUN_NOT_FOUND');
+
+  if (!action && method === 'get') return { status: 200, data: toRunResponse(run, row, me.id) };
+  if ((action === 'impressions' || action === 'feedback-events') && method === 'post') {
+    return { status: 201, data: { eventId: String(body.eventId ?? generateUuidV4()), idempotent: false } };
+  }
+  if (action === 'ai-explanations' && method === 'get') return { status: 200, data: { runId: run.id, items: [] } };
+
+  const assertOpen = () => {
+    if (row.status === 'cancelled') throw fail(409, 'MEETUP_CANCELLED');
+    if (!VOTABLE.includes(row.status)) throw fail(409, 'MEETUP_FINALIZED');
+  };
+  const voteCountOf = (placeId: string) => [...run.votes.values()].filter((v) => v === placeId).length;
+
+  if (action === 'vote' && method === 'put') {
+    // #voterace: vừa bấm vote thì người tạo chốt → 409, màn hình phải refetch và khóa
+    if (row.title.includes('#voterace') && row.status !== 'selected') {
+      Object.assign(row, { status: 'selected', chosenRunId: run.id, chosenRecommendationPlaceId: run.placeIds[0], chosenById: row.organizerId, chosenAt: new Date().toISOString() });
+      row.updatedAt = new Date().toISOString();
+      throw fail(409, 'MEETUP_FINALIZED');
+    }
+    assertOpen();
+    if (row.voteDeadlineAt && new Date(row.voteDeadlineAt).getTime() <= Date.now()) throw fail(409, 'VOTE_DEADLINE_PASSED');
+    const placeId = String(body.recommendationPlaceId ?? '');
+    const index = run.placeIds.indexOf(placeId);
+    if (index < 0) throw fail(400, 'VALIDATION_ERROR');
+    const previous = run.votes.get(me.id);
+    run.votes.set(me.id, placeId);
+    const data: CastMeetupVoteResponse = {
+      meetupId: row.id, runId: run.id, recommendationPlaceId: placeId,
+      canonicalCandidateKey: MOCK_PLACES[index].key, voteCount: voteCountOf(placeId), changed: !!previous && previous !== placeId,
+    };
+    return { status: 200, data };
+  }
+
+  if (action === 'finalize' && method === 'post') {
+    if (row.organizerId !== me.id) throw fail(403, 'NOT_MEETUP_ORGANIZER');
+    assertOpen();
+    const requested = typeof body.recommendationPlaceId === 'string' ? body.recommendationPlaceId : undefined;
+    const placeId = requested ?? [...run.placeIds].sort((a, b) => voteCountOf(b) - voteCountOf(a))[0];
+    const index = run.placeIds.indexOf(placeId);
+    if (index < 0) throw fail(400, 'VALIDATION_ERROR');
+    const chosenAt = new Date().toISOString();
+    Object.assign(row, { status: 'selected', chosenRunId: run.id, chosenRecommendationPlaceId: placeId, chosenById: me.id, chosenAt });
+    row.updatedAt = new Date().toISOString();
+    const data: FinalizeMeetupResponse = {
+      meetupId: row.id, runId: run.id, recommendationPlaceId: placeId,
+      canonicalCandidateKey: MOCK_PLACES[index].key, chosenById: me.id, chosenAt, voteCount: voteCountOf(placeId),
+    };
+    return { status: 200, data };
+  }
+  return null;
+}
 
 const toSummary = ({ participants: _p, ...row }: Row) => row;
 
@@ -196,6 +383,7 @@ export function handleMeetupRequest(
         chosenRunId: null,
         chosenById: null,
         chosenAt: null,
+    latestRecommendationRunId: null,
         participants: [
           participant(id, me.id, me.id, 'accepted'),
           ...[...new Set(req.inviteeIds ?? [])].filter((u) => u !== me.id).map((u) => participant(id, u, me.id, 'invited')),
@@ -207,7 +395,7 @@ export function handleMeetupRequest(
     return null;
   }
 
-  const [, , meetupId, sub, targetUserId] = path.split('/').map(decodeURIComponent);
+  const [, , meetupId, sub, targetUserId, action] = path.split('/').map(decodeURIComponent);
   const row = rows.find((r) => r.id === meetupId);
   if (!row) throw fail(404, 'MEETUP_NOT_FOUND');
   if (!isMember(row) && row.organizerId !== me.id) throw fail(403, 'NOT_MEETUP_MEMBER');
@@ -230,6 +418,10 @@ export function handleMeetupRequest(
     Object.assign(mine, targetUserId === 'accept' ? { status: 'accepted', respondedAt: now, joinedAt: now } : { status: 'declined', respondedAt: now });
     touch(row);
     return { status: 200, data: row satisfies MeetupDetailResponse };
+  }
+
+  if (sub === 'recommendations' || sub === 'recommendation-runs') {
+    return handleRecommendationRequest(method, row, sub, targetUserId, action, body, me, fail);
   }
 
   if (sub === 'preferences') {

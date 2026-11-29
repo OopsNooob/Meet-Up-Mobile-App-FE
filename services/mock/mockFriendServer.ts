@@ -13,8 +13,8 @@ import type {
  * TODO(BE-03): xóa khi có API thật.
  *
  * Dữ liệu nằm trong bộ nhớ (mất khi reload JS) nhưng sống qua đăng xuất/đăng nhập → test 2 tài khoản
- * user@meetup.dev và admin@meetup.dev trên cùng máy. Người "demo" (Lan, Minh...) không đăng nhập được;
- * hành động của họ giả lập bằng mockFriendDebug (màn dev/auth).
+ * user@meetup.dev, lan@meetup.dev và admin@meetup.dev trên cùng máy. Người "demo" còn lại (Minh, Hoa...) không
+ * đăng nhập được; hành động của họ giả lập bằng mockFriendDebug (màn dev/auth).
  */
 
 type DirectoryEntry = { user: UserDto; locked: boolean };
@@ -108,7 +108,8 @@ export function handleFriendRequest(
   if (failure === 'offline') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config);
   if (failure === 'server') throw fail(500, 'INTERNAL_SERVER_ERROR');
 
-  const directory = [...authAccounts, ...demoPeople];
+  // Người demo đã có tài khoản đăng nhập được (vd. Lan) → chỉ giữ 1 bản để tìm kiếm không bị trùng
+  const directory = [...authAccounts, ...demoPeople.filter((p) => !authAccounts.some((a) => a.user.id === p.user.id))];
   const entryOf = (userId: string) => directory.find((e) => e.user.id === userId);
   const userDto = (userId: string): FriendUserDto => {
     const entry = entryOf(userId);

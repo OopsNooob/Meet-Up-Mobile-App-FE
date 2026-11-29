@@ -8,10 +8,9 @@ import {
   Linking,
   Alert,
   RefreshControl,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import {
   Sparkles,
@@ -20,6 +19,7 @@ import {
   Heart,
   MapPinCheck,
   Lock,
+  Vote,
 } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
@@ -28,6 +28,11 @@ import { ErrorState } from '@/components/common/StateViews';
 import { PlaceDetailSkeleton, ReviewItemSkeleton } from '@/components/common/Skeleton';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { routes } from '@/constants/routes';
+import { VOTABLE_MEETUP_STATUSES } from '@/constants/meetup';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useToast } from '@/components/common/Toast';
+import { toVoteError } from '@/services/meetupVoteService';
+import { getMeetupErrorMessage } from '@/utils/meetup';
 import {
   selectComputedRecommendations,
   useRecommendationStore,
@@ -35,6 +40,9 @@ import {
 
 export default function PlaceDetailScreen() {
   const { t } = useTranslation();
+  const toast = useToast();
+  /** Chừa chỗ cho thanh điều hướng hệ thống (Android 3 nút / gesture bar, iPhone home indicator) */
+  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { placeId } = useLocalSearchParams<{ placeId: string }>();
@@ -74,6 +82,8 @@ export default function PlaceDetailScreen() {
 
   const isLoading = storeState.isApiLoading;
   const [isRefreshing, setIsRefreshing] = useState(false);
+  /** Mốc thời gian mở màn — so với hạn vote (render phải thuần, không gọi Date.now trực tiếp) */
+  const [openedAt] = useState(() => Date.now());
   const [finalizeDialogVisible, setFinalizeDialogVisible] = useState(false);
 
   // Lazy loading state for Community Reviews
@@ -132,18 +142,6 @@ export default function PlaceDetailScreen() {
     }, 550);
   }, [allReviews.length, hasMoreReviews, isLoading, isLoadingMoreReviews, isRefreshing]);
 
-  const handleScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-      const isCloseToBottom =
-        layoutMeasurement.height + contentOffset.y >= contentSize.height - 60;
-      if (isCloseToBottom && hasMoreReviews && !isLoadingMoreReviews) {
-        handleLoadMoreReviews();
-      }
-    },
-    [handleLoadMoreReviews, hasMoreReviews, isLoadingMoreReviews]
-  );
-
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
     if (activeMeetupId) {
@@ -154,12 +152,31 @@ export default function PlaceDetailScreen() {
   }, 800);
 
   const isStale = contextStatus === 'STALE_CONTEXT';
-  const isAnyFinalized = finalizedCandidateKey !== null;
+  // FE-12: meetup đã chốt/hủy/kết thúc → khóa vote/chốt; chỉ người tạo được chốt (chế độ demo không có server giữ nguyên)
+  const myUserId = useAuthStore((s) => s.user?.id ?? null);
+  const meetupStatus = storeState.activeMeetupDetail?.status;
+  const meetupLocked = !!meetupStatus && !VOTABLE_MEETUP_STATUSES.includes(meetupStatus);
+  const isOrganizer = !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
+  const isAnyFinalized = finalizedCandidateKey !== null || meetupLocked;
+  const voteDeadline = storeState.activeMeetupDetail?.voteDeadlineAt;
+  const voteDeadlinePassed = !!voteDeadline && new Date(voteDeadline).getTime() <= openedAt;
+  const voteClosed = isStale || isAnyFinalized || voteDeadlinePassed;
+
+  /** Vote/chốt lỗi: báo lý do rõ ràng; meetup vừa đổi trạng thái (409) → tải lại để khóa đúng */
+  const handleActionError = (kind: 'vote' | 'finalize') => {
+    const error = toVoteError(useRecommendationStore.getState().apiError, kind);
+    toast.show(getMeetupErrorMessage(t, error), { tone: 'danger' });
+    if (activeMeetupId && (error.meetupCode === 'vote_closed' || error.meetupCode === 'meetup_not_found')) {
+      void loadRecommendationsForMeetup(activeMeetupId);
+    }
+  };
 
   const handleVote = useSinglePress(async () => {
-    if (!place || isStale || isAnyFinalized) return;
+    // Backend không có API bỏ phiếu → đã vote nơi này thì không làm gì; vote nơi khác = đổi phiếu
+    if (!place || voteClosed || votedCandidateKey === place.canonicalCandidateKey) return;
     if (hasServerData && activeMeetupId) {
-      await castVoteOnServer(activeMeetupId, place.canonicalCandidateKey, place.rank);
+      const ok = await castVoteOnServer(activeMeetupId, place.canonicalCandidateKey, place.rank);
+      if (!ok) handleActionError('vote');
     } else {
       toggleVotePlace(place.canonicalCandidateKey, place.rank);
     }
@@ -171,7 +188,7 @@ export default function PlaceDetailScreen() {
   }, 600);
 
   const handleOpenFinalizeDialog = useSinglePress(() => {
-    if (!place || isStale || finalizedCandidateKey === place.canonicalCandidateKey) return;
+    if (!place || isStale || isAnyFinalized || !isOrganizer) return;
     setFinalizeDialogVisible(true);
   }, 500);
 
@@ -179,7 +196,8 @@ export default function PlaceDetailScreen() {
     if (!place) return;
     setFinalizeDialogVisible(false);
     if (hasServerData && activeMeetupId) {
-      await finalizeOnServer(activeMeetupId, place.canonicalCandidateKey, place.rank);
+      const ok = await finalizeOnServer(activeMeetupId, place.canonicalCandidateKey, place.rank);
+      if (!ok) handleActionError('finalize');
     } else {
       finalizePlace(place.canonicalCandidateKey, place.rank);
     }
@@ -266,9 +284,9 @@ export default function PlaceDetailScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
-      onScroll={handleScroll}
-      scrollEventThrottle={160}
+      contentContainerStyle={[styles.content, { paddingBottom: styles.content.paddingBottom + insets.bottom }]}
+      // Không tự tải thêm nhận xét khi cuộn: danh sách nằm GIỮA trang (trên nút vote/chốt) → chèn thêm làm
+      // nội dung nhảy liên tục khi người dùng cuộn xuống bấm vote. Tải thêm bằng nút "Xem thêm".
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
@@ -686,31 +704,16 @@ export default function PlaceDetailScreen() {
           </View>
 
           {/* Stale Context Lock Notice */}
-          {isStale && (
-            <View
-              style={[
-                styles.alertBox,
-                { backgroundColor: colors.dangerLight, borderColor: colors.danger },
-              ]}
-            >
-              <Text style={[styles.alertBody, { color: colors.danger, fontWeight: '700' }]}>
-                {t('fe2.place_detail.stale_locked_hint')}
-              </Text>
-            </View>
+          {isStale && <InlineAlert tone="danger" icon={Lock} title={t('fe2.place_detail.stale_locked_hint')} />}
+
+          {/* FE-12: hết hạn vote (chưa chốt) */}
+          {voteDeadlinePassed && !isAnyFinalized && !isStale && (
+            <InlineAlert tone="warning" icon={Lock} title={t('meetup.vote.locked.deadline_title')} message={t('meetup.vote.locked.deadline_message')} />
           )}
 
           {/* Same-run Sync Confirmation Note */}
           {(isVoted || isFinalized) && !isStale && (
-            <View
-              style={[
-                styles.alertBox,
-                { backgroundColor: colors.successLight, borderColor: colors.success },
-              ]}
-            >
-              <Text style={[styles.alertBody, { color: colors.success, fontWeight: '600' }]}>
-                {t('fe2.place_detail.same_run_synced_note', { runId })}
-              </Text>
-            </View>
+            <InlineAlert tone="success" icon={CheckCircle2} title={t('fe2.place_detail.same_run_synced_note')} />
           )}
 
           {/* Action buttons */}
@@ -729,20 +732,23 @@ export default function PlaceDetailScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              disabled={isStale || isAnyFinalized}
+              disabled={voteClosed || isVoted}
+              accessibilityState={{ disabled: voteClosed || isVoted, selected: isVoted }}
               style={[
                 styles.actionBtn,
                 isVoted
                   ? { backgroundColor: colors.successLight, borderColor: colors.success }
                   : { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-                (isStale || isAnyFinalized) && { opacity: 0.55 },
+                voteClosed && !isVoted && { opacity: 0.55 },
               ]}
               onPress={handleVote}
             >
-              {isStale ? (
+              {voteClosed && !isVoted ? (
                 <Lock size={18} color={colors.subtext} />
+              ) : isVoted ? (
+                <CheckCircle2 size={18} color={colors.success} />
               ) : (
-                <CheckCircle2 size={18} color={isVoted ? colors.success : colors.subtext} />
+                <Vote size={18} color={colors.subtext} />
               )}
               <Text
                 style={[
@@ -752,19 +758,22 @@ export default function PlaceDetailScreen() {
               >
                 {isVoted
                   ? t('fe2.place_detail.voted_this_place')
-                  : t('fe2.place_detail.vote_this_place')}{' '}
+                  : votedCandidateKey
+                    ? t('meetup.vote.action_change')
+                    : t('fe2.place_detail.vote_this_place')}{' '}
                 • {t('fe2.recommendation.vote_count_badge', { count: place.voteCount })}
               </Text>
             </TouchableOpacity>
 
+            {(isOrganizer || isFinalized) && (
             <TouchableOpacity
-              disabled={isStale || isFinalized}
+              disabled={isStale || isAnyFinalized || !isOrganizer}
               style={[
                 styles.actionBtn,
                 isFinalized
                   ? { backgroundColor: colors.successLight, borderColor: colors.success }
                   : { backgroundColor: colors.infoLight, borderColor: colors.info },
-                isStale && { opacity: 0.55 },
+                (isStale || (isAnyFinalized && !isFinalized)) && { opacity: 0.55 },
               ]}
               onPress={handleOpenFinalizeDialog}
             >
@@ -780,6 +789,7 @@ export default function PlaceDetailScreen() {
                   : t('fe2.place_detail.finalize_this_place')}
               </Text>
             </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={[
