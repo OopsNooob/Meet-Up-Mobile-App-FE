@@ -9,6 +9,7 @@ import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
 import { MeetupFeatureLinks } from '@/components/meetup/MeetupFeatureLinks';
 import { MeetupInfoCard } from '@/components/meetup/MeetupInfoCard';
 import { MeetupMembersSection } from '@/components/meetup/MeetupMembersSection';
+import { MeetupPreferenceSection } from '@/components/meetup/MeetupPreferenceSection';
 import {
   canCancelMeetup,
   canEditMeetup,
@@ -137,6 +138,8 @@ export default function MeetupDetailScreen() {
       <MeetupInfoCard meetup={meetup} organizer={organizer ?? { id: meetup.organizerId, name: organizerName }} isOrganizerMe={isOrganizer} />
 
       <MeetupMembersSection members={members} />
+
+      <MeetupPreferenceSection meetup={meetup} myId={myId} />
 
       {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} />}
 

@@ -14,9 +14,11 @@ export interface InvitationCardProps {
   meetup: MeetupDetail;
   organizerName: string;
   onPress: () => void;
+  /** FE-09: sau khi chấp nhận → mở màn sở thích của meetup này */
+  onAccepted?: () => void;
 }
 
-export function InvitationCard({ meetup, organizerName, onPress }: InvitationCardProps) {
+export function InvitationCard({ meetup, organizerName, onPress, onAccepted }: InvitationCardProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const handlePress = useSinglePress(onPress);
@@ -53,7 +55,12 @@ export function InvitationCard({ meetup, organizerName, onPress }: InvitationCar
           </View>
         ))}
       </Pressable>
-      <InvitationResponseActions meetup={meetup} />
+      <InvitationResponseActions
+        meetup={meetup}
+        onResponded={(response) => {
+          if (response === 'accept') onAccepted?.();
+        }}
+      />
     </Card>
   );
 }

@@ -15,11 +15,13 @@ export interface TagLevelPickerProps {
   onChange: (next: PreferenceSelection) => void;
   disabled?: boolean;
   showLegend?: boolean;
+  /** Truyền xuống TagChip: hiện tên mức bằng chữ trên từng chip đã chọn */
+  showLevelLabel?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /** Lưới TagChip chọn mức high/normal/avoid cho từng tag. Dùng chung FE-02 (hồ sơ) và FE-09 (meetup). */
-export function TagLevelPicker({ tags, value, onChange, disabled, showLegend = true, style }: TagLevelPickerProps) {
+export function TagLevelPicker({ tags, value, onChange, disabled, showLegend = true, showLevelLabel, style }: TagLevelPickerProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
 
@@ -45,6 +47,7 @@ export function TagLevelPicker({ tags, value, onChange, disabled, showLegend = t
             label={tagLabel(t, tag)}
             level={value[tag.code] ?? null}
             disabled={disabled}
+            showLevelLabel={showLevelLabel}
             testID={`tag-chip-${tag.code}`}
             onChange={(level) => {
               const { [tag.code]: _removed, ...rest } = value;

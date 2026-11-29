@@ -78,5 +78,17 @@ export function getInvitationBlockReason(
   return RESPONDABLE_MEETUP_STATUSES.includes(meetup.status) ? null : 'not_open';
 }
 
-export const canRespondToInvitation = (meetup: MeetupDetail, userId: string | null | undefined, now?: number) =>
+/** FE-09: sở thích meetup chỉnh được trước khi chốt (selected/cancelled/finished → chỉ xem) */
+export const PREFERENCE_EDITABLE_MEETUP_STATUSES: readonly MeetupStatus[] = EDITABLE_MEETUP_STATUSES;
+
+export type PreferenceLockReason = 'meetup_locked' | 'not_accepted';
+
+/** null = được chỉnh. Người tạo cũng là participant `accepted` nên dùng chung luật. */
+export function getPreferenceLockReason(meetup: MeetupDetail, userId: string | null | undefined): PreferenceLockReason | null {
+  if (!PREFERENCE_EDITABLE_MEETUP_STATUSES.includes(meetup.status)) return 'meetup_locked';
+  const accepted = getMyMember(meetup, userId)?.status === 'accepted' || isMeetupOrganizer(meetup, userId);
+  return accepted ? null : 'not_accepted';
+}
+
+export const canRespondToInvitation =(meetup: MeetupDetail, userId: string | null | undefined, now?: number) =>
   isPendingInvitation(meetup, userId) && getInvitationBlockReason(meetup, now) === null;
