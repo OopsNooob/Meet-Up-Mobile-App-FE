@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -20,19 +20,35 @@ import {
   MapPinCheck,
   Lock,
   Vote,
+  Phone,
+  Globe,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
+import { Badge } from '@/components/common/Badge';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { ErrorState } from '@/components/common/StateViews';
-import { PlaceDetailSkeleton, ReviewItemSkeleton } from '@/components/common/Skeleton';
+import {
+  PlaceDetailSkeleton,
+  ReviewItemSkeleton,
+  SkeletonBox,
+} from '@/components/common/Skeleton';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { routes } from '@/constants/routes';
 import { VOTABLE_MEETUP_STATUSES } from '@/constants/meetup';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useToast } from '@/components/common/Toast';
 import { toVoteError } from '@/services/meetupVoteService';
+import { getApiErrorText } from '@/utils/apiError';
 import { getMeetupErrorMessage } from '@/utils/meetup';
+import {
+  formatOpeningPeriods,
+  getBusinessStatusInfo,
+  getPriceLevelLabel,
+  toSafeExternalUrl,
+  toSafePhoneUri,
+} from '@/utils/placeDetails';
 import {
   selectComputedRecommendations,
   useRecommendationStore,
@@ -51,6 +67,8 @@ export default function PlaceDetailScreen() {
   const {
     runId,
     activeMeetupId,
+    activeMeetupDetail,
+    scheduledAtSnapshot,
     apiError,
     hasServerData,
     contextStatus,
@@ -59,7 +77,11 @@ export default function PlaceDetailScreen() {
     votedCandidateKey,
     finalizedCandidateKey,
     favoriteCandidateKeys,
+    placeDetailsRunId,
+    isPlaceDetailsLoading,
+    placeDetailsError,
     loadRecommendationsForMeetup,
+    loadPlaceDetailsForRun,
     castVoteOnServer,
     finalizeOnServer,
     toggleFavoriteOnServer,
@@ -145,11 +167,41 @@ export default function PlaceDetailScreen() {
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
     if (activeMeetupId) {
-      await loadRecommendationsForMeetup(activeMeetupId);
+      const ok = await loadRecommendationsForMeetup(activeMeetupId);
+      if (ok) {
+        await loadPlaceDetailsForRun(activeMeetupId, undefined, true);
+      }
     }
     setVisibleReviewsCount(2);
     setIsRefreshing(false);
   }, 800);
+
+  useEffect(() => {
+    if (
+      hasServerData &&
+      activeMeetupId &&
+      runId &&
+      placeDetailsRunId !== runId &&
+      !isPlaceDetailsLoading &&
+      !placeDetailsError
+    ) {
+      void loadPlaceDetailsForRun(activeMeetupId, runId);
+    }
+  }, [
+    hasServerData,
+    activeMeetupId,
+    runId,
+    placeDetailsRunId,
+    isPlaceDetailsLoading,
+    placeDetailsError,
+    loadPlaceDetailsForRun,
+  ]);
+
+  const handleRetryPlaceDetails = useSinglePress(async () => {
+    if (activeMeetupId && runId) {
+      await loadPlaceDetailsForRun(activeMeetupId, runId, true);
+    }
+  }, 600);
 
   const isStale = contextStatus === 'STALE_CONTEXT';
   // FE-12: meetup đã chốt/hủy/kết thúc → khóa vote/chốt; chỉ người tạo được chốt (chế độ demo không có server giữ nguyên)
@@ -212,6 +264,24 @@ export default function PlaceDetailScreen() {
     }
   }, 350);
 
+  const safePhoneUri = toSafePhoneUri(place?.nationalPhoneNumber);
+  const safeWebsiteUri = toSafeExternalUrl(place?.websiteUri);
+  const safeGoogleMapsUri = toSafeExternalUrl(place?.googleMapsUri);
+
+  const handleCallPlace = useSinglePress(() => {
+    if (!safePhoneUri) return;
+    Linking.openURL(safePhoneUri).catch(() => {
+      Alert.alert(t('fe2.common.error'), t('place_details.call_error'));
+    });
+  }, 600);
+
+  const handleOpenWebsite = useSinglePress(() => {
+    if (!safeWebsiteUri) return;
+    Linking.openURL(safeWebsiteUri).catch(() => {
+      Alert.alert(t('fe2.common.error'), t('place_details.website_open_error'));
+    });
+  }, 600);
+
   const handleOpenNavigation = useSinglePress(() => {
     if (!place) return;
     if (hasServerData && activeMeetupId) {
@@ -225,28 +295,78 @@ export default function PlaceDetailScreen() {
       recordFeedbackEvent('NavigationOpened', place.canonicalCandidateKey, place.rank);
     }
     const query = place.address?.trim() ? place.address : `${place.lat},${place.lng}`;
-    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    const url =
+      safeGoogleMapsUri ??
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
     Linking.openURL(url).catch(() => {
       Alert.alert(t('fe2.common.error'), t('fe2.common.maps_open_error'));
     });
   }, 800);
 
+  const scheduledTimeLabel = useMemo(() => {
+    const rawScheduledAt = activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
+    if (!rawScheduledAt) return '19:00';
+    const parsed = new Date(rawScheduledAt);
+    if (Number.isNaN(parsed.getTime())) return '19:00';
+    return parsed.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }, [activeMeetupDetail?.scheduledAt, scheduledAtSnapshot]);
+
   const openingHoursKeys = place?.opening.hoursKeys;
   const openingHours = useMemo(
-    () => (openingHoursKeys ?? []).map((key) => t(key as any)),
+    () => (openingHoursKeys ?? []).map((key) => t(key)),
     [openingHoursKeys, t]
   );
+
+  const liveOpeningHoursLines = useMemo(
+    () => formatOpeningPeriods(place?.liveOpeningHours, t),
+    [place?.liveOpeningHours, t]
+  );
+
+  const apiErrorText = useMemo(
+    () => (apiError ? getApiErrorText(t, apiError) : null),
+    [apiError, t]
+  );
+
+  const placeDetailsErrorText = useMemo(
+    () => (placeDetailsError ? getApiErrorText(t, placeDetailsError) : null),
+    [placeDetailsError, t]
+  );
+
+  if (!place && isLoading) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <PlaceDetailSkeleton />
+      </ScrollView>
+    );
+  }
 
   if (!place) {
     return (
       <View style={styles.container}>
         <ErrorState
           error={apiError ?? undefined}
+          title={apiErrorText?.title}
+          message={apiErrorText?.description}
           onRetry={activeMeetupId ? handleRefresh : undefined}
         />
       </View>
     );
   }
+
+  const priceLabel = getPriceLevelLabel(place.priceLevel, t);
+  const businessStatusInfo = getBusinessStatusInfo(place.businessStatus, t);
+  const hasAnyLiveDetails = Boolean(
+    place.primaryTypeDisplayName ||
+      priceLabel ||
+      businessStatusInfo ||
+      safePhoneUri ||
+      safeWebsiteUri
+  );
+  const displayedHoursLines =
+    liveOpeningHoursLines.length > 0 ? liveOpeningHoursLines : openingHours;
 
   const isVoted = votedCandidateKey === place.canonicalCandidateKey;
   const isFinalized = finalizedCandidateKey === place.canonicalCandidateKey;
@@ -301,18 +421,101 @@ export default function PlaceDetailScreen() {
         <PlaceDetailSkeleton />
       ) : (
         <>
-          {apiError && (
+          {apiError && apiErrorText && (
             <InlineAlert
               tone="danger"
-              title={t(`errors.${apiError.code}.title` as any)}
-              message={t(`errors.${apiError.code}.description` as any)}
+              title={apiErrorText.title}
+              message={apiErrorText.description}
             />
           )}
           <View style={styles.titleRow}>
             <Text style={styles.rankBadge}>#{place.rank}</Text>
             <Text style={styles.name}>{place.name}</Text>
           </View>
-          <Text style={styles.address}>{place.address}</Text>
+          {place.address ? <Text style={styles.address}>{place.address}</Text> : null}
+
+          {/* Live Google Places Info, Price Level, Business Status & Contact */}
+          {hasServerData && isPlaceDetailsLoading && !hasAnyLiveDetails ? (
+            <View style={styles.card}>
+              <SkeletonBox width={150} height={14} borderRadius={4} />
+              <View style={styles.badgeRow}>
+                <SkeletonBox width={90} height={24} borderRadius={12} />
+                <SkeletonBox width={110} height={24} borderRadius={12} />
+                <SkeletonBox width={95} height={24} borderRadius={12} />
+              </View>
+              <View style={styles.contactRow}>
+                <SkeletonBox width={120} height={34} borderRadius={10} />
+                <SkeletonBox width={110} height={34} borderRadius={10} />
+              </View>
+            </View>
+          ) : hasServerData && placeDetailsError && placeDetailsErrorText && !hasAnyLiveDetails ? (
+            <View style={{ gap: 8 }}>
+              <InlineAlert
+                tone="warning"
+                title={placeDetailsErrorText.title}
+                message={placeDetailsErrorText.description}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.contactBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.border, alignSelf: 'flex-start' },
+                ]}
+                onPress={handleRetryPlaceDetails}
+              >
+                <RefreshCw size={14} color={colors.primary} />
+                <Text style={[styles.contactBtnText, { color: colors.primary }]}>
+                  {t('place_details.retry_details')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : hasAnyLiveDetails ? (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>{t('place_details.info_section')}</Text>
+              {(place.primaryTypeDisplayName || priceLabel || businessStatusInfo) && (
+                <View style={styles.badgeRow}>
+                  {place.primaryTypeDisplayName ? (
+                    <Badge label={place.primaryTypeDisplayName} tone="info" />
+                  ) : null}
+                  {priceLabel ? <Badge label={priceLabel} tone="neutral" /> : null}
+                  {businessStatusInfo ? (
+                    <Badge label={businessStatusInfo.label} tone={businessStatusInfo.tone} />
+                  ) : null}
+                </View>
+              )}
+              {(safePhoneUri || safeWebsiteUri) && (
+                <View style={styles.contactRow}>
+                  {safePhoneUri && place.nationalPhoneNumber ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.contactBtn,
+                        { backgroundColor: colors.successLight, borderColor: colors.success },
+                      ]}
+                      onPress={handleCallPlace}
+                    >
+                      <Phone size={15} color={colors.success} />
+                      <Text style={[styles.contactBtnText, { color: colors.success }]}>
+                        {place.nationalPhoneNumber}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {safeWebsiteUri ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.contactBtn,
+                        { backgroundColor: colors.primaryLight, borderColor: colors.primary },
+                      ]}
+                      onPress={handleOpenWebsite}
+                    >
+                      <Globe size={15} color={colors.primary} />
+                      <Text style={[styles.contactBtnText, { color: colors.primary }]}>
+                        {t('place_details.website_label')}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              )}
+            </View>
+          ) : null}
 
           {/* Scheduled Opening Hours & Closing Soon Alert */}
           <View style={styles.card}>
@@ -325,7 +528,9 @@ export default function PlaceDetailScreen() {
               <Text style={{ fontWeight: '700', color: colors.text }}>
                 {isStale
                   ? t('fe2.recommendation.scheduled_time_stale_value')
-                  : t('fe2.recommendation.scheduled_time_value')}
+                  : hasServerData
+                    ? scheduledTimeLabel
+                    : t('fe2.recommendation.scheduled_time_value')}
               </Text>
             </Text>
 
@@ -333,14 +538,14 @@ export default function PlaceDetailScreen() {
               {place.opening.statusAtScheduled === 'OPEN' && (
                 <View style={[styles.badge, { backgroundColor: colors.successLight }]}>
                   <Text style={[styles.badgeText, { color: colors.success }]}>
-                    {t('fe2.recommendation.open_at_scheduled', { time: '19:00' })}
+                    {t('fe2.recommendation.open_at_scheduled', { time: scheduledTimeLabel })}
                   </Text>
                 </View>
               )}
               {place.opening.statusAtScheduled === 'CLOSED' && (
                 <View style={[styles.badge, { backgroundColor: colors.dangerLight }]}>
                   <Text style={[styles.badgeText, { color: colors.danger }]}>
-                    {t('fe2.recommendation.closed_at_scheduled', { time: '19:00' })}
+                    {t('fe2.recommendation.closed_at_scheduled', { time: scheduledTimeLabel })}
                   </Text>
                 </View>
               )}
@@ -375,21 +580,26 @@ export default function PlaceDetailScreen() {
                     {t('fe2.place_detail.closing_soon_alert_body', {
                       closeTime: place.opening.nextClosingAt,
                       mins: closingMins ?? 45,
-                      scheduledTime: '19:00',
+                      scheduledTime: scheduledTimeLabel,
                     })}
                   </Text>
                 </View>
               )}
 
-            {place.opening.statusAtScheduled === 'UNKNOWN' ? (
+            {displayedHoursLines.length > 0 ? (
+              <View style={{ gap: 4 }}>
+                {liveOpeningHoursLines.length > 0 && (
+                  <Text style={styles.subMeta}>{t('place_details.weekly_hours_label')}</Text>
+                )}
+                {displayedHoursLines.map((h, i) => (
+                  <Text key={i} style={styles.hoursText}>
+                    • {h}
+                  </Text>
+                ))}
+              </View>
+            ) : place.opening.statusAtScheduled === 'UNKNOWN' ? (
               <Text style={styles.noDataHint}>{t('fe2.place_detail.no_data_hint')}</Text>
-            ) : (
-              openingHours.map((h, i) => (
-                <Text key={i} style={styles.hoursText}>
-                  • {h}
-                </Text>
-              ))
-            )}
+            ) : null}
 
             {place.opening.fallbackToRegularHours && (
               <Text style={[styles.noDataHint, { color: colors.info }]}>
@@ -534,8 +744,8 @@ export default function PlaceDetailScreen() {
                             },
                           ]}
                         >
-                          {t(`preference.level.${tag.level}` as any)}:{' '}
-                          {t(`tags.${tag.tagCode}` as any)}
+                          {t(`preference.level.${tag.level}`)}:{' '}
+                          {t(`tags.${tag.tagCode}`)}
                         </Text>
                       </View>
                     );
@@ -867,6 +1077,17 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     name: { fontSize: 20, fontWeight: '800', color: c.text, flex: 1 },
     address: { fontSize: 13, color: c.placeholder, marginBottom: 4 },
     card: { backgroundColor: c.surface, borderRadius: 14, padding: 14, gap: 8 },
+    contactRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+    contactBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+    },
+    contactBtnText: { fontSize: 13, fontWeight: '700' },
     sectionTopRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',

@@ -30,8 +30,8 @@ import { ChatSkeleton } from '@/components/common/Skeleton';
 import { useFriends } from '@/hooks/useFriends';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
-import { toApiError } from '@/services/apiClient';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 import {
   chatService,
   formatChatLocationText,
@@ -71,7 +71,7 @@ export default function DirectChatScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderLoaded, setOlderLoaded] = useState(false);
-  const [apiError, setApiError] = useState<AppError | null>(null);
+  const [apiError, setApiError] = useState<ApiError | null>(null);
   const loadedPeerRef = useRef<string | null>(null);
   const isLoading = !hasLoadedOnce;
   const [inputText, setInputText] = useState('');
@@ -104,7 +104,7 @@ export default function DirectChatScreen() {
         loadedPeerRef.current = peerId;
         setMessages([]);
       }
-      setApiError(toApiError(err));
+      setApiError(normalizeApiError(err));
     }
   }, [peerId, currentUserId, resolveSenderName]);
 
@@ -171,7 +171,7 @@ export default function DirectChatScreen() {
       }
       setApiError(null);
     } catch (err) {
-      setApiError(toApiError(err));
+      setApiError(normalizeApiError(err));
     }
   }, [olderLoaded, messages, peerId, currentUserId, resolveSenderName, fetchLatestMessages]);
 
@@ -262,7 +262,6 @@ export default function DirectChatScreen() {
       );
       setApiError(null);
     } catch (err) {
-      const parsed = toApiError(err);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === newMsg.id || m.clientMessageId === clientMessageId
@@ -270,7 +269,7 @@ export default function DirectChatScreen() {
             : m
         )
       );
-      showFeedback(t(`errors.${parsed.code}.description` as any));
+      showFeedback(getApiErrorText(t, err).description);
     }
   };
 
@@ -343,6 +342,11 @@ export default function DirectChatScreen() {
     await sendOptimisticMessage(failedMsg, outboundText);
   }, 600);
 
+  const apiErrorText = useMemo(
+    () => (apiError ? getApiErrorText(t, apiError) : null),
+    [apiError, t]
+  );
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -402,15 +406,20 @@ export default function DirectChatScreen() {
           <ChatSkeleton />
         </View>
       ) : apiError && messages.length === 0 ? (
-        <ErrorState error={apiError} onRetry={handleRefresh} />
+        <ErrorState
+          error={apiError}
+          title={apiErrorText?.title}
+          message={apiErrorText?.description}
+          onRetry={handleRefresh}
+        />
       ) : (
         <>
-          {apiError && (
+          {apiError && apiErrorText && (
             <View style={{ padding: 8 }}>
               <InlineAlert
                 tone="danger"
-                title={t(`errors.${apiError.code}.title` as any)}
-                message={t(`errors.${apiError.code}.description` as any)}
+                title={apiErrorText.title}
+                message={apiErrorText.description}
               />
             </View>
           )}

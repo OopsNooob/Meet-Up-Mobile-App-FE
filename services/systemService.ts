@@ -2,7 +2,8 @@
  * System health & readiness HTTP service (/health, /health/ready).
  */
 import { isAxiosError } from 'axios';
-import { apiClient, toApiError } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import type { HealthResponse, NotReadyResponse, ReadyResponse } from '@/types/api';
 
 const HEALTH_TIMEOUT_MS = 6_000;
@@ -17,7 +18,7 @@ export const systemService = {
       });
       return data;
     } catch (err) {
-      throw toApiError(err);
+      throw normalizeApiError(err);
     }
   },
 
@@ -36,7 +37,7 @@ export const systemService = {
           return { status: 'not_ready' };
         }
       }
-      throw toApiError(err);
+      throw normalizeApiError(err);
     }
   },
 };

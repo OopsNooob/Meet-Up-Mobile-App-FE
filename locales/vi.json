@@ -1006,5 +1006,326 @@
       "target_locked": "Tài khoản này đã bị khóa, không thể kết bạn.",
       "target_not_found": "Người dùng không tồn tại."
     }
+  },
+  "api_errors": {
+    "INVALID_CREDENTIALS": {
+      "title": "Sai email hoặc mật khẩu",
+      "description": "Kiểm tra lại thông tin đăng nhập rồi thử lại."
+    },
+    "INVALID_TOKEN": {
+      "title": "Phiên đăng nhập không hợp lệ",
+      "description": "Token đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại."
+    },
+    "ACCOUNT_LOCKED": {
+      "title": "Tài khoản đã bị khóa",
+      "description": "Tài khoản của bạn đã bị quản trị viên khóa nên không thể thao tác."
+    },
+    "ACCOUNT_NOT_FOUND": {
+      "title": "Không tìm thấy tài khoản",
+      "description": "Tài khoản này không tồn tại hoặc đã bị xóa."
+    },
+    "EMAIL_ALREADY_EXISTS": {
+      "title": "Email đã được đăng ký",
+      "description": "Hãy đăng nhập hoặc dùng một địa chỉ email khác."
+    },
+    "INVALID_INPUT": {
+      "title": "Dữ liệu không hợp lệ",
+      "description": "Một số thông tin gửi lên chưa đúng định dạng hoặc thiếu trường bắt buộc."
+    },
+    "INVALID_PREFERENCE_LEVEL": {
+      "title": "Mức độ sở thích không hợp lệ",
+      "description": "Vui lòng chọn lại mức độ ưu tiên, bình thường hoặc tránh."
+    },
+    "ACTIVITY_TAG_NOT_FOUND": {
+      "title": "Không tìm thấy thẻ hoạt động",
+      "description": "Thẻ sở thích được chọn không tồn tại hoặc đã tạm ngừng."
+    },
+    "ADMIN_SELF_LOCK": {
+      "title": "Không thể tự khóa tài khoản",
+      "description": "Quản trị viên không thể tự khóa tài khoản đang đăng nhập."
+    },
+    "SELF_FRIENDSHIP": {
+      "title": "Không thể tự kết bạn",
+      "description": "Bạn không thể gửi lời mời kết bạn cho chính mình."
+    },
+    "FRIENDSHIP_ALREADY_EXISTS": {
+      "title": "Đã tồn tại quan hệ bạn bè",
+      "description": "Hai bạn đã là bạn bè hoặc đang có lời mời kết bạn chờ xử lý."
+    },
+    "FRIENDSHIP_NOT_PENDING": {
+      "title": "Lời mời không còn ở trạng thái chờ",
+      "description": "Lời mời kết bạn này đã được xử lý trước đó."
+    },
+    "FRIENDSHIP_NOT_FOUND": {
+      "title": "Không tìm thấy quan hệ bạn bè",
+      "description": "Lời mời hoặc kết nối bạn bè không còn tồn tại."
+    },
+    "FRIENDSHIP_RESPONSE_FORBIDDEN": {
+      "title": "Không có quyền phản hồi lời mời",
+      "description": "Chỉ người nhận lời mời mới có thể chấp nhận hoặc từ chối."
+    },
+    "FRIEND_USER_NOT_FOUND": {
+      "title": "Không tìm thấy người dùng",
+      "description": "Người dùng được mời không tồn tại hoặc không còn hoạt động."
+    },
+    "FRIENDSHIP_NOT_ACCEPTED": {
+      "title": "Chưa là bạn bè",
+      "description": "Hai tài khoản hiện chưa có trạng thái bạn bè đã chấp nhận."
+    },
+    "FRIEND_QR_NOT_FOUND": {
+      "title": "Mã QR kết bạn không hợp lệ",
+      "description": "Mã QR này đã hết hạn, bị tắt hoặc không tồn tại."
+    },
+    "FRIEND_QR_RATE_LIMITED": {
+      "title": "Thao tác QR quá nhanh",
+      "description": "Bạn quét hoặc tạo mã QR quá nhiều lần. Vui lòng thử lại sau ít phút."
+    },
+    "LOCATION_ACCESS_DENIED": {
+      "title": "Không được phép xem vị trí",
+      "description": "Quyền chia sẻ vị trí đã bị tắt hoặc bạn không nằm trong phạm vi chia sẻ."
+    },
+    "INVALID_LOCATION_SAMPLE": {
+      "title": "Dữ liệu vị trí không hợp lệ",
+      "description": "Tọa độ GPS, độ chính xác hoặc thời gian ghi nhận chưa hợp lệ."
+    },
+    "MEETUP_NOT_FOUND": {
+      "title": "Không tìm thấy cuộc hẹn",
+      "description": "Cuộc hẹn không tồn tại hoặc bạn không có quyền xem."
+    },
+    "MEETUP_FORBIDDEN": {
+      "title": "Không có quyền thực hiện",
+      "description": "Chỉ trưởng nhóm hoặc thành viên hợp lệ mới được thực hiện thao tác này."
+    },
+    "MEETUP_NOT_EDITABLE": {
+      "title": "Không thể chỉnh sửa cuộc hẹn",
+      "description": "Cuộc hẹn đã chốt địa điểm, bị hủy hoặc đã kết thúc."
+    },
+    "MEETUP_INVALID_TRANSITION": {
+      "title": "Trạng thái cuộc hẹn không hợp lệ",
+      "description": "Không thể chuyển sang trạng thái mới từ trạng thái hiện tại của cuộc hẹn."
+    },
+    "MEETUP_INVITATION_EXPIRED": {
+      "title": "Đã quá hạn phản hồi lời mời",
+      "description": "Thời hạn tham gia cuộc hẹn này đã kết thúc."
+    },
+    "MEETUP_MEMBER_CONFLICT": {
+      "title": "Xung đột trạng thái thành viên",
+      "description": "Không thể thực hiện thao tác này với trạng thái thành viên hiện tại."
+    },
+    "MEETUP_INSUFFICIENT_PARTICIPANTS": {
+      "title": "Chưa đủ thành viên tham gia",
+      "description": "Cần thêm thành viên xác nhận tham gia để tiếp tục."
+    },
+    "MEETUP_INVITEE_UNAVAILABLE": {
+      "title": "Không thể mời người được chọn",
+      "description": "Một số người được mời không còn là bạn bè hợp lệ hoặc tài khoản không hoạt động."
+    },
+    "MEETUP_VOTING_CLOSED": {
+      "title": "Bình chọn đã đóng",
+      "description": "Cuộc hẹn đã hết hạn bình chọn hoặc đã chốt địa điểm."
+    },
+    "MEETUP_VOTING_OPEN": {
+      "title": "Cuộc hẹn chưa thể kết thúc",
+      "description": "Cần chốt địa điểm và qua giờ hẹn trước khi đánh dấu kết thúc."
+    },
+    "PREFERENCE_DRAFT_NOT_FOUND": {
+      "title": "Phiên gợi ý AI không còn tồn tại",
+      "description": "Phiên nhập sở thích AI đã hết hạn hoặc không tìm thấy. Hãy bắt đầu phiên mới."
+    },
+    "PREFERENCE_DRAFT_CONFLICT": {
+      "title": "Đang xử lý yêu cầu sở thích AI",
+      "description": "Vui lòng đợi phản hồi hiện tại hoàn tất hoặc thử tạo đề xuất mới."
+    },
+    "PREFERENCE_DRAFT_STALE": {
+      "title": "Đề xuất sở thích AI đã cũ",
+      "description": "Thông tin cuộc hẹn hoặc sở thích đã thay đổi. Hãy tạo lại đề xuất mới."
+    },
+    "PREFERENCE_DRAFT_UNAVAILABLE": {
+      "title": "Dịch vụ phiên AI tạm gián đoạn",
+      "description": "Chưa thể lưu bản nháp AI lúc này. Bạn vẫn có thể chọn sở thích thủ công."
+    },
+    "MEETUP_INVITE_LINK_NOT_FOUND": {
+      "title": "Liên kết mời không hợp lệ",
+      "description": "Liên kết mời đã hết hạn, bị thu hồi hoặc không tồn tại."
+    },
+    "MEETUP_INVITE_LINK_FORBIDDEN": {
+      "title": "Không có quyền quản lý liên kết mời",
+      "description": "Chỉ trưởng nhóm mới có thể tạo hoặc thu hồi liên kết mời."
+    },
+    "MEETUP_INVITE_LINK_INVALID_EXPIRY": {
+      "title": "Thời hạn liên kết mời không hợp lệ",
+      "description": "Vui lòng chọn thời hạn hết hạn trong tương lai và hợp lệ với lịch hẹn."
+    },
+    "MEETUP_INVITE_RATE_LIMITED": {
+      "title": "Thao tác liên kết mời quá nhanh",
+      "description": "Bạn thao tác liên kết mời quá nhiều lần. Vui lòng thử lại sau."
+    },
+    "RECOMMENDATION_INSUFFICIENT_LOCATIONS": {
+      "title": "Chưa đủ vị trí để gợi ý",
+      "description": "Cần tối thiểu 2 thành viên đã tham gia chia sẻ vị trí gần đây."
+    },
+    "PLACE_SEARCH_UNAVAILABLE": {
+      "title": "Dịch vụ bản đồ tạm gián đoạn",
+      "description": "Không thể kết nối Google Places lúc này. Vui lòng thử lại sau ít phút."
+    },
+    "INVALID_RECOMMENDATION_REQUEST": {
+      "title": "Yêu cầu gợi ý không hợp lệ",
+      "description": "Tham số tìm kiếm hoặc phản hồi gợi ý chưa đúng định dạng."
+    },
+    "INVALID_RECOMMENDATION_CONTEXT": {
+      "title": "Ngữ cảnh gợi ý chưa sẵn sàng",
+      "description": "Cuộc hẹn chưa đủ điều kiện về trạng thái hoặc thành viên để tạo gợi ý."
+    },
+    "UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY": {
+      "title": "Không hỗ trợ lọc giờ mở cửa cho loại này",
+      "description": "Hãy chọn bộ lọc giờ mở cửa \"Bất kỳ\" hoặc đổi loại địa điểm."
+    },
+    "INSUFFICIENT_VALID_MEMBERS": {
+      "title": "Thiếu vị trí hợp lệ của thành viên",
+      "description": "Hãy nhắc các thành viên bật chia sẻ vị trí trước khi tìm địa điểm chung."
+    },
+    "NO_ELIGIBLE_CANDIDATES": {
+      "title": "Không tìm thấy địa điểm phù hợp",
+      "description": "Không có quán nào khớp loại địa điểm, bán kính hoặc giờ mở cửa đã chọn."
+    },
+    "NO_ROUTABLE_CANDIDATES": {
+      "title": "Không tính được đường đi phù hợp",
+      "description": "Không thể tính tuyến đường từ vị trí các thành viên tới các địa điểm tìm được."
+    },
+    "ROUTE_MATRIX_UNAVAILABLE": {
+      "title": "Dịch vụ tính đường đi tạm gián đoạn",
+      "description": "Hệ thống bản đồ chưa thể tính thời gian di chuyển lúc này. Vui lòng thử lại."
+    },
+    "INVALID_ROUTE_MATRIX_INPUT": {
+      "title": "Tọa độ tính đường đi không hợp lệ",
+      "description": "Vị trí thành viên hoặc địa điểm nằm ngoài phạm vi hỗ trợ định tuyến."
+    },
+    "INVALID_RECOMMENDATION_CONFIG": {
+      "title": "Cấu hình gợi ý không hợp lệ",
+      "description": "Hệ thống gặp lỗi cấu hình xếp hạng. Vui lòng thử lại sau."
+    },
+    "INVALID_RECOMMENDATION_NUMERIC": {
+      "title": "Lỗi dữ liệu tính điểm gợi ý",
+      "description": "Dữ liệu khoảng cách hoặc điểm đánh giá không hợp lệ."
+    },
+    "IDEMPOTENCY_KEY_REUSED": {
+      "title": "Trùng mã yêu cầu tạo gợi ý",
+      "description": "Mã yêu cầu vừa được sử dụng cho bộ lọc khác. Vui lòng tải lại danh sách."
+    },
+    "RECOMMENDATION_RUN_IN_PROGRESS": {
+      "title": "Đang tạo danh sách gợi ý",
+      "description": "Yêu cầu trước đó đang được xử lý. Vui lòng đợi vài giây rồi thử lại."
+    },
+    "RECOMMENDATION_RUN_NOT_RUNNING": {
+      "title": "Phiên gợi ý không còn hoạt động",
+      "description": "Lượt gợi ý này đã hoàn tất hoặc bị gián đoạn trước đó."
+    },
+    "RECOMMENDATION_RUN_FAILED": {
+      "title": "Tạo gợi ý thất bại",
+      "description": "Không thể hoàn tất lượt tìm địa điểm. Vui lòng thử tạo lại."
+    },
+    "RECOMMENDATION_RUN_NOT_FOUND": {
+      "title": "Không tìm thấy kết quả gợi ý",
+      "description": "Lượt gợi ý này không tồn tại trong cuộc hẹn."
+    },
+    "RECOMMENDATION_CANDIDATE_NOT_FOUND": {
+      "title": "Không tìm thấy địa điểm",
+      "description": "Địa điểm được chọn không thuộc kết quả gợi ý hoặc chưa từng được lưu."
+    },
+    "RECOMMENDATION_RUN_FORBIDDEN": {
+      "title": "Không có quyền xem gợi ý này",
+      "description": "Chỉ thành viên đã tham gia cuộc hẹn mới được xem và tương tác."
+    },
+    "RECOMMENDATION_STALE_CONTEXT": {
+      "title": "Danh sách gợi ý đã cũ",
+      "description": "Thời gian, thành viên hoặc sở thích nhóm vừa thay đổi. Hãy tạo lại gợi ý mới."
+    },
+    "RECOMMENDATION_EVENT_ID_REUSED": {
+      "title": "Sự kiện gợi ý đã được ghi nhận",
+      "description": "Mã sự kiện này đã được gửi trước đó với nội dung khác."
+    },
+    "RECOMMENDATION_NOT_SHOWN": {
+      "title": "Chưa ghi nhận hiển thị địa điểm",
+      "description": "Địa điểm cần được hiển thị trên màn hình trước khi ghi nhận tương tác."
+    },
+    "RECOMMENDATION_REPLAY_UNAVAILABLE": {
+      "title": "Không thể kiểm tra lại lượt gợi ý",
+      "description": "Lượt gợi ý này chưa lưu đủ dữ liệu gốc để đối chiếu lại."
+    },
+    "RECOMMENDATION_REPLAY_VERSION_MISMATCH": {
+      "title": "Phiên bản thuật toán đã thay đổi",
+      "description": "Không thể đối chiếu lại lượt gợi ý cũ bằng phiên bản hiện tại."
+    },
+    "RECOMMENDATION_REPLAY_MISMATCH": {
+      "title": "Kết quả đối chiếu không khớp",
+      "description": "Thứ hạng tính lại khác với kết quả đã lưu của lượt gợi ý."
+    },
+    "CHAT_FORBIDDEN": {
+      "title": "Không có quyền nhắn tin nhóm",
+      "description": "Bạn không thể xem hoặc gửi tin nhắn mới trong cuộc hẹn này."
+    },
+    "DIRECT_CHAT_FORBIDDEN": {
+      "title": "Không có quyền trò chuyện riêng",
+      "description": "Hai bạn cần là bạn bè để bắt đầu hoặc tiếp tục gửi tin nhắn mới."
+    },
+    "FORBIDDEN": {
+      "title": "Không có quyền truy cập",
+      "description": "Bạn không có quyền thao tác với tài nguyên này."
+    },
+    "UNAUTHORIZED": {
+      "title": "Chưa xác thực tài khoản",
+      "description": "Vui lòng đăng nhập lại để tiếp tục."
+    },
+    "INVALID_EVENT_PAYLOAD": {
+      "title": "Dữ liệu realtime không hợp lệ",
+      "description": "Gói tin đồng bộ realtime chưa đúng định dạng."
+    },
+    "RATE_LIMITED": {
+      "title": "Thao tác quá nhanh",
+      "description": "Bạn gửi yêu cầu quá nhanh. Vui lòng đợi giây lát rồi thử lại."
+    },
+    "TOO_MANY_REQUESTS": {
+      "title": "Quá nhiều yêu cầu",
+      "description": "Hệ thống đang giới hạn tần suất gửi yêu cầu. Vui lòng thử lại sau."
+    },
+    "SERVICE_UNAVAILABLE": {
+      "title": "Dịch vụ tạm gián đoạn",
+      "description": "Máy chủ hoặc dịch vụ liên kết đang bận. Vui lòng thử lại sau."
+    },
+    "INTERNAL_SERVER_ERROR": {
+      "title": "Lỗi hệ thống máy chủ",
+      "description": "Máy chủ gặp sự cố bất ngờ. Vui lòng thử lại sau."
+    }
+  },
+  "place_details": {
+    "info_section": "Thông tin địa điểm & Liên hệ",
+    "loading_details": "Đang tải chi tiết địa điểm từ Google Places...",
+    "details_unavailable": "Chưa thể tải thêm thông tin chi tiết của địa điểm lúc này.",
+    "retry_details": "Tải lại thông tin địa điểm",
+    "category_label": "Loại hình",
+    "price_label": "Mức giá",
+    "status_label": "Tình trạng",
+    "phone_label": "Gọi điện",
+    "website_label": "Trang web",
+    "open_maps_label": "Mở trên Google Maps",
+    "weekly_hours_label": "Lịch mở cửa hàng tuần",
+    "open_24_7": "Mở cửa 24/7",
+    "call_error": "Không thể mở ứng dụng gọi điện cho số này.",
+    "website_open_error": "Không thể mở đường dẫn trang web này.",
+    "day_0": "Chủ nhật",
+    "day_1": "Thứ 2",
+    "day_2": "Thứ 3",
+    "day_3": "Thứ 4",
+    "day_4": "Thứ 5",
+    "day_5": "Thứ 6",
+    "day_6": "Thứ 7",
+    "price_free": "Miễn phí",
+    "price_inexpensive": "Bình dân ($)",
+    "price_moderate": "Trung bình ($$)",
+    "price_expensive": "Khá cao ($$$)",
+    "price_very_expensive": "Cao cấp ($$$$)",
+    "status_operational": "Đang hoạt động",
+    "status_closed_temporarily": "Tạm đóng cửa",
+    "status_closed_permanently": "Đã đóng cửa vĩnh viễn"
   }
 }

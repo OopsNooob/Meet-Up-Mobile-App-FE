@@ -1,7 +1,8 @@
 /**
  * Recommendation, voting, finalization, and favorite place HTTP service.
  */
-import { apiClient, toApiError } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import { generateUuidV4 } from '@/utils/uuid';
 import type {
   AiExplanationListResponse,
@@ -14,6 +15,7 @@ import type {
   MeetupListResponse,
   MeetupPageParams,
   RecommendationEventReceiptResponse,
+  RecommendationPlaceDetailsResponse,
   RecommendationRunResponse,
   RecordRecommendationFeedbackRequest,
   RecordRecommendationImpressionRequest,
@@ -25,7 +27,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    throw toApiError(err);
+    throw normalizeApiError(err);
   }
 }
 
@@ -87,6 +89,16 @@ export const recommendationService = {
     return call(async () => {
       const { data } = await apiClient.get<RecommendationRunResponse>(
         `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}`
+      );
+      return data;
+    });
+  },
+
+  /** GET /meetups/:meetupId/recommendation-runs/:runId/place-details */
+  getRunPlaceDetails(meetupId: UUID, runId: UUID): Promise<RecommendationPlaceDetailsResponse> {
+    return call(async () => {
+      const { data } = await apiClient.get<RecommendationPlaceDetailsResponse>(
+        `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}/place-details`
       );
       return data;
     });

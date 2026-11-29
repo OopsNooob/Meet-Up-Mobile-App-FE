@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import i18n from '@/locales/i18n';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import { recommendationService } from '@/services/recommendationService';
 import { locationService } from '@/services/locationService';
 import type {
@@ -8,12 +9,13 @@ import type {
   CandidateSearchResponse,
   MeetupDetailResponse,
   RecommendationFeedbackEventType,
+  RecommendationPlaceDetail,
   RecommendationResultResponse,
   RecommendationRunResponse,
   ReplayRecommendationRunResponse,
 } from '@/types/api';
 import { generateUuidV4 } from '@/utils/uuid';
-import { onLogout } from '@/store/useAuthStore';
+import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import type {
   FeedbackActionType,
   FeedbackLogEntry,
@@ -31,6 +33,8 @@ import type {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type CandidateSearchItem = CandidateSearchResponse['candidates'][number];
+
+let placeDetailsInFlight: { runId: string; promise: Promise<boolean> } | null = null;
 
 function mapApiResultToPlaceItem(
   result: RecommendationResultResponse,
@@ -120,6 +124,15 @@ function mapApiResultToPlaceItem(
         : (result.candidate.categories ?? [meetup.placeType || 'cafe']),
     rating: candDetail?.rating ?? result.candidate.rating0To5 ?? null,
     userRatingCount: result.candidate.userRatingCount ?? null,
+    ...(candDetail?.primaryTypeDisplayName
+      ? { primaryTypeDisplayName: candDetail.primaryTypeDisplayName }
+      : {}),
+    ...(candDetail?.priceLevel ? { priceLevel: candDetail.priceLevel } : {}),
+    ...(candDetail?.nationalPhoneNumber
+      ? { nationalPhoneNumber: candDetail.nationalPhoneNumber }
+      : {}),
+    ...(candDetail?.websiteUri ? { websiteUri: candDetail.websiteUri } : {}),
+    ...(candDetail?.googleMapsUri ? { googleMapsUri: candDetail.googleMapsUri } : {}),
     scaleLabel: 'exact',
     lat: candDetail?.latitude ?? result.candidate.latitude ?? 10.7769,
     lng: candDetail?.longitude ?? result.candidate.longitude ?? 106.7009,
@@ -186,8 +199,12 @@ async function fetchCandidateDetailsAndMemberLocations(
   missingLocationMemberNames: string[];
 }> {
   const acceptedParticipants = meetup.participants.filter((p) => p.status === 'accepted');
+  const currentUserId = useAuthStore.getState().user?.id ?? viewerParticipantId;
+  const shouldFetchCandidates = meetup.organizerId === currentUserId;
   const [candidateSearch, ...projectedLocations] = await Promise.all([
-    recommendationService.searchCandidates(meetupId).catch(() => null),
+    shouldFetchCandidates
+      ? recommendationService.searchCandidates(meetupId).catch(() => null)
+      : Promise.resolve(null),
     ...acceptedParticipants.map((p) =>
       locationService
         .getProjectedLocation({
@@ -1140,7 +1157,7 @@ interface RecommendationState {
   meetupMembers: MeetupMemberProfile[];
   missingLocationMemberNames: string[];
   voteCountsByCandidateKey: Record<string, number>;
-  apiError: AppError | null;
+  apiError: ApiError | null;
   isApiLoading: boolean;
   hasServerData: boolean;
   impressedCandidateKeys: string[];
@@ -1178,7 +1195,13 @@ interface RecommendationState {
   aiExplanationsByCandidateKey: Record<string, AiExplanationItem['explanation']>;
   aiExplanationsRunId: string | null;
   isAiExplanationLoading: boolean;
-  aiExplanationError: AppError | null;
+  aiExplanationError: ApiError | null;
+
+  // Live Google Places Details Cache per Run (in-memory only)
+  placeDetailsByCandidateKey: Record<string, RecommendationPlaceDetail>;
+  placeDetailsRunId: string | null;
+  isPlaceDetailsLoading: boolean;
+  placeDetailsError: ApiError | null;
 
   // Base places
   basePlaces: RecommendationPlaceItem[];
@@ -1231,6 +1254,11 @@ interface RecommendationState {
   ) => Promise<void>;
   replayRunOnServer: (meetupId: string) => Promise<ReplayRecommendationRunResponse | null>;
   loadAiExplanationsForRun: (
+    meetupId: string,
+    explicitRunId?: string,
+    force?: boolean
+  ) => Promise<boolean>;
+  loadPlaceDetailsForRun: (
     meetupId: string,
     explicitRunId?: string,
     force?: boolean
@@ -1300,6 +1328,11 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   aiExplanationsRunId: null,
   isAiExplanationLoading: false,
   aiExplanationError: null,
+
+  placeDetailsByCandidateKey: {},
+  placeDetailsRunId: null,
+  isPlaceDetailsLoading: false,
+  placeDetailsError: null,
 
   basePlaces: INITIAL_PLACES,
 
@@ -1404,6 +1437,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             aiExplanationsByCandidateKey: {},
             aiExplanationsRunId: null,
             aiExplanationError: null,
+            placeDetailsByCandidateKey: {},
+            placeDetailsRunId: null,
+            isPlaceDetailsLoading: false,
+            placeDetailsError: null,
           }),
     });
     try {
@@ -1474,6 +1511,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         : null;
 
       const keepAiCache = get().aiExplanationsRunId === run.id;
+      const keepPlaceDetailsCache = get().placeDetailsRunId === run.id;
       set({
         activeMeetupId: meetupId,
         activeMeetupDetail: meetup,
@@ -1500,6 +1538,14 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               aiExplanationsRunId: null,
               aiExplanationError: null,
             }),
+        ...(keepPlaceDetailsCache
+          ? {}
+          : {
+              placeDetailsByCandidateKey: {},
+              placeDetailsRunId: null,
+              isPlaceDetailsLoading: false,
+              placeDetailsError: null,
+            }),
         isApiLoading: false,
         hasServerData: true,
         apiError: null,
@@ -1508,7 +1554,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     } catch (err) {
       set({
         isApiLoading: false,
-        apiError: err as AppError,
+        apiError: normalizeApiError(err),
       });
       return false;
     }
@@ -1577,6 +1623,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         aiExplanationsByCandidateKey: {},
         aiExplanationsRunId: null,
         aiExplanationError: null,
+        placeDetailsByCandidateKey: {},
+        placeDetailsRunId: null,
+        isPlaceDetailsLoading: false,
+        placeDetailsError: null,
         isApiLoading: false,
         hasServerData: true,
         apiError: null,
@@ -1585,7 +1635,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     } catch (err) {
       set({
         isApiLoading: false,
-        apiError: err as AppError,
+        apiError: normalizeApiError(err),
       });
       return false;
     }
@@ -1627,7 +1677,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       });
       return true;
     } catch (err) {
-      set({ apiError: err as AppError });
+      set({ apiError: normalizeApiError(err) });
       return false;
     }
   },
@@ -1665,7 +1715,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       });
       return true;
     } catch (err) {
-      set({ apiError: err as AppError });
+      set({ apiError: normalizeApiError(err) });
       return false;
     }
   },
@@ -1692,7 +1742,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       }
       return true;
     } catch (err) {
-      set({ apiError: err as AppError });
+      set({ apiError: normalizeApiError(err) });
       return false;
     }
   },
@@ -1751,7 +1801,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     try {
       return await recommendationService.replayRun(meetupId, state.runId);
     } catch (err) {
-      set({ apiError: err as AppError });
+      set({ apiError: normalizeApiError(err) });
       return null;
     }
   },
@@ -1792,9 +1842,71 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     } catch (err) {
       set({
         isAiExplanationLoading: false,
-        aiExplanationError: err as AppError,
+        aiExplanationError: normalizeApiError(err),
       });
       return false;
+    }
+  },
+
+  loadPlaceDetailsForRun: async (meetupId: string, explicitRunId?: string, force = false) => {
+    const state = get();
+    const targetRunId = explicitRunId ?? state.runId;
+    if (!UUID_REGEX.test(meetupId) || !UUID_REGEX.test(targetRunId)) {
+      return false;
+    }
+    if (!force && state.placeDetailsRunId === targetRunId) {
+      return true;
+    }
+    if (!force && placeDetailsInFlight?.runId === targetRunId) {
+      return placeDetailsInFlight.promise;
+    }
+
+    set({
+      isPlaceDetailsLoading: true,
+      placeDetailsError: null,
+      ...(state.placeDetailsRunId !== targetRunId
+        ? { placeDetailsByCandidateKey: {}, placeDetailsRunId: null }
+        : {}),
+    });
+
+    const promise = (async () => {
+      try {
+        const res = await recommendationService.getRunPlaceDetails(meetupId, targetRunId);
+        // Discard stale response if user navigated to another run/meetup while loading
+        if (get().runId !== targetRunId) {
+          return false;
+        }
+        const map: Record<string, RecommendationPlaceDetail> = {};
+        for (const item of res.items) {
+          if (item.details) {
+            map[item.canonicalCandidateKey] = item.details;
+          }
+        }
+        set({
+          placeDetailsByCandidateKey: map,
+          placeDetailsRunId: res.runId,
+          isPlaceDetailsLoading: false,
+          placeDetailsError: null,
+        });
+        return true;
+      } catch (err) {
+        if (get().runId === targetRunId) {
+          set({
+            isPlaceDetailsLoading: false,
+            placeDetailsError: normalizeApiError(err),
+          });
+        }
+        return false;
+      }
+    })();
+
+    placeDetailsInFlight = { runId: targetRunId, promise };
+    try {
+      return await promise;
+    } finally {
+      if (placeDetailsInFlight?.promise === promise) {
+        placeDetailsInFlight = null;
+      }
     }
   },
 
@@ -1878,6 +1990,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       aiExplanationsRunId: null,
       isAiExplanationLoading: false,
       aiExplanationError: null,
+      placeDetailsByCandidateKey: {},
+      placeDetailsRunId: null,
+      isPlaceDetailsLoading: false,
+      placeDetailsError: null,
       basePlaces: INITIAL_PLACES,
       memberTravelModes: {
         u1: 'TWO_WHEELER',
@@ -2044,6 +2160,9 @@ export function selectComputedRecommendations(state: RecommendationState): {
     simulateWeatherFilterRelaxed,
     currentViewerId,
     sortBy,
+    placeDetailsByCandidateKey,
+    placeDetailsRunId,
+    runId,
   } = state;
 
   const runWarnings: RecommendationWarningCode[] = [];
@@ -2056,6 +2175,12 @@ export function selectComputedRecommendations(state: RecommendationState): {
 
   // Bước 1: Tính toán lại ETA theo phương tiện (TWO_WHEELER vs DRIVE) và Traffic
   const adjusted = basePlaces.map((place) => {
+    const live =
+      placeDetailsRunId === runId
+        ? placeDetailsByCandidateKey[place.canonicalCandidateKey]
+        : undefined;
+    const mergedOpeningHours =
+      live?.currentOpeningHours ?? live?.regularOpeningHours ?? place.liveOpeningHours;
     const memberEtas = place.memberEtas.map((m) => {
       const mode = memberTravelModes[m.participantId] ?? 'TWO_WHEELER';
       // DRIVE trong nội đô giờ cao điểm thường lâu hơn xe máy ~25%
@@ -2142,6 +2267,31 @@ export function selectComputedRecommendations(state: RecommendationState): {
 
     return {
       ...place,
+      ...(live
+        ? {
+            address: live.formattedAddress ?? place.address,
+            categories:
+              live.categories.length > 0 ? live.categories : place.categories,
+            rating: typeof live.rating === 'number' ? live.rating : place.rating,
+            userRatingCount:
+              typeof live.userRatingCount === 'number'
+                ? live.userRatingCount
+                : place.userRatingCount,
+            lat: live.latitude,
+            lng: live.longitude,
+            ...(live.primaryTypeDisplayName
+              ? { primaryTypeDisplayName: live.primaryTypeDisplayName }
+              : {}),
+            ...(live.priceLevel ? { priceLevel: live.priceLevel } : {}),
+            ...(live.businessStatus ? { businessStatus: live.businessStatus } : {}),
+            ...(live.nationalPhoneNumber
+              ? { nationalPhoneNumber: live.nationalPhoneNumber }
+              : {}),
+            ...(live.websiteUri ? { websiteUri: live.websiteUri } : {}),
+            ...(live.googleMapsUri ? { googleMapsUri: live.googleMapsUri } : {}),
+            ...(mergedOpeningHours ? { liveOpeningHours: mergedOpeningHours } : {}),
+          }
+        : {}),
       avgEtaSeconds,
       maxEtaSeconds,
       etaRangeSeconds: maxEtaSeconds - minEtaSeconds,
@@ -2192,4 +2342,7 @@ export function selectComputedRecommendations(state: RecommendationState): {
  * hiện sang tài khoản đăng nhập sau (vd. B thấy "Phiếu của bạn" là phiếu của A).
  */
 const INITIAL_RECOMMENDATION_STATE = useRecommendationStore.getState();
-onLogout(() => useRecommendationStore.setState(INITIAL_RECOMMENDATION_STATE, true));
+onLogout(() => {
+  placeDetailsInFlight = null;
+  useRecommendationStore.setState(INITIAL_RECOMMENDATION_STATE, true);
+});

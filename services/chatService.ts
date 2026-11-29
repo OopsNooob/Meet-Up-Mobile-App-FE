@@ -2,7 +2,8 @@
  * Meetup & Direct 1-1 Chat HTTP service using cursor pagination and multipart uploads.
  */
 import type { ChatAttachmentItem, ChatLocationData, ChatMessage } from '@/components/meetup/ChatBubble';
-import { apiClient, toApiError } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import type {
   ChatMessagePageParams,
   DirectChatMessageResponse,
@@ -16,7 +17,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    throw toApiError(err);
+    throw normalizeApiError(err);
   }
 }
 

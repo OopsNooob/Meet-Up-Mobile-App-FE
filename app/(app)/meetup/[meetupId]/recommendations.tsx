@@ -36,6 +36,7 @@ import { ErrorState } from '@/components/common/StateViews';
 import { PlaceCardSkeleton } from '@/components/common/Skeleton';
 import { routes } from '@/constants/routes';
 import { radius } from '@/theme';
+import { getApiErrorText } from '@/utils/apiError';
 import {
   MISSING_LOCATION_MEMBER,
   MOCK_MEETUP_MEMBERS,
@@ -80,6 +81,9 @@ export default function RecommendationScreen() {
     currentViewerId,
     votedCandidateKey,
     finalizedCandidateKey,
+    placeDetailsRunId,
+    isPlaceDetailsLoading,
+    placeDetailsError,
     setParticipantNames,
     applyRealtimeVoteUpdate,
     applyRealtimeMeetupFinalized,
@@ -89,6 +93,7 @@ export default function RecommendationScreen() {
     setMemberTravelMode,
     loadRecommendationsForMeetup,
     refreshRecommendationRun,
+    loadPlaceDetailsForRun,
     sendImpressionToServer,
     recordImpressionIfNeeded,
     resetAllFiltersAndScenarios,
@@ -327,6 +332,32 @@ export default function RecommendationScreen() {
     sendImpressionToServer,
   ]);
 
+  // Fetch live Google Places details once per run view after ranked results render (in-memory only)
+  useEffect(() => {
+    if (
+      !isLoading &&
+      !isApiLoading &&
+      hasServerData &&
+      processedPlaces.length > 0 &&
+      placeDetailsRunId !== runId &&
+      !isPlaceDetailsLoading &&
+      !placeDetailsError
+    ) {
+      void loadPlaceDetailsForRun(meetupId, runId);
+    }
+  }, [
+    isLoading,
+    isApiLoading,
+    hasServerData,
+    processedPlaces.length,
+    placeDetailsRunId,
+    runId,
+    isPlaceDetailsLoading,
+    placeDetailsError,
+    meetupId,
+    loadPlaceDetailsForRun,
+  ]);
+
   // Pull-to-Refresh
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
@@ -382,6 +413,11 @@ export default function RecommendationScreen() {
     }
     return t('fe2.recommendation.filter_open_any');
   }, [openingFilter, scheduledTimeLabel, t]);
+
+  const apiErrorText = useMemo(
+    () => (apiError ? getApiErrorText(t, apiError) : null),
+    [apiError, t]
+  );
 
   const mapInitialRegion = useMemo(() => {
     const firstCoord =
@@ -512,12 +548,12 @@ export default function RecommendationScreen() {
         </View>
       )}
 
-      {apiError && processedPlaces.length > 0 && (
+      {apiError && apiErrorText && processedPlaces.length > 0 && (
         <View style={{ paddingHorizontal: 12, paddingTop: 8, gap: 6 }}>
           <InlineAlert
             tone="danger"
-            title={t(`errors.${apiError.code}.title` as any)}
-            message={t(`errors.${apiError.code}.description` as any)}
+            title={apiErrorText.title}
+            message={apiErrorText.description}
           />
           <TouchableOpacity
             style={[styles.rerunBtn, { backgroundColor: colors.primary }]}
@@ -609,7 +645,12 @@ export default function RecommendationScreen() {
             <PlaceCardSkeleton />
           </View>
         ) : apiError && processedPlaces.length === 0 ? (
-          <ErrorState error={apiError} onRetry={handleRetryLoad} />
+          <ErrorState
+            error={apiError}
+            title={apiErrorText?.title}
+            message={apiErrorText?.description}
+            onRetry={handleRetryLoad}
+          />
         ) : (
           <FlatList
             data={paginatedPlaces}

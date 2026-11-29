@@ -1,7 +1,8 @@
 /**
  * Privacy settings HTTP service calling /auth/privacy endpoints via apiClient.
  */
-import { apiClient, toApiError } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import type {
   PrivacySettingsResponse,
   SavePrivacySettingsRequest,
@@ -12,7 +13,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    throw toApiError(err);
+    throw normalizeApiError(err);
   }
 }
 

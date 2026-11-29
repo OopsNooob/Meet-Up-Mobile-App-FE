@@ -347,11 +347,14 @@ export interface SetMeetupPreferencesRequest {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;
   aiSuggestionId?: UUID;
+  aiSuggestionRevision?: number;
 }
 
 export interface SuggestMeetupPreferencesRequest {
   message?: string;
-  conversation?: { role: 'user' | 'assistant'; text: string }[];
+  suggestionId?: UUID;
+  revision?: number;
+  skipBudget?: boolean;
   audioBase64?: string;
   audioMimeType?:
     | 'audio/wav'
@@ -360,18 +363,31 @@ export interface SuggestMeetupPreferencesRequest {
     | 'audio/ogg'
     | 'audio/webm'
     | 'audio/flac'
-    | 'audio/aac';
+    | 'audio/aac'
+    | 'audio/m4a';
 }
 
 export interface SuggestMeetupPreferencesResponse {
+  schemaVersion: 2;
   mode: 'clarification' | 'proposal' | 'manual_fallback';
-  suggestionId?: UUID;
+  suggestionId: UUID;
+  revision: number;
+  expiresAt: ISODateTime;
   replyText: string;
   readyToConfirm: boolean;
+  // Full explicit selection to PUT. [] keeps profile fallback.
   preferences: MeetupPreferenceInput[];
+  // Display values, including profile fallback.
+  effectivePreferences: MeetupPreferenceInput[];
   budgetVnd: number | null;
+  budgetAction: 'keep' | 'set' | 'clear';
+  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
   saved: false;
-  availableTags?: { activityTagId: number; tagCode: string; displayName: string }[];
+  availableTags: { activityTagId: number; tagCode: string; displayName: string }[];
+  transcript?: string;
+  fallbackReason?: string;
+  // Present only for proposal. PUT only after explicit user review/confirmation.
+  confirmation?: SetMeetupPreferencesRequest;
 }
 
 export interface MeetupPreferenceTagResponse extends UserPreferenceTagResponse {
@@ -447,15 +463,82 @@ export interface CreateRecommendationRunRequest {
 
 export interface RecommendationRunHeaders { 'Idempotency-Key'?: UUID }
 
+export type PlacePriceLevel =
+  | 'PRICE_LEVEL_FREE'
+  | 'PRICE_LEVEL_INEXPENSIVE'
+  | 'PRICE_LEVEL_MODERATE'
+  | 'PRICE_LEVEL_EXPENSIVE'
+  | 'PRICE_LEVEL_VERY_EXPENSIVE';
+
+export type PlaceBusinessStatus =
+  | 'OPERATIONAL'
+  | 'CLOSED_TEMPORARILY'
+  | 'CLOSED_PERMANENTLY';
+
+export interface NormalizedPlaceOpeningPeriod {
+  open: { day: number; hour: number; minute: number; date?: string };
+  close?: { day: number; hour: number; minute: number; date?: string };
+}
+
+export interface NormalizedPlaceOpeningHours {
+  source: 'CURRENT' | 'REGULAR';
+  coverageStartDate?: string;
+  coverageEndDate?: string;
+  periods: NormalizedPlaceOpeningPeriod[];
+}
+
 export interface CandidateSearchResponse {
   meetupId: UUID;
   placeType: string;
   searchedAround: { latitude: number; longitude: number };
   candidates: {
-    providerPlaceId: string; name: string; categories: string[];
-    latitude: number; longitude: number; formattedAddress?: string;
-    rating?: number; openingHours?: { openNow?: boolean };
+    providerPlaceId: string;
+    name: string;
+    categories: string[];
+    primaryTypeDisplayName?: string;
+    latitude: number;
+    longitude: number;
+    formattedAddress?: string;
+    nationalPhoneNumber?: string;
+    websiteUri?: string;
+    googleMapsUri?: string;
+    priceLevel?: PlacePriceLevel;
+    rating?: number;
+    openingHours?: { openNow?: boolean };
   }[];
+}
+
+export interface RecommendationPlaceDetail {
+  providerPlaceId: string;
+  name: string;
+  categories: string[];
+  primaryTypeDisplayName?: string;
+  latitude: number;
+  longitude: number;
+  formattedAddress?: string;
+  nationalPhoneNumber?: string;
+  websiteUri?: string;
+  googleMapsUri?: string;
+  priceLevel?: PlacePriceLevel;
+  rating?: number;
+  userRatingCount?: number;
+  businessStatus?: PlaceBusinessStatus;
+  currentOpeningHours?: NormalizedPlaceOpeningHours;
+  regularOpeningHours?: NormalizedPlaceOpeningHours;
+  timeZoneId?: string;
+  utcOffsetMinutes?: number;
+}
+
+export interface RecommendationPlaceDetailsItem {
+  rank: number;
+  canonicalCandidateKey: string;
+  details: RecommendationPlaceDetail | null;
+}
+
+/** GET /api/v1/meetups/:meetupId/recommendation-runs/:runId/place-details */
+export interface RecommendationPlaceDetailsResponse {
+  runId: UUID;
+  items: RecommendationPlaceDetailsItem[];
 }
 
 export interface RecommendationExplanationResponse {

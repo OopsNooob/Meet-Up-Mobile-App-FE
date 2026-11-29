@@ -1006,5 +1006,326 @@
       "target_locked": "This account is locked and cannot be added.",
       "target_not_found": "User not found."
     }
+  },
+  "api_errors": {
+    "INVALID_CREDENTIALS": {
+      "title": "Incorrect email or password",
+      "description": "Please check your login details and try again."
+    },
+    "INVALID_TOKEN": {
+      "title": "Invalid session",
+      "description": "Your session token has expired or been revoked. Please sign in again."
+    },
+    "ACCOUNT_LOCKED": {
+      "title": "Account locked",
+      "description": "Your account has been locked by an administrator and cannot perform actions."
+    },
+    "ACCOUNT_NOT_FOUND": {
+      "title": "Account not found",
+      "description": "This account does not exist or has been removed."
+    },
+    "EMAIL_ALREADY_EXISTS": {
+      "title": "Email already registered",
+      "description": "Please sign in or use a different email address."
+    },
+    "INVALID_INPUT": {
+      "title": "Invalid request data",
+      "description": "Some submitted fields are invalid or missing required information."
+    },
+    "INVALID_PREFERENCE_LEVEL": {
+      "title": "Invalid preference level",
+      "description": "Please choose Preferred, Okay, or Avoid."
+    },
+    "ACTIVITY_TAG_NOT_FOUND": {
+      "title": "Activity tag not found",
+      "description": "The selected activity tag does not exist or is inactive."
+    },
+    "ADMIN_SELF_LOCK": {
+      "title": "Cannot lock your own account",
+      "description": "Administrators cannot lock the currently signed-in account."
+    },
+    "SELF_FRIENDSHIP": {
+      "title": "Cannot add yourself",
+      "description": "You cannot send a friend request to yourself."
+    },
+    "FRIENDSHIP_ALREADY_EXISTS": {
+      "title": "Relationship already exists",
+      "description": "You are already friends or have a pending friend request."
+    },
+    "FRIENDSHIP_NOT_PENDING": {
+      "title": "Request is no longer pending",
+      "description": "This friend request has already been handled."
+    },
+    "FRIENDSHIP_NOT_FOUND": {
+      "title": "Friendship not found",
+      "description": "This friend request or friendship no longer exists."
+    },
+    "FRIENDSHIP_RESPONSE_FORBIDDEN": {
+      "title": "Not allowed to respond",
+      "description": "Only the recipient can accept or decline this friend request."
+    },
+    "FRIEND_USER_NOT_FOUND": {
+      "title": "User not found",
+      "description": "The requested user does not exist or is inactive."
+    },
+    "FRIENDSHIP_NOT_ACCEPTED": {
+      "title": "Not friends yet",
+      "description": "This relationship is not currently in an accepted friend state."
+    },
+    "FRIEND_QR_NOT_FOUND": {
+      "title": "Invalid friend QR code",
+      "description": "This QR code has expired, been disabled, or does not exist."
+    },
+    "FRIEND_QR_RATE_LIMITED": {
+      "title": "Too many QR requests",
+      "description": "You generated or scanned QR codes too quickly. Please try again shortly."
+    },
+    "LOCATION_ACCESS_DENIED": {
+      "title": "Location access denied",
+      "description": "Location sharing is disabled or you are not in the allowed sharing scope."
+    },
+    "INVALID_LOCATION_SAMPLE": {
+      "title": "Invalid location data",
+      "description": "The coordinates, accuracy, or timestamp is invalid."
+    },
+    "MEETUP_NOT_FOUND": {
+      "title": "Meetup not found",
+      "description": "This meetup does not exist or is not visible to your account."
+    },
+    "MEETUP_FORBIDDEN": {
+      "title": "Action not allowed",
+      "description": "Only the organizer or an accepted member can perform this action."
+    },
+    "MEETUP_NOT_EDITABLE": {
+      "title": "Meetup cannot be edited",
+      "description": "This meetup is already finalized, cancelled, or finished."
+    },
+    "MEETUP_INVALID_TRANSITION": {
+      "title": "Invalid meetup state transition",
+      "description": "This action is not valid for the meetup's current status."
+    },
+    "MEETUP_INVITATION_EXPIRED": {
+      "title": "Invitation deadline passed",
+      "description": "The deadline to respond to this meetup invitation has expired."
+    },
+    "MEETUP_MEMBER_CONFLICT": {
+      "title": "Participant status conflict",
+      "description": "This action cannot be completed for the current participant state."
+    },
+    "MEETUP_INSUFFICIENT_PARTICIPANTS": {
+      "title": "Not enough participants",
+      "description": "More accepted participants are required before continuing."
+    },
+    "MEETUP_INVITEE_UNAVAILABLE": {
+      "title": "Invitee unavailable",
+      "description": "One or more invited users are not eligible friends or active accounts."
+    },
+    "MEETUP_VOTING_CLOSED": {
+      "title": "Voting is closed",
+      "description": "The voting deadline has passed or the meetup place is already finalized."
+    },
+    "MEETUP_VOTING_OPEN": {
+      "title": "Cannot finish meetup yet",
+      "description": "Finalize a place and wait until the scheduled start time before finishing."
+    },
+    "PREFERENCE_DRAFT_NOT_FOUND": {
+      "title": "AI preference draft expired",
+      "description": "This AI preference session was not found or has expired. Start a new one."
+    },
+    "PREFERENCE_DRAFT_CONFLICT": {
+      "title": "AI preference request in progress",
+      "description": "Please wait for the current AI turn to finish or start a new draft."
+    },
+    "PREFERENCE_DRAFT_STALE": {
+      "title": "AI preference draft is out of date",
+      "description": "Meetup details or saved preferences changed. Generate a new AI proposal."
+    },
+    "PREFERENCE_DRAFT_UNAVAILABLE": {
+      "title": "AI draft session unavailable",
+      "description": "Could not confirm the AI draft right now. You can still save preferences manually."
+    },
+    "MEETUP_INVITE_LINK_NOT_FOUND": {
+      "title": "Invalid invite link",
+      "description": "This invite link has expired, been revoked, or does not exist."
+    },
+    "MEETUP_INVITE_LINK_FORBIDDEN": {
+      "title": "Cannot manage invite link",
+      "description": "Only the meetup organizer can create or revoke invite links."
+    },
+    "MEETUP_INVITE_LINK_INVALID_EXPIRY": {
+      "title": "Invalid invite link expiry",
+      "description": "Choose an expiration time that is valid for this meetup schedule."
+    },
+    "MEETUP_INVITE_RATE_LIMITED": {
+      "title": "Too many invite link requests",
+      "description": "Please wait a moment before creating or opening more invite links."
+    },
+    "RECOMMENDATION_INSUFFICIENT_LOCATIONS": {
+      "title": "Not enough member locations",
+      "description": "At least 2 accepted members need recent shared locations to suggest places."
+    },
+    "PLACE_SEARCH_UNAVAILABLE": {
+      "title": "Places service unavailable",
+      "description": "Could not reach Google Places right now. Please try again in a moment."
+    },
+    "INVALID_RECOMMENDATION_REQUEST": {
+      "title": "Invalid recommendation request",
+      "description": "One or more recommendation search or feedback parameters are invalid."
+    },
+    "INVALID_RECOMMENDATION_CONTEXT": {
+      "title": "Recommendation context not ready",
+      "description": "The meetup status or member setup is not ready for recommendations."
+    },
+    "UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY": {
+      "title": "Opening filter not supported",
+      "description": "Switch the opening filter to \"Any\" or choose a different place category."
+    },
+    "INSUFFICIENT_VALID_MEMBERS": {
+      "title": "Missing valid member locations",
+      "description": "Ask accepted members to share their locations before running suggestions."
+    },
+    "NO_ELIGIBLE_CANDIDATES": {
+      "title": "No matching places found",
+      "description": "No venues matched your selected category, radius, and opening hours filter."
+    },
+    "NO_ROUTABLE_CANDIDATES": {
+      "title": "No routable places found",
+      "description": "Could not calculate travel routes from member locations to the candidate places."
+    },
+    "ROUTE_MATRIX_UNAVAILABLE": {
+      "title": "Routing service unavailable",
+      "description": "Travel time estimation is temporarily unavailable. Please try again."
+    },
+    "INVALID_ROUTE_MATRIX_INPUT": {
+      "title": "Invalid routing coordinates",
+      "description": "Member or venue coordinates could not be routed."
+    },
+    "INVALID_RECOMMENDATION_CONFIG": {
+      "title": "Invalid recommendation configuration",
+      "description": "Ranking configuration error encountered. Please try again later."
+    },
+    "INVALID_RECOMMENDATION_NUMERIC": {
+      "title": "Invalid recommendation metrics",
+      "description": "A distance or quality metric contained an invalid numeric value."
+    },
+    "IDEMPOTENCY_KEY_REUSED": {
+      "title": "Duplicate request key",
+      "description": "This request key was already used with different filters. Refresh to retry."
+    },
+    "RECOMMENDATION_RUN_IN_PROGRESS": {
+      "title": "Generating suggestions",
+      "description": "A recommendation run is already in progress. Please wait a few seconds."
+    },
+    "RECOMMENDATION_RUN_NOT_RUNNING": {
+      "title": "Recommendation run is no longer active",
+      "description": "This recommendation run has already completed or stopped."
+    },
+    "RECOMMENDATION_RUN_FAILED": {
+      "title": "Recommendation run failed",
+      "description": "Could not complete place recommendations. Please try running again."
+    },
+    "RECOMMENDATION_RUN_NOT_FOUND": {
+      "title": "Recommendations not found",
+      "description": "This recommendation run does not exist for the meetup."
+    },
+    "RECOMMENDATION_CANDIDATE_NOT_FOUND": {
+      "title": "Place not found",
+      "description": "The selected place is not part of this run or has not been saved."
+    },
+    "RECOMMENDATION_RUN_FORBIDDEN": {
+      "title": "Access denied to recommendations",
+      "description": "Only accepted meetup participants can view and interact with these results."
+    },
+    "RECOMMENDATION_STALE_CONTEXT": {
+      "title": "Recommendations are out of date",
+      "description": "Meetup time, participants, or preferences changed. Re-run suggestions to update."
+    },
+    "RECOMMENDATION_EVENT_ID_REUSED": {
+      "title": "Feedback event conflict",
+      "description": "This event ID was already submitted with a different payload."
+    },
+    "RECOMMENDATION_NOT_SHOWN": {
+      "title": "Impression required first",
+      "description": "The place must be displayed before recording post-display feedback."
+    },
+    "RECOMMENDATION_REPLAY_UNAVAILABLE": {
+      "title": "Replay audit unavailable",
+      "description": "This run does not contain enough stored snapshot data to replay."
+    },
+    "RECOMMENDATION_REPLAY_VERSION_MISMATCH": {
+      "title": "Algorithm version changed",
+      "description": "This older run cannot be replayed with the current ranking version."
+    },
+    "RECOMMENDATION_REPLAY_MISMATCH": {
+      "title": "Replay mismatch detected",
+      "description": "Recomputed ranking differs from the persisted run snapshot."
+    },
+    "CHAT_FORBIDDEN": {
+      "title": "Group chat access denied",
+      "description": "You cannot view this chat or send new messages in this meetup."
+    },
+    "DIRECT_CHAT_FORBIDDEN": {
+      "title": "Direct chat access denied",
+      "description": "You must be accepted friends to start or send new direct messages."
+    },
+    "FORBIDDEN": {
+      "title": "Access denied",
+      "description": "You do not have permission to access or modify this resource."
+    },
+    "UNAUTHORIZED": {
+      "title": "Authentication required",
+      "description": "Please sign in again to continue."
+    },
+    "INVALID_EVENT_PAYLOAD": {
+      "title": "Invalid realtime payload",
+      "description": "The realtime message payload did not match the expected format."
+    },
+    "RATE_LIMITED": {
+      "title": "Too many actions",
+      "description": "You are sending requests too quickly. Please wait a moment and try again."
+    },
+    "TOO_MANY_REQUESTS": {
+      "title": "Too many requests",
+      "description": "Request rate limit exceeded. Please try again shortly."
+    },
+    "SERVICE_UNAVAILABLE": {
+      "title": "Service unavailable",
+      "description": "The server or an upstream service is temporarily busy. Please try again."
+    },
+    "INTERNAL_SERVER_ERROR": {
+      "title": "Internal server error",
+      "description": "An unexpected server error occurred. Please try again later."
+    }
+  },
+  "place_details": {
+    "info_section": "Place Info & Contact",
+    "loading_details": "Loading live details from Google Places...",
+    "details_unavailable": "Additional live details could not be loaded right now.",
+    "retry_details": "Retry loading details",
+    "category_label": "Category",
+    "price_label": "Price level",
+    "status_label": "Status",
+    "phone_label": "Call",
+    "website_label": "Website",
+    "open_maps_label": "Open in Google Maps",
+    "weekly_hours_label": "Weekly opening hours",
+    "open_24_7": "Open 24 hours",
+    "call_error": "Could not open the phone dialer for this number.",
+    "website_open_error": "Could not open this website link.",
+    "day_0": "Sunday",
+    "day_1": "Monday",
+    "day_2": "Tuesday",
+    "day_3": "Wednesday",
+    "day_4": "Thursday",
+    "day_5": "Friday",
+    "day_6": "Saturday",
+    "price_free": "Free",
+    "price_inexpensive": "Inexpensive ($)",
+    "price_moderate": "Moderate ($$)",
+    "price_expensive": "Expensive ($$$)",
+    "price_very_expensive": "Very expensive ($$$$)",
+    "status_operational": "Open / Operational",
+    "status_closed_temporarily": "Temporarily closed",
+    "status_closed_permanently": "Permanently closed"
   }
 }
