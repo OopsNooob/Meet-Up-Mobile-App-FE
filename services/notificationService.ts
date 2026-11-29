@@ -1,7 +1,8 @@
 /**
  * Push notification device token registration HTTP service (/notifications/devices).
  */
-import { apiClient, toApiError } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import type {
   DeviceTokenMutationResponse,
   RegisterDeviceTokenRequest,
@@ -13,7 +14,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    throw toApiError(err);
+    throw normalizeApiError(err);
   }
 }
 

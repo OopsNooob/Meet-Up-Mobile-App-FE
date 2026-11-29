@@ -3,8 +3,8 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import * as Location from 'expo-location';
-import { toApiError } from '@/services/apiClient';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import { locationService } from '@/services/locationService';
 import { useSocket } from './useSocket';
 import { usePrivacyStore } from '../store/usePrivacyStore';
@@ -27,7 +27,7 @@ export function useLocation() {
   const [permission, setPermission] = useState<PermissionStatus>('undetermined');
   const [location, setLocation] = useState<LocationState | null>(null);
   const [isSharing, setIsSharing] = useState(false);
-  const [syncError, setSyncError] = useState<AppError | null>(null);
+  const [syncError, setSyncError] = useState<ApiError | null>(null);
   const { emit, isConnected } = useSocket();
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -153,7 +153,7 @@ export function useLocation() {
       });
       setSyncError(null);
     } catch (err) {
-      setSyncError(toApiError(err));
+      setSyncError(normalizeApiError(err));
     }
     return sample;
   }, [emit, isConnected, fetchRealSample, stopSharing]);

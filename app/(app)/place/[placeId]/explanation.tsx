@@ -14,6 +14,7 @@ import { useSinglePress } from '@/hooks/useSinglePress';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { ErrorState } from '@/components/common/StateViews';
 import { ExplanationSkeleton } from '@/components/common/Skeleton';
+import { getApiErrorText } from '@/utils/apiError';
 import {
   selectComputedRecommendations,
   useRecommendationStore,
@@ -102,11 +103,26 @@ export default function AiExplanationScreen() {
     });
   }, [rawWarnings, t]);
 
+  const apiErrorText = useMemo(
+    () => (apiError ? getApiErrorText(t, apiError) : null),
+    [apiError, t]
+  );
+
+  const aiExplanationErrorText = useMemo(
+    () => (aiExplanationError ? getApiErrorText(t, aiExplanationError) : null),
+    [aiExplanationError, t]
+  );
+
   if (!place) {
     return (
       <View style={styles.overlay}>
         <View style={styles.modal}>
-          <ErrorState error={apiError ?? undefined} onRetry={handleRefresh} />
+          <ErrorState
+            error={apiError ?? undefined}
+            title={apiErrorText?.title}
+            message={apiErrorText?.description}
+            onRetry={handleRefresh}
+          />
         </View>
       </View>
     );
@@ -119,7 +135,7 @@ export default function AiExplanationScreen() {
   const aiSummaryText =
     serverAiExplanation?.text ||
     (place.explanation.aiSummaryKey
-      ? t(place.explanation.aiSummaryKey as any)
+      ? t(place.explanation.aiSummaryKey)
       : t('fe2.ai_explanation.highlight_fair', { avg: avgEtaMin, max: maxEtaMin }));
 
   const badgeConfig =
@@ -194,8 +210,13 @@ export default function AiExplanationScreen() {
               {aiExplanationError && !serverAiExplanation && (
                 <InlineAlert
                   tone="warning"
-                  title={t('fe2.ai_explanation.fetch_fallback_title')}
-                  message={t('fe2.ai_explanation.fetch_fallback_msg')}
+                  title={
+                    aiExplanationErrorText?.title ?? t('fe2.ai_explanation.fetch_fallback_title')
+                  }
+                  message={
+                    aiExplanationErrorText?.description ??
+                    t('fe2.ai_explanation.fetch_fallback_msg')
+                  }
                 />
               )}
               <View style={{ gap: 8 }}>

@@ -9,6 +9,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
 import { CheckCircle2, Flag, Sparkles, Vote } from 'lucide-react-native';
 import { Badge } from '@/components/common/Badge';
+import { getBusinessStatusInfo, getPriceLevelLabel } from '@/utils/placeDetails';
 import type {
   RecommendationPlaceItem,
   RoutingPreference,
@@ -73,6 +74,11 @@ export function PlaceCard({
       : null;
 
   const viewerScorePct = Math.round(place.viewerFeature.memberUtility * 100);
+  const priceLabel = getPriceLevelLabel(place.priceLevel, t);
+  const closedStatusInfo =
+    place.businessStatus && place.businessStatus !== 'OPERATIONAL'
+      ? getBusinessStatusInfo(place.businessStatus, t)
+      : null;
 
   return (
     <TouchableOpacity
@@ -100,13 +106,23 @@ export function PlaceCard({
             {!isFinalized && isVoted && (
               <Badge label={t('fe2.recommendation.voted_badge')} tone="primary" icon={CheckCircle2} />
             )}
+            {closedStatusInfo && (
+              <Badge label={closedStatusInfo.label} tone={closedStatusInfo.tone} />
+            )}
           </View>
           <Text style={styles.name} numberOfLines={2}>
             {place.name}
           </Text>
-          <Text style={styles.address} numberOfLines={1}>
-            {place.address}
-          </Text>
+          {place.primaryTypeDisplayName ? (
+            <Text style={[styles.primaryType, { color: colors.primary }]} numberOfLines={1}>
+              {place.primaryTypeDisplayName}
+            </Text>
+          ) : null}
+          {place.address ? (
+            <Text style={styles.address} numberOfLines={1}>
+              {place.address}
+            </Text>
+          ) : null}
         </View>
         <View style={[styles.scaleBadge, { backgroundColor: SCALE_BG[place.scaleLabel] }]}>
           <Text style={[styles.scaleBadgeText, { color: colors.subtext }]}>
@@ -128,6 +144,12 @@ export function PlaceCard({
             <Text style={[styles.chipText, { color: colors.placeholder }]}>
               {t('fe2.common.no_rating')}
             </Text>
+          </View>
+        )}
+
+        {priceLabel && (
+          <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
+            <Text style={[styles.chipText, { color: colors.subtext }]}>{priceLabel}</Text>
           </View>
         )}
 
@@ -370,9 +392,10 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       elevation: 3,
     },
     header: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-    rankRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    rankRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
     rank: { fontSize: 12, color: c.placeholder, fontWeight: '700' },
     name: { fontSize: 16, fontWeight: '700', color: c.text, marginTop: 2 },
+    primaryType: { fontSize: 11, fontWeight: '600', marginTop: 2 },
     address: { fontSize: 12, color: c.placeholder, marginTop: 2 },
     scaleBadge: {
       borderRadius: 6,

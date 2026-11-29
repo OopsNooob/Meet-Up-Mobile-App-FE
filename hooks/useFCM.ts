@@ -10,8 +10,8 @@ import { Platform } from 'react-native';
 import type { EventSubscription } from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { router } from 'expo-router';
-import { toApiError } from '@/services/apiClient';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import { notificationService } from '@/services/notificationService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import { routes } from '@/constants/routes';
@@ -133,7 +133,7 @@ export function useFCM() {
   const [registeredDeviceId, setRegisteredDeviceId] = useState<string | null>(
     cachedDeviceTokenId
   );
-  const [registrationError, setRegistrationError] = useState<AppError | null>(null);
+  const [registrationError, setRegistrationError] = useState<ApiError | null>(null);
 
   const registerTokenWithBackend = useCallback(
     async (pushToken: string): Promise<string | null> => {
@@ -156,7 +156,7 @@ export function useFCM() {
         setRegistrationError(null);
         return res.id;
       } catch (err) {
-        setRegistrationError(toApiError(err));
+        setRegistrationError(normalizeApiError(err));
         return null;
       }
     },
@@ -173,7 +173,7 @@ export function useFCM() {
       setRegistrationError(null);
       return true;
     } catch (err) {
-      setRegistrationError(toApiError(err));
+      setRegistrationError(normalizeApiError(err));
       return false;
     }
   }, [registeredDeviceId]);

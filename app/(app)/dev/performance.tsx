@@ -20,8 +20,8 @@ import { InlineAlert } from '@/components/common/InlineAlert';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { recommendationService } from '@/services/recommendationService';
 import { systemService } from '@/services/systemService';
-import { toApiError } from '@/services/apiClient';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 import type { HealthResponse, NotReadyResponse, ReadyResponse } from '@/types/api';
 import { routes } from '@/constants/routes';
 
@@ -57,9 +57,14 @@ export default function PerformanceScreen() {
   const [targetMeetupId, setTargetMeetupId] = useState('meetup-1');
   const [healthData, setHealthData] = useState<HealthResponse | null>(null);
   const [readinessData, setReadinessData] = useState<ReadyResponse | NotReadyResponse | null>(null);
-  const [healthError, setHealthError] = useState<AppError | null>(null);
+  const [healthError, setHealthError] = useState<ApiError | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [isCheckingSystem, setIsCheckingSystem] = useState(true);
+
+  const healthErrorText = useMemo(
+    () => (healthError ? getApiErrorText(t, healthError) : null),
+    [healthError, t]
+  );
 
   const checkSystemHealth = useCallback(async () => {
     try {
@@ -69,7 +74,7 @@ export default function PerformanceScreen() {
       setHealthError(null);
       setLatencyMs(snapshot.latencyMs);
     } catch (err) {
-      setHealthError(toApiError(err));
+      setHealthError(normalizeApiError(err));
       setHealthData(null);
       setReadinessData(null);
       setLatencyMs(null);
@@ -99,7 +104,7 @@ export default function PerformanceScreen() {
       })
       .catch((err) => {
         if (!active) return;
-        setHealthError(toApiError(err));
+        setHealthError(normalizeApiError(err));
         setHealthData(null);
         setReadinessData(null);
         setLatencyMs(null);
@@ -243,11 +248,11 @@ export default function PerformanceScreen() {
           </View>
         ) : (
           <View style={{ gap: 8 }}>
-            {healthError && (
+            {healthError && healthErrorText && (
               <InlineAlert
                 tone="danger"
-                title={t(`errors.${healthError.code}.title` as any)}
-                message={t(`errors.${healthError.code}.description` as any)}
+                title={healthErrorText.title}
+                message={healthErrorText.description}
               />
             )}
             <View style={styles.row}>

@@ -1,7 +1,8 @@
 /**
  * Location HTTP service calling real Backend endpoints (/locations/*).
  */
-import { apiClient, toApiError } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import type {
   FriendLiveLocationsResponse,
   LocationPermissionParams,
@@ -15,7 +16,7 @@ async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    throw toApiError(err);
+    throw normalizeApiError(err);
   }
 }
 
