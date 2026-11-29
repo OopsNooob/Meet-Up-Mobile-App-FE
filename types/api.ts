@@ -305,6 +305,12 @@ export interface MeetupSummaryResponse {
   chosenRunId: UUID | null;
   chosenById: UUID | null;
   chosenAt: ISODateTime | null;
+  /**
+   * ĐỀ XUẤT cho Backend (FE-12, chưa có trong BE): run gợi ý mới nhất của meetup, để mọi thành viên xem/vote CÙNG một run.
+   * Thiếu trường này mỗi người mở Gợi ý sẽ tạo run riêng → phiếu bị chia ra nhiều run.
+   * TODO BE: xác nhận tên/kiểu trường; hiện chỉ mock trả về.
+   */
+  latestRecommendationRunId?: UUID | null;
 }
 
 export interface MeetupDetailResponse extends MeetupSummaryResponse {

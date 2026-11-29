@@ -19,6 +19,12 @@ export interface Meetup {
   updatedAt: string;
   cancelledAt: string | null;
   finishedAt: string | null;
+  /** FE-12: run + địa điểm đã chốt (null khi chưa chốt) */
+  chosenRunId: string | null;
+  chosenRecommendationPlaceId: string | null;
+  chosenAt: string | null;
+  /** Run gợi ý mới nhất của meetup — xem MeetupSummaryResponse.latestRecommendationRunId (đề xuất, chờ BE) */
+  latestRunId: string | null;
 }
 
 export interface MeetupMember {
@@ -60,8 +66,34 @@ export const MEETUP_ERROR_CODES = [
   'invitee_not_friend',
   'not_member',
   'invitation_closed',
+  'vote_closed',
 ] as const;
 export type MeetupErrorCode = (typeof MEETUP_ERROR_CODES)[number];
+
+/** FE-12 — một địa điểm trong run gợi ý, dưới góc nhìn vote */
+export interface VoteOption {
+  recommendationPlaceId: string;
+  canonicalCandidateKey: string;
+  rank: number;
+  name: string;
+  address: string | null;
+  rating: number | null;
+  avgEtaSeconds: number;
+  maxEtaSeconds: number;
+  voteCount: number;
+}
+
+export interface VoteBoard {
+  meetupId: string;
+  runId: string;
+  /** STALE_CONTEXT = giờ gặp đã đổi sau khi chạy gợi ý → không nên vote trên run này */
+  stale: boolean;
+  options: VoteOption[];
+  /** Một phiếu/người → tổng phiếu = số người đã vote */
+  totalVotes: number;
+}
+
+export type VoteLockReason = 'selected' | 'cancelled' | 'finished' | 'not_open' | 'not_accepted' | 'deadline_passed';
 
 export type MeetupError = ApiError & {
   meetupCode?: MeetupErrorCode;

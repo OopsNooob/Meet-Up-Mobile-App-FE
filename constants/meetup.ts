@@ -1,4 +1,4 @@
-import type { InvitationBlockReason, Meetup, MeetupDetail, MeetupMember, MeetupStatus } from '@/types/meetup';
+import type { InvitationBlockReason, Meetup, MeetupDetail, MeetupMember, MeetupStatus, VoteLockReason } from '@/types/meetup';
 
 export const DEFAULT_MEETUP_PLACE_TYPES = [
   'cafe',
@@ -90,5 +90,29 @@ export function getPreferenceLockReason(meetup: MeetupDetail, userId: string | n
   return accepted ? null : 'not_accepted';
 }
 
-export const canRespondToInvitation =(meetup: MeetupDetail, userId: string | null | undefined, now?: number) =>
+/** FE-12: vote/chốt chỉ khi meetup còn mở (chưa chốt/hủy/kết thúc). Backend là nơi quyết định cuối cùng. */
+export const VOTABLE_MEETUP_STATUSES: readonly MeetupStatus[] = ['inviting', 'choosing'];
+
+const isAcceptedMember = (meetup: MeetupDetail, userId: string | null | undefined) =>
+  getMyMember(meetup, userId)?.status === 'accepted' || isMeetupOrganizer(meetup, userId);
+
+/** null = được vote / đổi vote */
+export function getVoteLockReason(
+  meetup: MeetupDetail,
+  userId: string | null | undefined,
+  now: number = Date.now(),
+): VoteLockReason | null {
+  if (meetup.status === 'selected' || meetup.status === 'cancelled' || meetup.status === 'finished') return meetup.status;
+  if (!VOTABLE_MEETUP_STATUSES.includes(meetup.status)) return 'not_open';
+  if (!isAcceptedMember(meetup, userId)) return 'not_accepted';
+  const deadline = meetup.voteDeadlineAt ? new Date(meetup.voteDeadlineAt).getTime() : NaN;
+  if (Number.isFinite(deadline) && deadline <= now) return 'deadline_passed';
+  return null;
+}
+
+/** Chỉ người tạo chốt; vẫn chốt được sau hạn vote */
+export const canFinalizeMeetup = (meetup: MeetupDetail, userId: string | null | undefined) =>
+  isMeetupOrganizer(meetup, userId) && VOTABLE_MEETUP_STATUSES.includes(meetup.status);
+
+export const canRespondToInvitation = (meetup: MeetupDetail, userId: string | null | undefined, now?: number) =>
   isPendingInvitation(meetup, userId) && getInvitationBlockReason(meetup, now) === null;
