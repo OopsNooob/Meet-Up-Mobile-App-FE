@@ -6,9 +6,16 @@ import type {
   MeetupDetailResponse,
   MeetupListResponse,
   MeetupParticipantResponse,
+  MeetupMemberPreferenceResponse,
+  MeetupPreferenceSummaryResponse,
+  MeetupPreferenceTagResponse,
   MeetupStatus,
+  PreferenceLevel,
+  SetMeetupPreferencesRequest,
   UpdateMeetupRequest,
 } from '@/types/api';
+import { PREFERENCE_LEVELS } from '@/types/domain';
+import { getMockActivityTags, getMockProfilePreferenceTags } from './mockProfileServer';
 
 type Participant = MeetupParticipantResponse;
 type Row = Omit<MeetupDetailResponse, 'participants'> & { participants: Participant[] };
@@ -70,7 +77,65 @@ let rows: Row[] = [
   seedMeetup('m-inv-1', 'u-lan', 'Ăn tối thứ Sáu', 'inviting', 30, [['u1', 'invited'], ['u-minh', 'accepted']]),
   seedMeetup('m-inv-2', 'u-lan', 'Chạy bộ sáng (đã chốt)', 'selected', 50, [['u1', 'invited']]),
   seedMeetup('m-inv-3', 'u-lan', 'Bowling #race', 'choosing', 40, [['u1', 'invited']]),
+  // FE-09: lưu sở thích → meetup bị chốt ngay lúc đó (409) để test refetch + khóa
+  seedMeetup('m-pref-race', 'u-lan', 'Trà sữa #prefrace', 'choosing', 36, [['u1', 'accepted']]),
+  // FE-09: đã chốt, mình đã có sở thích riêng → chỉ xem
+  seedMeetup('m-pref-locked', 'u-lan', 'Đi dạo hồ (đã chốt)', 'selected', 20, [['u1', 'accepted'], ['u-minh', 'accepted']]),
 ];
+
+// ─── FE-09: sở thích tạm thời theo meetup (meetup_participant_preferences) ─────────
+
+type StoredMeetupPreference = { tags: { activityTagId: number; level: PreferenceLevel }[]; budgetVnd: number | null; updatedAt: string };
+const preferenceKey = (meetupId: string, userId: string) => `${meetupId}:${userId}`;
+
+const meetupPreferences = new Map<string, StoredMeetupPreference>([
+  [preferenceKey('m-demo-1', 'u-lan'), { tags: [{ activityTagId: 2, level: 'high' }], budgetVnd: null, updatedAt: iso(Date.now() - HOUR) }],
+  [
+    preferenceKey('m-pref-locked', 'u1'),
+    { tags: [{ activityTagId: 5, level: 'high' }, { activityTagId: 3, level: 'avoid' }], budgetVnd: null, updatedAt: iso(Date.now() - 2 * HOUR) },
+  ],
+]);
+
+function preferenceTags(userId: string, meetupId: string): { explicit: boolean; tags: MeetupPreferenceTagResponse[]; budgetVnd: number | null } {
+  const catalog = getMockActivityTags();
+  const stored = meetupPreferences.get(preferenceKey(meetupId, userId));
+  if (stored) {
+    return {
+      explicit: true,
+      budgetVnd: stored.budgetVnd,
+      tags: stored.tags.flatMap(({ activityTagId, level }) => {
+        const tag = catalog.find((c) => c.id === activityTagId);
+        return tag
+          ? [{ activityTagId, tagCode: tag.code, displayName: tag.displayName, level, source: 'meetup_input' as const, updatedAt: stored.updatedAt }]
+          : [];
+      }),
+    };
+  }
+  // Chưa chọn riêng → backend trả sở thích hồ sơ với source profile_fallback
+  return {
+    explicit: false,
+    budgetVnd: null,
+    tags: getMockProfilePreferenceTags(userId).flatMap(({ tagCode, level }) => {
+      const tag = catalog.find((c) => c.code === tagCode);
+      return tag
+        ? [{ activityTagId: tag.id, tagCode, displayName: tag.displayName, level, source: 'profile_fallback' as const, updatedAt: null }]
+        : [];
+    }),
+  };
+}
+
+function isValidMeetupPreferenceBody(body: Record<string, unknown>): body is SetMeetupPreferencesRequest & Record<string, unknown> {
+  const catalogIds = new Set(getMockActivityTags().map((t) => t.id));
+  return (
+    Array.isArray(body.preferences) &&
+    body.preferences.every(
+      (p: { activityTagId?: unknown; level?: unknown }) =>
+        typeof p?.activityTagId === 'number' &&
+        catalogIds.has(p.activityTagId) &&
+        (PREFERENCE_LEVELS as readonly string[]).includes(p?.level as string),
+    )
+  );
+}
 
 const EDITABLE: MeetupStatus[] = ['draft', 'inviting', 'choosing'];
 const CANCELLABLE: MeetupStatus[] = ['draft', 'inviting', 'choosing', 'selected'];
@@ -79,7 +144,8 @@ const RESPONDABLE: MeetupStatus[] = ['inviting', 'choosing'];
 type Fail = (status: number, code: string) => unknown;
 
 export const isMockMeetupPath = (path: string) =>
-  path === '/meetups' || /^\/meetups\/[^/]+(\/cancel|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?)?$/.test(path);
+  path === '/meetups' ||
+  /^\/meetups\/[^/]+(\/cancel|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?|\/preferences(\/summary)?)?$/.test(path);
 
 const toSummary = ({ participants: _p, ...row }: Row) => row;
 
@@ -164,6 +230,63 @@ export function handleMeetupRequest(
     Object.assign(mine, targetUserId === 'accept' ? { status: 'accepted', respondedAt: now, joinedAt: now } : { status: 'declined', respondedAt: now });
     touch(row);
     return { status: 200, data: row satisfies MeetupDetailResponse };
+  }
+
+  if (sub === 'preferences') {
+    const mine = row.participants.find((p) => p.userId === me.id);
+    if (!mine || mine.status !== 'accepted') throw fail(403, 'MEETUP_FORBIDDEN');
+
+    if (targetUserId === 'summary' && method === 'get') {
+      const accepted = row.participants.filter((p) => p.status === 'accepted');
+      const participants = accepted.map((p) => {
+        const { explicit, tags, budgetVnd } = preferenceTags(p.userId, row.id);
+        return {
+          participantId: p.id,
+          userId: p.userId,
+          budgetVnd,
+          status: p.status,
+          hasExplicitMeetupPreference: explicit,
+          source: explicit ? ('meetup_input' as const) : ('profile_fallback' as const),
+          tags,
+        };
+      });
+      const submittedCount = participants.filter((p) => p.hasExplicitMeetupPreference).length;
+      const data: MeetupPreferenceSummaryResponse = {
+        meetupId: row.id,
+        totalParticipants: participants.length,
+        submittedCount,
+        fallbackCount: participants.length - submittedCount,
+        participants,
+      };
+      return { status: 200, data };
+    }
+
+    if (targetUserId) return null;
+    const respond = (): MeetupMemberPreferenceResponse => {
+      const { explicit, tags, budgetVnd } = preferenceTags(me.id, row.id);
+      return { meetupId: row.id, participantId: mine.id, userId: me.id, budgetVnd, hasExplicitMeetupPreference: explicit, tags };
+    };
+
+    if (method === 'get') return { status: 200, data: respond() };
+
+    if (method === 'put') {
+      if (row.title.includes('#prefrace') && row.status !== 'selected') {
+        row.status = 'selected';
+        touch(row);
+        throw fail(409, 'MEETUP_FINALIZED');
+      }
+      if (row.status === 'cancelled') throw fail(409, 'MEETUP_CANCELLED');
+      if (!EDITABLE.includes(row.status)) throw fail(409, 'MEETUP_FINALIZED');
+      if (!isValidMeetupPreferenceBody(body)) throw fail(400, 'VALIDATION_ERROR');
+      const byTag = new Map(body.preferences.map((p) => [p.activityTagId, p.level]));
+      meetupPreferences.set(preferenceKey(row.id, me.id), {
+        tags: [...byTag].map(([activityTagId, level]) => ({ activityTagId, level })),
+        budgetVnd: typeof body.budgetVnd === 'number' ? body.budgetVnd : null,
+        updatedAt: new Date().toISOString(),
+      });
+      return { status: 200, data: respond() };
+    }
+    return null;
   }
 
   if (row.organizerId !== me.id) throw fail(403, 'NOT_MEETUP_ORGANIZER');

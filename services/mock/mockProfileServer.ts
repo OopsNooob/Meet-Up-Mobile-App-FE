@@ -68,6 +68,10 @@ async function saveProfile(userId: string, patch: StoredProfile) {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(profiles)).catch(() => undefined);
 }
 
+/** FE-09 mock: catalog tag có id + sở thích hồ sơ (chỉ đọc) để mock meetup trả `profile_fallback` */
+export const getMockActivityTags = (): readonly ActivityTagDto[] => MOCK_ACTIVITY_TAGS;
+export const getMockProfilePreferenceTags = (userId: string): readonly PreferenceTagDto[] => profiles[userId]?.preferences?.tags ?? [];
+
 // ─── Handler ────────────────────────────────────────────────────────────────
 
 export const isMockProfilePath = (path: string) => path.startsWith('/users/me') || path === '/activity-tags';

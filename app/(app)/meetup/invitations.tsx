@@ -64,6 +64,7 @@ export default function MeetupInvitationsScreen() {
                 meetup={meetup}
                 organizerName={organizerName(meetup.organizerId)}
                 onPress={() => router.push(routes.meetupDetail(meetup.id))}
+                onAccepted={() => router.push(routes.meetupPreferences(meetup.id))}
               />
             ))}
           </View>

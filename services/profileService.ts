@@ -74,6 +74,6 @@ export const profileService = {
 
   async getActivityTags(): Promise<ActivityTag[]> {
     const res = await apiClient.get<ActivityTagDto[]>(PROFILE_PATHS.activityTags);
-    return res.data.filter((tag) => tag.isActive).map(({ code, displayName }) => ({ code, displayName }));
+    return res.data.filter((tag) => tag.isActive).map(({ id, code, displayName }) => ({ id, code, displayName }));
   },
 };

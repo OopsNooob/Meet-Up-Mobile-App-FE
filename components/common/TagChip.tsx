@@ -19,12 +19,14 @@ export interface TagChipProps {
   /** Có thì chip bấm được và nhận mức kế tiếp: chưa chọn → high → normal → avoid → chưa chọn. Không có = chỉ hiển thị. */
   onChange?: (next: PreferenceLevel | null) => void;
   disabled?: boolean;
+  /** Hiện thêm tên mức bằng chữ trên chip (vd. "Cà phê · Tránh") — không chỉ dựa vào màu/icon */
+  showLevelLabel?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
 /** Tag sở thích 3 mức high/normal/avoid — dùng chung cho hồ sơ (FE-02) và meetup (FE-09). */
-export function TagChip({ label, level, onChange, disabled = false, style, testID }: TagChipProps) {
+export function TagChip({ label, level, onChange, disabled = false, showLevelLabel = false, style, testID }: TagChipProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
 
@@ -39,6 +41,11 @@ export function TagChip({ label, level, onChange, disabled = false, style, testI
       <Text style={[styles.label, { color: selected ? fg : colors.text }]} numberOfLines={1}>
         {label}
       </Text>
+      {showLevelLabel && selected && (
+        <Text style={[styles.levelLabel, { color: fg }]} numberOfLines={1}>
+          · {levelLabel}
+        </Text>
+      )}
     </>
   );
   const chipStyle = [styles.chip, { backgroundColor: bg, borderColor: selected ? fg : colors.border }];
@@ -79,4 +86,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+  levelLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
 });

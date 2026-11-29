@@ -1,7 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { MapPinned, MessageCircle, SlidersHorizontal, Vote, type LucideIcon } from 'lucide-react-native';
+// Sở thích meetup có section riêng (MeetupPreferenceSection) nên không lặp nút ở đây
+import { MapPinned, MessageCircle, Vote, type LucideIcon } from 'lucide-react-native';
 import { Button, Card } from '@/components/common';
 import { routes } from '@/constants/routes';
 import { useTheme } from '@/hooks/useTheme';
@@ -13,7 +14,6 @@ export function MeetupFeatureLinks({ meetupId }: { meetupId: string }) {
   const { colors } = useTheme();
 
   const links: { label: string; icon: LucideIcon; href: Href }[] = [
-    { label: t('screens.meetup_preferences'), icon: SlidersHorizontal, href: routes.meetupPreferences(meetupId) },
     { label: t('fe2.recommendation.screen_title'), icon: MapPinned, href: routes.meetupRecommendations(meetupId) },
     { label: t('screens.meetup_vote'), icon: Vote, href: routes.meetupVote(meetupId) },
     { label: t('fe2.chat.screen_title'), icon: MessageCircle, href: routes.meetupChat(meetupId) },

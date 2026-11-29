@@ -42,6 +42,42 @@ export function isSameSelection(a: PreferenceSelection, b: PreferenceSelection):
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
+/**
+ * FE-09: danh sách tag hiển thị = catalog + tag backend trả về trong preference meetup mà catalog chưa có.
+ * Bổ sung `id` cho tag catalog từ `activityTagId` của response (catalog mặc định không có id).
+ */
+export function mergeActivityTags(
+  catalog: readonly ActivityTag[],
+  prefs: readonly Pick<MeetupMemberPreference, 'tagCode' | 'activityTagId' | 'displayName'>[],
+): ActivityTag[] {
+  const byCode = new Map<string, ActivityTag>(catalog.map((tag) => [tag.code, { ...tag }]));
+  for (const pref of prefs) {
+    const existing = byCode.get(pref.tagCode);
+    if (existing) {
+      if (existing.id === undefined && pref.activityTagId !== undefined) existing.id = pref.activityTagId;
+    } else {
+      byCode.set(pref.tagCode, { code: pref.tagCode, displayName: pref.displayName, id: pref.activityTagId });
+    }
+  }
+  return [...byCode.values()];
+}
+
+/** Selection → body PUT. Trả `missing` = tag chưa biết `activityTagId` (không gửi được). */
+export function toMeetupPreferenceInputs(
+  selection: PreferenceSelection,
+  tags: readonly ActivityTag[],
+): { inputs: { activityTagId: number; level: PreferenceLevel }[]; missing: string[] } {
+  const idByCode = new Map(tags.filter((tag) => tag.id !== undefined).map((tag) => [tag.code, tag.id as number]));
+  const inputs: { activityTagId: number; level: PreferenceLevel }[] = [];
+  const missing: string[] = [];
+  for (const [tagCode, level] of Object.entries(selection)) {
+    const activityTagId = idByCode.get(tagCode);
+    if (activityTagId === undefined) missing.push(tagCode);
+    else inputs.push({ activityTagId, level });
+  }
+  return { inputs, missing };
+}
+
 export function tagLabel(t: TFunction, tag: ActivityTag): string {
   return t(`tags.${tag.code}`, { defaultValue: tag.displayName ?? tag.code });
 }

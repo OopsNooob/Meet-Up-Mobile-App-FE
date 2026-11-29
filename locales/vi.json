@@ -180,6 +180,56 @@
         "expired": "Đã hết hạn phản hồi",
         "not_open": "Chưa mở nhận phản hồi"
       }
+    },
+    "preferences": {
+      "section_title": "Sở thích của bạn",
+      "status": {
+        "set": "Đã đặt cho meetup này",
+        "profile_default": "Đang dùng mặc định từ hồ sơ",
+        "not_set": "Chưa đặt sở thích"
+      },
+      "status_hint": {
+        "set": "Bạn đã lưu {{count}} tag riêng cho meetup này.",
+        "profile_default": "Bạn chưa chọn riêng — gợi ý địa điểm đang dùng sở thích trong hồ sơ ({{count}} tag).",
+        "not_set": "Bạn chưa chọn sở thích nào và hồ sơ cũng trống. Chọn để gợi ý địa điểm hợp ý bạn hơn."
+      },
+      "group_count": "{{submitted}}/{{total}} thành viên đã chọn riêng cho meetup này",
+      "group_fallback": "{{count}} người còn lại đang dùng sở thích trong hồ sơ",
+      "open_edit": "Chọn sở thích",
+      "open_view": "Xem sở thích",
+      "locked": {
+        "cancelled_title": "Meetup đã bị hủy",
+        "selected_title": "Meetup đã chốt địa điểm",
+        "finished_title": "Meetup đã kết thúc",
+        "message": "Không thể sửa sở thích nữa. Bạn chỉ có thể xem lựa chọn đã lưu.",
+        "not_accepted_title": "Chưa thể chọn sở thích",
+        "invited_message": "Bạn cần chấp nhận lời mời trước khi chọn sở thích cho meetup này.",
+        "not_accepted_message": "Chỉ thành viên đã tham gia meetup mới chọn được sở thích."
+      },
+      "prefilled_title": "Đã điền sẵn từ hồ sơ của bạn",
+      "prefilled_message": "Chỉnh lại nếu lần này bạn muốn khác, rồi bấm Lưu để áp dụng riêng cho meetup này.",
+      "reset_pending_title": "Đã lấy lại từ hồ sơ",
+      "reset_pending_message": "Bấm Lưu để thay sở thích meetup bằng bản này.",
+      "not_set_title": "Chưa có sở thích",
+      "not_set_message": "Hồ sơ của bạn chưa có sở thích để điền sẵn. Bấm vào tag để chọn mức.",
+      "saved_for_meetup": "Đang hiển thị sở thích đã lưu riêng cho meetup này.",
+      "not_saved_yet": "Chưa lưu vào meetup này.",
+      "view_empty_title": "Không có sở thích",
+      "view_empty_description": "Bạn chưa chọn sở thích nào cho meetup này.",
+      "separate_hint": "Sở thích ở đây chỉ áp dụng cho meetup này, không làm thay đổi hồ sơ của bạn.",
+      "reset_from_profile": "Lấy lại từ hồ sơ",
+      "reset_done": "Đã điền lại từ hồ sơ. Nhớ bấm Lưu.",
+      "profile_empty": "Hồ sơ của bạn chưa có sở thích nào.",
+      "go_respond": "Đến phần phản hồi lời mời",
+      "save": "Lưu sở thích",
+      "save_first": "Lưu cho meetup này",
+      "save_success": "Đã lưu sở thích cho meetup",
+      "save_failed": "Chưa lưu được",
+      "tags_unavailable": "Chưa tải được danh sách tag từ máy chủ. Vui lòng thử lại sau.",
+      "discard_title": "Bỏ thay đổi?",
+      "discard_message": "Sở thích bạn vừa chọn chưa được lưu vào meetup.",
+      "discard_confirm": "Bỏ thay đổi",
+      "keep_editing": "Tiếp tục chỉnh"
     }
   },
   "fe2": {

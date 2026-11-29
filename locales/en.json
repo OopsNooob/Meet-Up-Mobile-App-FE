@@ -180,6 +180,56 @@
         "expired": "Response deadline passed",
         "not_open": "Not open for responses yet"
       }
+    },
+    "preferences": {
+      "section_title": "Your preferences",
+      "status": {
+        "set": "Set for this meetup",
+        "profile_default": "Using your profile defaults",
+        "not_set": "Not set"
+      },
+      "status_hint": {
+        "set": "You saved {{count}} tag(s) just for this meetup.",
+        "profile_default": "You haven't picked anything yet — recommendations use your profile preferences ({{count}} tag(s)).",
+        "not_set": "You haven't picked any preferences and your profile is empty. Pick some for better place suggestions."
+      },
+      "group_count": "{{submitted}}/{{total}} members chose preferences for this meetup",
+      "group_fallback": "{{count}} other(s) are using their profile preferences",
+      "open_edit": "Choose preferences",
+      "open_view": "View preferences",
+      "locked": {
+        "cancelled_title": "Meetup was cancelled",
+        "selected_title": "Place has been finalized",
+        "finished_title": "Meetup has ended",
+        "message": "Preferences can no longer be changed. You can only view what was saved.",
+        "not_accepted_title": "You can't choose preferences yet",
+        "invited_message": "Accept the invitation before choosing preferences for this meetup.",
+        "not_accepted_message": "Only members who joined this meetup can choose preferences."
+      },
+      "prefilled_title": "Pre-filled from your profile",
+      "prefilled_message": "Adjust if you feel different this time, then tap Save to apply it to this meetup only.",
+      "reset_pending_title": "Restored from profile",
+      "reset_pending_message": "Tap Save to replace your meetup preferences with this.",
+      "not_set_title": "No preferences yet",
+      "not_set_message": "Your profile has no preferences to pre-fill. Tap a tag to choose a level.",
+      "saved_for_meetup": "Showing the preferences saved for this meetup.",
+      "not_saved_yet": "Not saved to this meetup yet.",
+      "view_empty_title": "No preferences",
+      "view_empty_description": "You didn't choose any preferences for this meetup.",
+      "separate_hint": "These preferences apply to this meetup only and do not change your profile.",
+      "reset_from_profile": "Restore from profile",
+      "reset_done": "Restored from your profile. Remember to tap Save.",
+      "profile_empty": "Your profile has no preferences yet.",
+      "go_respond": "Go to invitation response",
+      "save": "Save preferences",
+      "save_first": "Save for this meetup",
+      "save_success": "Meetup preferences saved",
+      "save_failed": "Couldn't save",
+      "tags_unavailable": "Couldn't load the tag list from the server. Please try again later.",
+      "discard_title": "Discard changes?",
+      "discard_message": "The preferences you picked haven't been saved to this meetup.",
+      "discard_confirm": "Discard",
+      "keep_editing": "Keep editing"
     }
   },
   "fe2": {
