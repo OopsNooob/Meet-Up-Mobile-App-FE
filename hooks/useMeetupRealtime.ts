@@ -4,6 +4,9 @@ import { useSocket, type SocketEvent } from '@/hooks/useSocket';
 const MEETUP_EVENTS: SocketEvent[] = [
   'MeetupMemberChanged.v1',
   'MeetupMemberChanged',
+  // FE-28: có người vào meetup qua link mời
+  'MeetupInviteLinkAccepted.v1',
+  'MeetupInviteLinkAccepted',
   'MeetupUpdated.v1',
   'MeetupCancelled.v1',
   'MeetupFinished.v1',

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Inbox, Search, UserMinus, Users } from 'lucide-react-native';
+import { Inbox, QrCode, ScanLine, Search, UserMinus, Users } from 'lucide-react-native';
 import { AsyncView, Button, ConfirmDialog, Screen, useToast } from '@/components/common';
 import { FriendRow } from '@/components/friend/FriendRow';
 import { routes } from '@/constants/routes';
@@ -68,6 +68,25 @@ export default function FriendsTab() {
           variant={incomingCount > 0 ? 'primary' : 'secondary'}
           style={styles.action}
           onPress={() => router.push(routes.friendRequests)}
+        />
+      </View>
+      {/* FE-29: kết bạn bằng QR */}
+      <View style={styles.actions}>
+        <Button
+          label={t('friend_qr.my_code')}
+          icon={QrCode}
+          variant="secondary"
+          style={styles.action}
+          onPress={() => router.push(routes.friendQr)}
+          testID="friend-qr-button"
+        />
+        <Button
+          label={t('friend_qr.scan')}
+          icon={ScanLine}
+          variant="secondary"
+          style={styles.action}
+          onPress={() => router.push(routes.friendScan)}
+          testID="friend-scan-button"
         />
       </View>
 

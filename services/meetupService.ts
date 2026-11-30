@@ -9,6 +9,7 @@ import type {
   CreateMeetupRequest,
   InviteParticipantsRequest,
   MeetupDetailResponse,
+  MeetupHistoryListResponse,
   MeetupListResponse,
   MeetupParticipantResponse,
   MeetupSummaryResponse,
@@ -26,6 +27,8 @@ import type {
 
 export const MEETUP_PATHS = {
   list: '/meetups',
+  /** FE-14: meetup đã kết thúc + địa điểm đã chốt (không có dữ liệu GPS) */
+  history: '/meetups/history',
   meetup: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}`,
   cancel: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/cancel`,
   invitations: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/invitations`,
@@ -36,6 +39,7 @@ export const MEETUP_PATHS = {
 } as const;
 
 export const MEETUP_LIST_PAGE_SIZE = 50;
+export const MEETUP_HISTORY_PAGE_SIZE = 20;
 
 const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   MEETUP_NOT_FOUND: 'meetup_not_found',
@@ -160,6 +164,14 @@ export const meetupService = {
         params: { offset: 0, limit: MEETUP_LIST_PAGE_SIZE },
       });
       return data.items.map(toMeetup);
+    });
+  },
+
+  /** FE-14 — GET /meetups/history (phân trang offset) */
+  listHistory(offset = 0, limit = MEETUP_HISTORY_PAGE_SIZE): Promise<MeetupHistoryListResponse> {
+    return call(async () => {
+      const { data } = await apiClient.get<MeetupHistoryListResponse>(MEETUP_PATHS.history, { params: { offset, limit } });
+      return data;
     });
   },
 

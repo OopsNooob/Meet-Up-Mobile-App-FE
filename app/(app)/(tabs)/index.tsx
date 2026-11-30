@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +11,7 @@ import { useFriends } from '@/hooks/useFriends';
 import { useLocation } from '@/hooks/useLocation';
 import { FriendMarker, Friend } from '@/components/map/FriendMarker';
 import { FriendInfoModal } from '@/components/map/FriendInfoModal';
-import { InlineAlert } from '@/components/common/InlineAlert';
+import { Button, InlineAlert, useToast } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { useSocket } from '@/hooks/useSocket';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
@@ -71,7 +71,13 @@ export default function FriendMapScreen() {
   const { status: socketStatus, on, off } = useSocket();
   const { settings, fetchPrivacySettings, isEffectiveSharingActive } = usePrivacyStore();
   const { state: friendsState, friends: friendList, refresh: refreshFriends } = useFriends();
+  const toast = useToast();
   const {
+    permission: gpsPermission,
+    setPermission: setGpsPermission,
+    requestPermission: requestGpsPermission,
+    location: myLocation,
+    gpsUnavailable,
     syncError: publishError,
     clearSyncError,
     publishSingleSample,
@@ -293,36 +299,48 @@ export default function FriendMapScreen() {
       .catch(() => {});
   }, 400);
 
+  // FE-19: không có quyền / không lấy được vị trí → báo lý do, không nhảy về tọa độ mặc định
   const handleCenterMyLocation = useSinglePress(async () => {
-    let latitude = 10.7769;
-    let longitude = 106.7009;
+    let pos: Location.LocationObject | null = null;
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.granted) {
-        const pos =
-          (await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          }).catch(() => null)) ?? (await Location.getLastKnownPositionAsync());
-        if (pos) {
-          latitude = pos.coords.latitude;
-          longitude = pos.coords.longitude;
-          if (isEffectiveSharingActive()) {
-            void publishSingleSample();
-          }
-        }
+      if (!perm.granted) {
+        setGpsPermission(perm.canAskAgain ? 'denied' : 'blocked');
+        toast.show(t('fe2.map.gps_denied_toast'), { tone: 'warning' });
+        return;
       }
+      setGpsPermission('granted');
+      pos =
+        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null)) ??
+        (await Location.getLastKnownPositionAsync());
     } catch {
-      // Fallback to default region center
+      pos = null;
     }
+    if (!pos) {
+      toast.show(t('fe2.map.gps_unavailable_toast'), { tone: 'warning' });
+      return;
+    }
+    if (isEffectiveSharingActive()) void publishSingleSample();
     mapRef.current?.animateToRegion(
       {
-        latitude,
-        longitude,
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
         latitudeDelta: 0.015,
         longitudeDelta: 0.015,
       },
       600
     );
+  }, 500);
+
+  const handleGpsAction = useSinglePress(async () => {
+    if (gpsPermission === 'blocked') {
+      await Linking.openSettings().catch(() =>
+        toast.show(t('permission.open_settings_failed'), { tone: 'warning' })
+      );
+      return;
+    }
+    const granted = await requestGpsPermission();
+    if (granted && isEffectiveSharingActive()) await startSharing();
   }, 500);
 
   const handleGoPrivacy = useSinglePress(() => {
@@ -358,11 +376,19 @@ export default function FriendMapScreen() {
     [activeError, t]
   );
 
+  const gpsBlockedOrDenied = gpsPermission === 'denied' || gpsPermission === 'blocked';
+  // isStale do useLocation tự tính lại mỗi 30s; ở đây chỉ hiển thị giờ đo gần nhất
+  const myLocationStaleAt = myLocation?.isStale
+    ? myLocation.updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
+
   const myPrivacyLabel = useMemo(() => {
     if (!isEffectiveSharingActive()) return t('fe2.map.my_status_off');
+    // FE-19: bật chia sẻ nhưng không có GPS → không ghi "Chính xác" như thể đang chia sẻ
+    if (gpsBlockedOrDenied || gpsUnavailable) return t('fe2.map.my_status_no_gps');
     if (settings.useApproximateLocation) return t('fe2.map.my_status_approx');
     return t('fe2.map.my_status_precise');
-  }, [isEffectiveSharingActive, settings.useApproximateLocation, t]);
+  }, [isEffectiveSharingActive, settings.useApproximateLocation, gpsBlockedOrDenied, gpsUnavailable, t]);
 
   return (
     <View style={styles.container}>
@@ -413,6 +439,36 @@ export default function FriendMapScreen() {
           />
         </View>
       )}
+
+      {/* FE-19: lý do vị trí của tôi không được chia sẻ / không cập nhật */}
+      {gpsBlockedOrDenied ? (
+        <View style={styles.alertWrap}>
+          <InlineAlert
+            tone="warning"
+            title={t(`permission.location.${gpsPermission}_title`)}
+            message={t('fe2.map.gps_denied_message')}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            label={t(gpsPermission === 'blocked' ? 'permission.open_settings' : 'permission.ask_again')}
+            onPress={handleGpsAction}
+            style={styles.alertAction}
+          />
+        </View>
+      ) : gpsUnavailable && isSharingEnabled ? (
+        <View style={styles.alertWrap}>
+          <InlineAlert tone="warning" title={t('errors.gps_off.title')} message={t('fe2.map.gps_unavailable_message')} />
+        </View>
+      ) : myLocationStaleAt !== null && isSharingEnabled ? (
+        <View style={styles.alertWrap}>
+          <InlineAlert
+            tone="warning"
+            title={t('fe2.map.my_location_stale_title')}
+            message={t('fe2.map.my_location_stale_message', { time: myLocationStaleAt })}
+          />
+        </View>
+      ) : null}
 
       {isInitialLoading && displayedFriends.length === 0 && (
         <View
@@ -499,6 +555,8 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
   StyleSheet.create({
     container: { flex: 1 },
     map: { flex: 1 },
+    alertWrap: { paddingHorizontal: 10, paddingTop: 6, gap: 6 },
+    alertAction: { alignSelf: 'flex-start' },
     loadingBanner: {
       flexDirection: 'row',
       alignItems: 'center',

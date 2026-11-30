@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { canRespondToInvitation, isMeetupActive, isPendingInvitation } from '@/constants/meetup';
 import { isMeetupGoneError, meetupService, toMeetupError } from '@/services/meetupService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
+import type { MeetupInviteLinkResponse } from '@/types/api';
 import type { AppError } from '@/types/async';
 import type { InvitationResponse, Meetup, MeetupDetail, MeetupError } from '@/types/meetup';
 
@@ -18,6 +19,11 @@ interface MeetupState {
   invitationIds: string[];
   invitationsMeta: MeetupListMeta;
   respondingIds: Record<string, InvitationResponse>;
+  /**
+   * FE-28: link mời đang hiệu lực mà MÌNH tạo trong phiên này (backend không có API liệt kê link).
+   * Chỉ giữ trong bộ nhớ — không lưu xuống máy vì URL chứa token.
+   */
+  inviteLinks: Record<string, MeetupInviteLinkResponse>;
 
   loadMine: () => Promise<AppError | null>;
   upsert: (meetup: Meetup) => void;
@@ -27,6 +33,7 @@ interface MeetupState {
 
   loadInvitations: () => Promise<AppError | null>;
   respondInvitation: (meetupId: string, response: InvitationResponse) => Promise<boolean>;
+  setInviteLink: (meetupId: string, link: MeetupInviteLinkResponse | null) => void;
   reset: () => void;
 }
 
@@ -37,6 +44,7 @@ const INITIAL = {
   invitationIds: [] as string[],
   invitationsMeta: { status: 'idle' } as MeetupListMeta,
   respondingIds: {} as Record<string, InvitationResponse>,
+  inviteLinks: {} as Record<string, MeetupInviteLinkResponse>,
 };
 
 const getMyUserId = () => useAuthStore.getState().user?.id ?? null;
@@ -196,6 +204,12 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
       }
     }
   },
+
+  setInviteLink: (meetupId, link) =>
+    set((s) => {
+      const { [meetupId]: _old, ...rest } = s.inviteLinks;
+      return { inviteLinks: link ? { ...rest, [meetupId]: link } : rest };
+    }),
 
   reset: () => {
     session += 1;

@@ -1,6 +1,7 @@
 import axios, { create, getAdapter, isAxiosError, type AxiosAdapter } from 'axios';
 import { toAppError, type AppError, type AppErrorCode } from '@/types/async';
 import type { LogoutReason } from '@/types/auth';
+import { networkStatus } from './networkStatus';
 
 /**
  * Axios instance dùng chung cho mọi service gọi backend.
@@ -58,6 +59,8 @@ export function toApiError(err: unknown): ApiError {
       };
     }
     if (!err.response) {
+      // FE-19: máy đang mất mạng → nói rõ "Bạn đang offline" thay vì đổ lỗi cho máy chủ
+      if (networkStatus.isOffline()) return { code: 'offline' };
       return { code: err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT' ? 'timeout' : 'network' };
     }
     // Không trả message thô từ server/axios (tiếng Anh, có thể lộ chi tiết) — UI dùng errors.<code>

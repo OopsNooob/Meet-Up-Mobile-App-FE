@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/hooks/useTheme';
@@ -13,6 +13,10 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: 'primary' | 'danger';
+  /** Nội dung thêm giữa message và nút (vd. ô nhập lý do khóa tài khoản) */
+  children?: ReactNode;
+  /** Khóa nút xác nhận (vd. chưa nhập đủ thông tin) */
+  confirmDisabled?: boolean;
   onConfirm: () => void | Promise<unknown>;
   onCancel: () => void;
 }
@@ -24,6 +28,8 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   tone = 'primary',
+  children,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -59,6 +65,7 @@ export function ConfirmDialog({
             {title}
           </Text>
           {message && <Text style={[styles.message, { color: colors.subtext }]}>{message}</Text>}
+          {children}
           {error && <Text style={[styles.message, { color: colors.danger }]}>{error}</Text>}
           <View style={styles.actions}>
             <Button label={cancelLabel ?? t('common.cancel')} variant="ghost" onPress={handleCancel} disabled={busy} />
@@ -67,6 +74,7 @@ export function ConfirmDialog({
               variant={tone === 'danger' ? 'danger' : 'primary'}
               onPress={handleConfirm}
               loading={busy}
+              disabled={confirmDisabled}
             />
           </View>
         </Pressable>

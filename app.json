@@ -40,6 +40,13 @@
           "cameraPermission": "MeetUp cần dùng camera để bạn chụp ảnh đại diện.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "MeetUp dùng camera để quét mã QR kết bạn và link mời meetup. Ảnh không được chụp hay lưu lại.",
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {

@@ -1,5 +1,6 @@
 import { AxiosError, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import type { AuthResponseDto, TokensDto, UserDto } from '@/services/authService';
+import { handleAdminRequest, isMockAdminPath } from './mockAdminServer';
 import { handleFriendRequest, isMockFriendPath } from './mockFriendServer';
 import { handleMeetupRequest, isMockMeetupPath } from './mockMeetupServer';
 import { handleProfileRequest, isMockProfilePath, loadMockProfiles } from './mockProfileServer';
@@ -191,7 +192,8 @@ export function createMockAdapter(fallback: AxiosAdapter): AxiosAdapter {
     const isProfile = isMockProfilePath(path);
     const isFriend = isMockFriendPath(path);
     const isMeetup = isMockMeetupPath(path);
-    if (!isProfile && !isFriend && !isMeetup && (!path.startsWith('/auth/') || path.startsWith('/auth/privacy'))) return fallback(config);
+    const isAdmin = isMockAdminPath(path);
+    if (!isProfile && !isFriend && !isMeetup && !isAdmin && (!path.startsWith('/auth/') || path.startsWith('/auth/privacy'))) return fallback(config);
 
     await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
     // Tên/avatar đã sửa ở FE-02 được lưu lại → /auth/me sau khi mở lại app vẫn trả dữ liệu mới
@@ -223,7 +225,17 @@ export function createMockAdapter(fallback: AxiosAdapter): AxiosAdapter {
             )
           : isMeetup
             ? handleMeetupRequest(method, path, body, authenticate(config).user, config, fail)
-            : handle(method, path, body, config);
+            : isAdmin
+              ? handleAdminRequest(
+                  method,
+                  path,
+                  body,
+                  (config.params ?? {}) as Record<string, unknown>,
+                  authenticate(config).user,
+                  [...accounts.values()],
+                  fail,
+                )
+              : handle(method, path, body, config);
       if (!result) throw fail(404, 'NOT_FOUND');
       return toResponse(result.status, result.data);
     } catch (err) {

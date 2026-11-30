@@ -5,6 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import '@/locales/i18n';
 import { ToastProvider } from '@/components/common';
 import { useFCM, handleInitialNotification } from '@/hooks/useFCM';
+import { usePendingMeetupInvite } from '@/hooks/usePendingMeetupInvite';
 import { useTheme } from '@/hooks/useTheme';
 import { selectIsLoggedIn, useAuthStore } from '@/store/useAuthStore';
 
@@ -17,6 +18,8 @@ export default function RootLayout() {
   const { colors, isDark } = useTheme();
 
   useFCM();
+  // FE-28: link mời mở khi chưa đăng nhập → mở lại màn xem trước sau khi đăng nhập
+  usePendingMeetupInvite(isLoggedIn, isHydrated);
 
   useEffect(() => {
     // Đọc phiên đã lưu + xác minh với server; splash che tới khi xong → vào (app) hoặc (auth)
