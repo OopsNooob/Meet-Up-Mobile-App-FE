@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { normalizeApiError } from '@/utils/apiError';
 import { privacyService } from '@/services/privacyService';
 import type { SavePrivacySettingsRequest } from '@/types/api';
 import { PrivacySettings, SharingMode, SelectedFriend } from '../types/privacy';
@@ -25,7 +26,7 @@ interface PrivacyStoreState {
   settings: PrivacySettings;
   availableFriends: SelectedFriend[];
   isSyncing: boolean;
-  apiError: AppError | null;
+  apiError: ApiError | null;
   clearApiError: () => void;
   setAvailableFriends: (friends: SelectedFriend[]) => void;
   fetchPrivacySettings: () => Promise<boolean>;
@@ -103,7 +104,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
     } catch (err) {
       set({
         isSyncing: false,
-        apiError: err as AppError,
+        apiError: normalizeApiError(err),
       });
       return false;
     }
@@ -130,7 +131,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
     } catch (err) {
       set({
         isSyncing: false,
-        apiError: err as AppError,
+        apiError: normalizeApiError(err),
       });
       return false;
     }
@@ -150,7 +151,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
     } catch (err) {
       set({
         isSyncing: false,
-        apiError: err as AppError,
+        apiError: normalizeApiError(err),
       });
       return false;
     }

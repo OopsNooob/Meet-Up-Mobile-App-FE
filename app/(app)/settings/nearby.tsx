@@ -20,6 +20,7 @@ import { NearbySkeleton } from '@/components/common/Skeleton';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { NearbyDetectedModal, NearbyFriendItem } from '@/components/settings/NearbyDetectedModal';
 import { routes } from '@/constants/routes';
+import { getApiErrorText } from '@/utils/apiError';
 
 type RadiusOption = 500 | 1000 | 2000 | 5000;
 type NearbyState = 'idle' | 'cooldown' | 'detected';
@@ -151,6 +152,11 @@ export default function NearbyScreen() {
     }
   };
 
+  const apiErrorText = useMemo(
+    () => (apiError ? getApiErrorText(t, apiError) : null),
+    [apiError, t]
+  );
+
   return (
     <ScrollView
       style={styles.container}
@@ -169,12 +175,12 @@ export default function NearbyScreen() {
         <NearbySkeleton />
       ) : (
         <>
-          {apiError && (
+          {apiError && apiErrorText && (
             <View style={{ gap: 8 }}>
               <InlineAlert
                 tone="danger"
-                title={t(`errors.${apiError.code}.title` as any)}
-                message={t(`errors.${apiError.code}.description` as any)}
+                title={apiErrorText.title}
+                message={apiErrorText.description}
               />
               <TouchableOpacity
                 style={[styles.createBtn, { backgroundColor: colors.primary }]}

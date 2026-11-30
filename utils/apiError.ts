@@ -1,0 +1,163 @@
+import type { TFunction } from 'i18next';
+import { toApiError, type ApiError } from '@/services/apiClient';
+
+/**
+ * Backend domain, HTTP, rate-limit, and realtime error codes mapped in
+ * locales/vi.json and locales/en.json under `api_errors.<CODE>`.
+ */
+export const KNOWN_API_ERROR_CODES: ReadonlySet<string> = new Set([
+  // Auth & Profile
+  'INVALID_CREDENTIALS',
+  'INVALID_TOKEN',
+  'ACCOUNT_LOCKED',
+  'ACCOUNT_NOT_FOUND',
+  'EMAIL_ALREADY_EXISTS',
+  'INVALID_INPUT',
+  'INVALID_PREFERENCE_LEVEL',
+  'ACTIVITY_TAG_NOT_FOUND',
+  // Admin
+  'ADMIN_SELF_LOCK',
+  // Friends & QR
+  'SELF_FRIENDSHIP',
+  'FRIENDSHIP_ALREADY_EXISTS',
+  'FRIENDSHIP_NOT_PENDING',
+  'FRIENDSHIP_NOT_FOUND',
+  'FRIENDSHIP_RESPONSE_FORBIDDEN',
+  'FRIEND_USER_NOT_FOUND',
+  'FRIENDSHIP_NOT_ACCEPTED',
+  'FRIEND_QR_NOT_FOUND',
+  'FRIEND_QR_RATE_LIMITED',
+  // Privacy & Location
+  'LOCATION_ACCESS_DENIED',
+  'INVALID_LOCATION_SAMPLE',
+  // Meetups, Preferences & Invite links
+  'MEETUP_NOT_FOUND',
+  'MEETUP_FORBIDDEN',
+  'MEETUP_NOT_EDITABLE',
+  'MEETUP_INVALID_TRANSITION',
+  'MEETUP_INVITATION_EXPIRED',
+  'MEETUP_MEMBER_CONFLICT',
+  'MEETUP_INSUFFICIENT_PARTICIPANTS',
+  'MEETUP_INVITEE_UNAVAILABLE',
+  'MEETUP_VOTING_CLOSED',
+  'MEETUP_VOTING_OPEN',
+  'PREFERENCE_DRAFT_NOT_FOUND',
+  'PREFERENCE_DRAFT_CONFLICT',
+  'PREFERENCE_DRAFT_STALE',
+  'PREFERENCE_DRAFT_UNAVAILABLE',
+  'MEETUP_INVITE_LINK_NOT_FOUND',
+  'MEETUP_INVITE_LINK_FORBIDDEN',
+  'MEETUP_INVITE_LINK_INVALID_EXPIRY',
+  'MEETUP_INVITE_RATE_LIMITED',
+  // Recommendations, Voting & Feedback
+  'RECOMMENDATION_INSUFFICIENT_LOCATIONS',
+  'PLACE_SEARCH_UNAVAILABLE',
+  'INVALID_RECOMMENDATION_REQUEST',
+  'INVALID_RECOMMENDATION_CONTEXT',
+  'UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY',
+  'INSUFFICIENT_VALID_MEMBERS',
+  'NO_ELIGIBLE_CANDIDATES',
+  'NO_ROUTABLE_CANDIDATES',
+  'ROUTE_MATRIX_UNAVAILABLE',
+  'INVALID_ROUTE_MATRIX_INPUT',
+  'INVALID_RECOMMENDATION_CONFIG',
+  'INVALID_RECOMMENDATION_NUMERIC',
+  'IDEMPOTENCY_KEY_REUSED',
+  'RECOMMENDATION_RUN_IN_PROGRESS',
+  'RECOMMENDATION_RUN_NOT_RUNNING',
+  'RECOMMENDATION_RUN_FAILED',
+  'RECOMMENDATION_RUN_NOT_FOUND',
+  'RECOMMENDATION_CANDIDATE_NOT_FOUND',
+  'RECOMMENDATION_RUN_FORBIDDEN',
+  'RECOMMENDATION_STALE_CONTEXT',
+  'RECOMMENDATION_EVENT_ID_REUSED',
+  'RECOMMENDATION_NOT_SHOWN',
+  'RECOMMENDATION_REPLAY_UNAVAILABLE',
+  'RECOMMENDATION_REPLAY_VERSION_MISMATCH',
+  'RECOMMENDATION_REPLAY_MISMATCH',
+  // Chat, Notifications, Realtime & Generic HTTP
+  'CHAT_FORBIDDEN',
+  'DIRECT_CHAT_FORBIDDEN',
+  'FORBIDDEN',
+  'UNAUTHORIZED',
+  'INVALID_EVENT_PAYLOAD',
+  'RATE_LIMITED',
+  'TOO_MANY_REQUESTS',
+  'SERVICE_UNAVAILABLE',
+  'INTERNAL_SERVER_ERROR',
+]);
+
+/**
+ * Normalizes any thrown value to `ApiError` while preserving `status`, `serverCode`,
+ * and `lockedReason` even if it was already processed once by the axios interceptor.
+ */
+export function normalizeApiError(err: unknown): ApiError {
+  const normalized = toApiError(err);
+  if (err && typeof err === 'object') {
+    const raw = err as Partial<ApiError> & {
+      response?: {
+        status?: number;
+        data?: { code?: unknown; lockedReason?: unknown };
+      };
+    };
+    const status = normalized.status ?? raw.status ?? raw.response?.status;
+    const rawDataCode =
+      typeof raw.response?.data?.code === 'string' ? raw.response.data.code : undefined;
+    const serverCode =
+      normalized.serverCode ??
+      (typeof raw.serverCode === 'string' ? raw.serverCode : undefined) ??
+      rawDataCode;
+    const lockedReason =
+      normalized.lockedReason ??
+      (typeof raw.lockedReason === 'string' ? raw.lockedReason : undefined) ??
+      (typeof raw.response?.data?.lockedReason === 'string'
+        ? raw.response.data.lockedReason
+        : undefined);
+
+    return {
+      ...normalized,
+      ...(status !== undefined ? { status } : {}),
+      ...(serverCode ? { serverCode } : {}),
+      ...(lockedReason ? { lockedReason } : {}),
+    };
+  }
+  return normalized;
+}
+
+/**
+ * Resolves localized `{ title, description }` from a Backend `serverCode` when known,
+ * or HTTP status / `AppErrorCode` fallback via `locales/vi.json` & `locales/en.json`.
+ */
+export function getApiErrorText(
+  t: TFunction,
+  err: unknown
+): { title: string; description: string } {
+  const error = normalizeApiError(err);
+
+  if (error.serverCode && KNOWN_API_ERROR_CODES.has(error.serverCode)) {
+    return {
+      title: t(`api_errors.${error.serverCode}.title`),
+      description: t(`api_errors.${error.serverCode}.description`),
+    };
+  }
+
+  if (error.status === 429) {
+    return {
+      title: t('api_errors.TOO_MANY_REQUESTS.title'),
+      description: t('api_errors.TOO_MANY_REQUESTS.description'),
+    };
+  }
+
+  if (error.status === 503) {
+    return {
+      title: t('api_errors.SERVICE_UNAVAILABLE.title'),
+      description: t('api_errors.SERVICE_UNAVAILABLE.description'),
+    };
+  }
+
+  return {
+    title: t(`errors.${error.code}.title`),
+    description: t(`errors.${error.code}.description`),
+  };
+}
+

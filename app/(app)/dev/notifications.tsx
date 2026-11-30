@@ -17,6 +17,7 @@ import { recommendationService } from '@/services/recommendationService';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { InAppNotificationBanner } from '@/components/common/InAppNotificationBanner';
 import { routes } from '@/constants/routes';
+import { getApiErrorText } from '@/utils/apiError';
 
 type RecentNotifItem = {
   id: string;
@@ -40,6 +41,10 @@ export default function NotificationsTestScreen() {
   } = useFCM();
 
   const deviceRegistered = Boolean(registeredDeviceId);
+  const registrationErrorText = useMemo(
+    () => (registrationError ? getApiErrorText(t, registrationError) : null),
+    [registrationError, t]
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [targetMeetupId, setTargetMeetupId] = useState('meetup-1');
 
@@ -206,11 +211,11 @@ export default function NotificationsTestScreen() {
               ? t('fe2.dev_notifications.device_registered')
               : t('fe2.dev_notifications.device_unregistered')}
           </Text>
-          {registrationError && (
+          {registrationError && registrationErrorText && (
             <InlineAlert
               tone="danger"
-              title={t(`errors.${registrationError.code}.title` as any)}
-              message={t(`errors.${registrationError.code}.description` as any)}
+              title={registrationErrorText.title}
+              message={registrationErrorText.description}
             />
           )}
           <View style={styles.deviceActions}>

@@ -33,6 +33,7 @@ import { FriendSelectionModal } from '@/components/settings/FriendSelectionModal
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { LocationSettingsSkeleton } from '@/components/common/Skeleton';
 import { LanguageToggle } from '@/components/common/LanguageToggle';
+import { getApiErrorText } from '@/utils/apiError';
 
 type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
 
@@ -219,6 +220,10 @@ export default function LocationSettingsScreen() {
   }, [availableFriends, settings.selectedFriendIds]);
 
   const effectiveActive = isEffectiveSharingActive() && permission === 'granted';
+  const apiErrorText = useMemo(
+    () => (apiError ? getApiErrorText(t, apiError) : null),
+    [apiError, t]
+  );
 
   return (
     <ScrollView
@@ -246,12 +251,12 @@ export default function LocationSettingsScreen() {
         <LocationSettingsSkeleton />
       ) : (
         <>
-          {apiError && (
+          {apiError && apiErrorText && (
             <View style={{ gap: 8 }}>
               <InlineAlert
                 tone="danger"
-                title={t(`errors.${apiError.code}.title` as any)}
-                message={t(`errors.${apiError.code}.description` as any)}
+                title={apiErrorText.title}
+                message={apiErrorText.description}
               />
               <TouchableOpacity style={styles.btnPrimary} onPress={handleRefresh}>
                 <Text style={styles.btnTextWhite}>{t('fe2.common.retry')}</Text>

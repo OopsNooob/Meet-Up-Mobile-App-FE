@@ -16,8 +16,8 @@ import { SkeletonBox } from '@/components/common/Skeleton';
 import { useSocket } from '@/hooks/useSocket';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
 import { locationService } from '@/services/locationService';
-import { toApiError } from '@/services/apiClient';
-import type { AppError } from '@/types/async';
+import type { ApiError } from '@/services/apiClient';
+import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 import type {
   FriendLocationUnavailablePayload,
   FriendLocationUpdatedPayload,
@@ -63,7 +63,7 @@ export default function FriendMapScreen() {
   const mapRef = useRef<MapView>(null);
 
   const [friends, setFriends] = useState<Friend[]>([]);
-  const [locationError, setLocationError] = useState<AppError | null>(null);
+  const [locationError, setLocationError] = useState<ApiError | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [hasLoadedLiveLocations, setHasLoadedLiveLocations] = useState(false);
   const [selectedFriend, setSelectedFriend] = useState<Friend | null>(null);
@@ -137,7 +137,7 @@ export default function FriendMapScreen() {
       setLocationError(null);
       setHasLoadedLiveLocations(true);
     } catch (err) {
-      setLocationError(toApiError(err));
+      setLocationError(normalizeApiError(err));
     } finally {
       setIsInitialLoading(false);
     }
@@ -155,7 +155,7 @@ export default function FriendMapScreen() {
       })
       .catch((err) => {
         if (!active) return;
-        setLocationError(toApiError(err));
+        setLocationError(normalizeApiError(err));
       })
       .finally(() => {
         if (active) setIsInitialLoading(false);
@@ -353,6 +353,10 @@ export default function FriendMapScreen() {
     locationError ??
     publishError ??
     (!hasLoadedLiveLocations && friendsState.status === 'error' ? friendsState.error : null);
+  const activeErrorText = useMemo(
+    () => (activeError ? getApiErrorText(t, activeError) : null),
+    [activeError, t]
+  );
 
   const myPrivacyLabel = useMemo(() => {
     if (!isEffectiveSharingActive()) return t('fe2.map.my_status_off');
@@ -400,12 +404,12 @@ export default function FriendMapScreen() {
         </View>
       </View>
 
-      {activeError && (
+      {activeErrorText && (
         <View style={{ paddingHorizontal: 10, paddingTop: 6 }}>
           <InlineAlert
             tone="danger"
-            title={t(`errors.${activeError.code}.title` as any)}
-            message={t(`errors.${activeError.code}.description` as any)}
+            title={activeErrorText.title}
+            message={activeErrorText.description}
           />
         </View>
       )}

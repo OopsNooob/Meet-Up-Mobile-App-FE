@@ -4,6 +4,12 @@
  * Chú ý: Chỉ phục vụ Mock UI và Local State, không gắn gọi API thật.
  */
 
+import type {
+  NormalizedPlaceOpeningHours,
+  PlaceBusinessStatus,
+  PlacePriceLevel,
+} from '@/types/api';
+
 export type OpeningFilterMode = 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
 
 export type ScheduledOpeningStatus = 'OPEN' | 'CLOSED' | 'UNKNOWN';
@@ -134,6 +140,13 @@ export interface RecommendationPlaceItem {
   categories: string[];
   rating: number | null;
   userRatingCount: number | null;
+  primaryTypeDisplayName?: string;
+  priceLevel?: PlacePriceLevel;
+  businessStatus?: PlaceBusinessStatus;
+  nationalPhoneNumber?: string;
+  websiteUri?: string;
+  googleMapsUri?: string;
+  liveOpeningHours?: NormalizedPlaceOpeningHours;
   scaleLabel: ScaleLabel;
   lat: number;
   lng: number;
