@@ -1,0 +1,80 @@
+import { StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { CalendarCheck, MapPin, Navigation } from 'lucide-react-native';
+import { Button, Card, StatusLabel, useToast } from '@/components/common';
+import { useTheme } from '@/hooks/useTheme';
+import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
+import type { MeetupHistoryItemResponse } from '@/types/api';
+import { openDirections } from '@/utils/maps';
+import { formatMeetupDateTime } from '@/utils/meetup';
+import { FavoriteToggleButton } from './FavoriteToggleButton';
+
+export interface HistoryCardProps {
+  item: MeetupHistoryItemResponse;
+  onPress: () => void;
+}
+
+/**
+ * FE-14 — một meetup đã kết thúc: thời gian + địa điểm đã chốt + dẫn đường + lưu yêu thích.
+ * Không hiển thị bất kỳ dữ liệu vị trí/GPS nào của thành viên.
+ */
+export function HistoryCard({ item, onPress }: HistoryCardProps) {
+  const { t, i18n } = useTranslation();
+  const { colors } = useTheme();
+  const toast = useToast();
+  const place = item.selectedPlace;
+
+  return (
+    <Card onPress={onPress} style={styles.card} testID={`history-card-${item.meetupId}`}>
+      <View style={styles.header}>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
+          {item.title}
+        </Text>
+        <StatusLabel kind="meetup_finished" />
+      </View>
+      <View style={styles.row}>
+        <CalendarCheck size={iconSize.sm} color={colors.subtext} />
+        <Text style={[styles.meta, { color: colors.subtext }]}>{formatMeetupDateTime(item.scheduledAt, i18n.language)}</Text>
+      </View>
+      <View style={styles.row}>
+        <MapPin size={iconSize.sm} color={colors.success} />
+        <Text style={[styles.place, { color: colors.text }]} numberOfLines={2}>
+          {place.name}
+        </Text>
+      </View>
+      <View style={styles.actions}>
+        <Button
+          label={t('history.directions')}
+          icon={Navigation}
+          size="sm"
+          variant="secondary"
+          style={styles.flex}
+          onPress={async () => {
+            const ok = await openDirections({ name: place.name, provider: place.provider, providerPlaceId: place.providerPlaceId });
+            if (!ok) toast.show(t('history.maps_open_failed'), { tone: 'danger' });
+          }}
+        />
+        <FavoriteToggleButton
+          style={styles.flex}
+          place={{
+            canonicalCandidateKey: place.canonicalCandidateKey,
+            placeName: place.name,
+            provider: place.provider,
+            providerPlaceId: place.providerPlaceId,
+          }}
+        />
+      </View>
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { gap: spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  title: { flex: 1, fontSize: fontSize.md, fontWeight: fontWeight.bold },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  meta: { fontSize: fontSize.sm },
+  place: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+  actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+  flex: { flex: 1 },
+});

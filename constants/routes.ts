@@ -4,6 +4,10 @@ import * as Linking from 'expo-linking';
 export type MeetupRouteParams = { meetupId: string };
 export type PlaceRouteParams = { placeId: string };
 export type PlaceExplanationParams = { placeId: string; placeName?: string };
+/** FE-28: token link mời meetup — KHÔNG log giá trị này */
+export type MeetupInviteRouteParams = { token: string };
+/** FE-29: QR kết bạn — mã cố định (handle) hoặc QR tạm (token), đúng một trong hai */
+export type FriendAddParams = { handle?: string; token?: string };
 
 export const routes = {
   login: '/login',
@@ -37,6 +41,12 @@ export const routes = {
 
   friendSearch: '/friend/search',
   friendRequests: '/friend/requests',
+  friendQr: '/friend/qr',
+  friendScan: '/friend/scan',
+  friendAddByHandle: (handle: string) => ({ pathname: '/friend/add', params: { handle } }),
+  friendAddByToken: (token: string) => ({ pathname: '/friend/add', params: { token } }),
+
+  meetupInvite: (token: string) => ({ pathname: '/invite/[token]', params: { token } }),
 
   placeDetail: (placeId: string) => ({ pathname: '/place/[placeId]', params: { placeId } }),
   placeExplanation: (placeId: string, placeName?: string) => ({
@@ -64,6 +74,11 @@ export const deepLinks = {
   chat: (meetupId: string) => Linking.createURL(`/meetup/${meetupId}/chat`),
   directChat: (peerId: string) => Linking.createURL(`/chat/${peerId}`),
   place: (placeId: string) => Linking.createURL(`/place/${placeId}`),
+  /** FE-28: mở app/(app)/invite/[token].tsx */
+  meetupInvite: (token: string) => Linking.createURL(`/invite/${encodeURIComponent(token)}`),
+  /** FE-29: nội dung mã QR kết bạn → mở app/(app)/friend/add.tsx */
+  friendAdd: (target: { handle: string } | { token: string }) =>
+    Linking.createURL('/friend/add', { queryParams: target }),
   locationSettings: () => Linking.createURL('/settings/location'),
   nearbySettings: () => Linking.createURL('/settings/nearby'),
 };

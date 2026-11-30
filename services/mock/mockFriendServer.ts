@@ -94,6 +94,40 @@ const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').repl
 
 type Fail = (status: number, code: string) => unknown;
 
+// ─── FE-29: QR kết bạn (public handle + phiên QR tạm) ─────────────────────────
+
+const QR_SESSION_TTL_MS = 3 * 60_000;
+const QR_RATE_LIMIT = 5;
+const QR_RATE_WINDOW_MS = 60_000;
+
+/** userId → public handle (null/thiếu = đang tắt). Lan & Minh có sẵn mã để test: mobile://friend/add?handle=lan.tran */
+const publicHandles = new Map<string, string>([
+  ['u-lan', 'lan.tran'],
+  ['u-minh', 'minh.le'],
+  ['u-khoa', 'khoa.nguyen'],
+]);
+type QrSession = { sessionId: string; token: string; userId: string; expiresAt: number; revoked: boolean };
+const qrSessions = new Map<string, QrSession>();
+const qrHits = new Map<string, number[]>();
+
+function checkQrRate(userId: string, fail: Fail) {
+  const now = Date.now();
+  const hits = (qrHits.get(userId) ?? []).filter((at) => now - at < QR_RATE_WINDOW_MS);
+  if (hits.length >= QR_RATE_LIMIT) throw fail(429, 'FRIEND_QR_RATE_LIMITED');
+  qrHits.set(userId, [...hits, now]);
+}
+
+const randomPart = () => Math.random().toString(36).slice(2, 10);
+
+function userIdByHandle(handle: string) {
+  return [...publicHandles].find(([, h]) => h === handle)?.[0];
+}
+
+function liveSession(token: string) {
+  const session = qrSessions.get(token);
+  return session && !session.revoked && session.expiresAt > Date.now() ? session : undefined;
+}
+
 export const isMockFriendPath = (path: string) => path === '/friends' || path.startsWith('/friends/');
 
 export function handleFriendRequest(
@@ -118,6 +152,92 @@ export function handleFriendRequest(
   const toRequestDto = (row: Row): FriendRequestDto => ({ id: row.id, user: userDto(otherOf(row, me.id)), createdAt: row.requestedAt });
   const toFriendDto = (row: Row): FriendDto => ({ friendshipId: row.id, user: userDto(otherOf(row, me.id)), since: row.respondedAt ?? row.requestedAt });
   const params = (config.params ?? {}) as Record<string, string>;
+
+  // ── FE-29: QR ──
+  const relationOf = (otherId: string) => {
+    const row = findRow(me.id, otherId);
+    return row ? (row.status as 'pending' | 'accepted' | 'rejected') : null;
+  };
+
+  if (path === '/friends/public-handle') {
+    if (method === 'get') return { status: 200, data: { publicHandle: publicHandles.get(me.id) ?? null } };
+    if (method === 'post') {
+      checkQrRate(me.id, fail);
+      const handle = `${normalize(me.displayName).replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || 'user'}.${randomPart().slice(0, 4)}`;
+      publicHandles.set(me.id, handle);
+      return { status: 200, data: { publicHandle: handle } };
+    }
+    if (method === 'delete') {
+      publicHandles.delete(me.id);
+      return { status: 204, data: undefined };
+    }
+  }
+
+  const handleMatch = /^\/friends\/public-handle\/([^/]+)$/.exec(path);
+  if (handleMatch && method === 'get') {
+    checkQrRate(me.id, fail);
+    const handle = decodeURIComponent(handleMatch[1]);
+    const ownerId = userIdByHandle(handle);
+    const owner = ownerId ? entryOf(ownerId) : undefined;
+    if (!owner || owner.locked) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    if (owner.user.id === me.id) throw fail(400, 'SELF_FRIENDSHIP');
+    return {
+      status: 200,
+      data: { publicHandle: handle, displayName: owner.user.displayName, avatarUrl: owner.user.avatarUrl, friendship: relationOf(owner.user.id) },
+    };
+  }
+
+  if (path === '/friends/qr-sessions' && method === 'post') {
+    checkQrRate(me.id, fail);
+    const session: QrSession = {
+      sessionId: `qs-${randomPart()}`,
+      token: `qr_${randomPart()}${randomPart()}`,
+      userId: me.id,
+      expiresAt: Date.now() + QR_SESSION_TTL_MS,
+      revoked: false,
+    };
+    qrSessions.set(session.token, session);
+    return {
+      status: 201,
+      data: { sessionId: session.sessionId, qrUrl: `https://api.meetup.dev/friends/qr/${session.token}`, expiresAt: new Date(session.expiresAt).toISOString() },
+    };
+  }
+
+  const sessionProfileMatch = /^\/friends\/qr-sessions\/([^/]+)\/profile$/.exec(path);
+  if (sessionProfileMatch && method === 'get') {
+    checkQrRate(me.id, fail);
+    const session = liveSession(decodeURIComponent(sessionProfileMatch[1]));
+    const owner = session ? entryOf(session.userId) : undefined;
+    if (!session || !owner || owner.locked) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    if (session.userId === me.id) throw fail(400, 'SELF_FRIENDSHIP');
+    return { status: 200, data: { displayName: owner.user.displayName, avatarUrl: owner.user.avatarUrl, friendship: relationOf(owner.user.id) } };
+  }
+
+  const sessionMatch = /^\/friends\/qr-sessions\/([^/]+)$/.exec(path);
+  if (sessionMatch && method === 'delete') {
+    const session = [...qrSessions.values()].find((q) => q.sessionId === decodeURIComponent(sessionMatch[1]) && q.userId === me.id);
+    if (!session) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    session.revoked = true;
+    return { status: 204, data: undefined };
+  }
+
+  // Gửi lời mời qua QR: KHÔNG tự kết bạn kể cả khi người kia đã gửi cho mình trước
+  if (method === 'post' && path === '/friends/requests' && (body.recipientPublicHandle || body.qrSessionToken)) {
+    checkQrRate(me.id, fail);
+    const targetId = body.recipientPublicHandle
+      ? userIdByHandle(String(body.recipientPublicHandle))
+      : liveSession(String(body.qrSessionToken))?.userId;
+    if (!targetId) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    if (targetId === me.id) throw fail(400, 'SELF_FRIENDSHIP');
+    const target = entryOf(targetId);
+    if (!target || target.locked) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    const row = findRow(me.id, targetId);
+    if (row && row.status !== 'rejected') throw fail(409, 'FRIENDSHIP_ALREADY_EXISTS');
+    const now = new Date().toISOString();
+    if (row) Object.assign(row, { id: nextId(), requestedBy: me.id, status: 'pending', requestedAt: now, respondedAt: undefined });
+    else rows.push({ id: nextId(), ...seedPair(me.id, targetId), requestedBy: me.id, status: 'pending', requestedAt: now });
+    return { status: 201, data: { status: 'pending', requestedAt: now } };
+  }
 
   if (method === 'get' && path === '/friends/search') {
     const q = normalize(String(params.q ?? '').trim());

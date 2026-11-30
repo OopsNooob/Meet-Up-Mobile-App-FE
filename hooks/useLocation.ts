@@ -2,6 +2,7 @@
  * FE-05 & FE-06 — Hook quản lý GPS permission và phát vị trí qua Socket
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import type { ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
@@ -21,29 +22,42 @@ export type LocationState = {
 export type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
 
 const STALE_TTL_MS = 5 * 60 * 1000;
-const FALLBACK_LOCATION = { lat: 10.7769, lng: 106.7009, accuracy: 15 };
+
+function toPermissionStatus(res: Location.LocationPermissionResponse): PermissionStatus {
+  if (res.granted) return 'granted';
+  if (!res.canAskAgain) return 'blocked';
+  if (res.status === 'denied') return 'denied';
+  return 'undetermined';
+}
 
 export function useLocation() {
   const [permission, setPermission] = useState<PermissionStatus>('undetermined');
   const [location, setLocation] = useState<LocationState | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [syncError, setSyncError] = useState<ApiError | null>(null);
+  /** FE-19: đã có quyền nhưng không lấy được vị trí thật (GPS tắt / không có tín hiệu) */
+  const [gpsUnavailable, setGpsUnavailable] = useState(false);
   const { emit, isConnected } = useSocket();
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { isEffectiveSharingActive } = usePrivacyStore();
   const clearSyncError = useCallback(() => setSyncError(null), []);
 
-  useEffect(() => {
+  const refreshPermission = useCallback(() => {
     Location.getForegroundPermissionsAsync()
-      .then((res) => {
-        if (res.granted) setPermission('granted');
-        else if (!res.canAskAgain) setPermission('blocked');
-        else if (res.status === 'denied') setPermission('denied');
-        else setPermission('undetermined');
-      })
-      .catch(() => setPermission('granted'));
+      .then((res) => setPermission(toPermissionStatus(res)))
+      // FE-19: không đọc được quyền → không giả định đã được cấp
+      .catch(() => setPermission('undetermined'));
   }, []);
+
+  useEffect(() => {
+    refreshPermission();
+    // Người dùng có thể bật quyền trong Cài đặt rồi quay lại app
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refreshPermission();
+    });
+    return () => sub.remove();
+  }, [refreshPermission]);
 
   useEffect(() => {
     const staleCheck = setInterval(() => {
@@ -71,48 +85,42 @@ export function useLocation() {
     }
   }, []);
 
+  /**
+   * FE-19: chỉ trả về vị trí THẬT. Không lấy được (GPS tắt, không tín hiệu) → null,
+   * tuyệt đối không thay bằng tọa độ mặc định rồi gửi đi như vị trí của người dùng.
+   * Dùng vị trí cuối đã biết thì giữ nguyên thời điểm đo để nhãn "vị trí cũ" trung thực.
+   */
   const fetchRealSample = useCallback(
-    async (useApproximateLocation: boolean): Promise<LocationState> => {
-      const now = new Date();
-      let coords = FALLBACK_LOCATION;
-
+    async (useApproximateLocation: boolean): Promise<LocationState | null> => {
+      let pos: Location.LocationObject | null = null;
       try {
-        let pos: Location.LocationObject | null = null;
-        try {
-          pos = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-        } catch {
-          pos = await Location.getLastKnownPositionAsync();
-        }
-        if (pos) {
-          coords = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy ?? 15,
-          };
-        }
+        pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       } catch {
-        // Keep fallback coordinates when location services are disabled
+        pos = await Location.getLastKnownPositionAsync().catch(() => null);
       }
+      if (!pos) return null;
+
+      const updatedAt = new Date(pos.timestamp || Date.now());
+      const isStale = Date.now() - updatedAt.getTime() > STALE_TTL_MS;
+      const accuracy = pos.coords.accuracy ?? 15;
 
       if (useApproximateLocation) {
-        const approxLat = Math.round(coords.lat * 100) / 100;
-        const approxLng = Math.round(coords.lng * 100) / 100;
         return {
-          lat: approxLat,
-          lng: approxLng,
-          accuracy: Math.max(coords.accuracy, 1000),
-          updatedAt: now,
-          isStale: false,
+          lat: Math.round(pos.coords.latitude * 100) / 100,
+          lng: Math.round(pos.coords.longitude * 100) / 100,
+          accuracy: Math.max(accuracy, 1000),
+          updatedAt,
+          isStale,
           isApproximate: true,
         };
       }
 
       return {
-        ...coords,
-        updatedAt: now,
-        isStale: false,
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy,
+        updatedAt,
+        isStale,
         isApproximate: false,
       };
     },
@@ -134,6 +142,8 @@ export function useLocation() {
       return null;
     }
     const sample = await fetchRealSample(store.settings.useApproximateLocation);
+    setGpsUnavailable(sample === null);
+    if (!sample) return null;
     setLocation(sample);
     const recordedAt = sample.updatedAt.toISOString();
     if (isConnected()) {
@@ -176,6 +186,7 @@ export function useLocation() {
     permission,
     setPermission,
     location,
+    gpsUnavailable,
     isSharing,
     syncError,
     clearSyncError,

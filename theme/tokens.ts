@@ -52,3 +52,13 @@ export const avatarSize = {
   lg: 72,
   xl: 112,
 } as const;
+
+/** FE-29: mã QR luôn đen trên trắng ở cả light/dark để camera nào cũng đọc được */
+export const qrColors = {
+  foreground: '#000000',
+  background: '#ffffff',
+} as const;
+
+export const qrSize = {
+  md: 220,
+} as const;

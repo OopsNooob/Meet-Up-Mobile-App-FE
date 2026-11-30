@@ -725,6 +725,49 @@ export interface AdminAccountLockResponse {
   [key:string]: unknown;
 }
 
+/**
+ * ĐỀ XUẤT cho Backend (FE-18, BE-19 chưa công bố): danh sách tài khoản, báo cáo, số liệu cho admin.
+ * Hiện chỉ mock trả về — TODO BE-19: xác nhận path/shape rồi sửa services/adminService.ts.
+ */
+export type AdminReportStatus = 'open' | 'reviewing' | 'resolved' | 'dismissed';
+
+export interface AdminAccountListParams { q?: string; offset?: number; limit?: number }
+export interface AdminAccountResponse {
+  id: UUID;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  isLocked: boolean;
+  lockedReason: string | null;
+  lastLoginAt: ISODateTime | null;
+  createdAt: ISODateTime;
+}
+export type AdminAccountListResponse = OffsetPage<AdminAccountResponse>;
+
+export interface AdminReportListParams { status?: AdminReportStatus; offset?: number; limit?: number }
+export interface AdminReportResponse {
+  id: UUID;
+  reporter: { id: UUID; displayName: string } | null;
+  reportedUser: { id: UUID; displayName: string; isLocked: boolean } | null;
+  reason: string;
+  status: AdminReportStatus;
+  handledById: UUID | null;
+  handledAt: ISODateTime | null;
+  createdAt: ISODateTime;
+}
+export type AdminReportListResponse = OffsetPage<AdminReportResponse>;
+export interface UpdateAdminReportRequest { status: Exclude<AdminReportStatus, 'open'> }
+
+export interface AdminMetricsResponse {
+  totalUsers: number;
+  lockedUsers: number;
+  activeMeetups: number;
+  finishedMeetups: number;
+  openReports: number;
+  generatedAt: ISODateTime;
+}
+
 export interface HealthResponse { status:'ok';timestamp:ISODateTime }
 export interface ReadyResponse {
   status:'ready';

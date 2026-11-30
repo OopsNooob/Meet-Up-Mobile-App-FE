@@ -4,6 +4,8 @@ export * from './Badge';
 export * from './Button';
 export * from './Card';
 export * from './ConfirmDialog';
+export * from './ConnectivityBanner';
+export * from './PermissionState';
 export * from './InlineAlert';
 export * from './LanguageToggle';
 export * from './PlaceholderScreen';

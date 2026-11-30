@@ -17,6 +17,13 @@ import type {
   CastMeetupVoteResponse,
   FinalizeMeetupResponse,
   RecommendationRunResponse,
+  AcceptMeetupInviteResponse,
+  CreateMeetupInviteLinkRequest,
+  FavoritePlaceResponse,
+  MeetupHistoryItemResponse,
+  MeetupHistoryListResponse,
+  MeetupInviteLinkResponse,
+  MeetupInvitePreviewResponse,
 } from '@/types/api';
 import { generateUuidV4 } from '@/utils/uuid';
 import { PREFERENCE_LEVELS } from '@/types/domain';
@@ -153,6 +160,10 @@ type Fail = (status: number, code: string) => unknown;
 
 export const isMockMeetupPath = (path: string) =>
   path === '/meetups' ||
+  path === '/meetups/history' ||
+  /^\/meetups\/[^/]+\/invite-links(\/[^/]+)?$/.test(path) ||
+  /^\/meetup-invites\/[^/]+\/(preview|accept)$/.test(path) ||
+  /^\/favorites\/places(\/[^/]+)?$/.test(path) ||
   /^\/meetups\/[^/]+(\/cancel|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?|\/preferences(\/summary)?)?$/.test(path) ||
   /^\/meetups\/[^/]+\/(recommendations\/candidates|recommendation-runs(\/[^/]+(\/(vote|finalize|impressions|feedback-events|ai-explanations))?)?)$/.test(path);
 
@@ -246,6 +257,172 @@ function toRunResponse(run: MockRun, row: Row, viewerId: string): Recommendation
     const run = createMockRun(locked);
     Object.assign(locked, { chosenRunId: run.id, chosenRecommendationPlaceId: run.placeIds[0], chosenById: 'u-lan', chosenAt: iso(Date.now() - HOUR) });
   }
+}
+
+// FE-14: meetup đã kết thúc + đã chốt địa điểm → màn Lịch sử
+function seedFinished(
+  id: string,
+  organizerId: string,
+  title: string,
+  hoursAgo: number,
+  others: [string, Participant['status']][],
+  placeIndex: number,
+) {
+  const row = seedMeetup(id, organizerId, title, 'finished', -hoursAgo, others);
+  const run = createMockRun(row);
+  Object.assign(row, {
+    finishedAt: iso(Date.now() - (hoursAgo - 3) * HOUR),
+    chosenRunId: run.id,
+    chosenRecommendationPlaceId: run.placeIds[placeIndex],
+    chosenById: organizerId,
+    chosenAt: iso(Date.now() - (hoursAgo + 2) * HOUR),
+  });
+  rows.push(row);
+}
+seedFinished('m-hist-1', 'u1', 'Cà phê sinh nhật Minh', 72, [['u-lan', 'accepted'], ['u-minh', 'accepted']], 0);
+seedFinished('m-hist-2', 'u-lan', 'Họp nhóm đồ án', 240, [['u1', 'accepted']], 2);
+seedFinished('m-hist-3', 'u-lan', 'Trà chiều (mình đã từ chối)', 120, [['u1', 'declined']], 1);
+
+/** FE-18: số liệu cho màn admin (mockAdminServer) */
+export function getMockMeetupStats() {
+  return {
+    activeMeetups: rows.filter((r) => ['draft', 'inviting', 'choosing', 'selected'].includes(r.status)).length,
+    finishedMeetups: rows.filter((r) => r.status === 'finished').length,
+  };
+}
+
+// ─── FE-14: địa điểm yêu thích (theo user, khóa = canonicalCandidateKey) ─────────
+
+const favorites = new Map<string, FavoritePlaceResponse[]>([
+  [
+    'u1',
+    [
+      {
+        id: generateUuidV4(),
+        provider: 'mock',
+        providerPlaceId: 'mock_p2',
+        canonicalCandidateKey: 'mock:p2',
+        placeName: MOCK_PLACES[1].name,
+        createdAt: iso(Date.now() - 48 * HOUR),
+      },
+    ],
+  ],
+]);
+
+function handleFavoriteRequest(method: string, path: string, body: Record<string, unknown>, me: UserDto, fail: Fail) {
+  const list = favorites.get(me.id) ?? [];
+  const rawKey = path.split('/')[3];
+  const key = rawKey ? decodeURIComponent(rawKey) : undefined;
+  if (!key && method === 'get') return { status: 200, data: list };
+  if (!key && method === 'post') {
+    const placeId = typeof body.placeId === 'string' ? body.placeId.trim() : '';
+    if (!placeId) throw fail(400, 'INVALID_INPUT');
+    // Idempotent: đã lưu thì trả lại bản ghi cũ, không tạo trùng
+    const existing = list.find((f) => f.canonicalCandidateKey === placeId);
+    if (existing) return { status: 200, data: existing };
+    const place = MOCK_PLACES.find((p) => p.key === placeId);
+    const created: FavoritePlaceResponse = {
+      id: generateUuidV4(),
+      provider: 'mock',
+      providerPlaceId: place?.providerPlaceId ?? placeId,
+      canonicalCandidateKey: placeId,
+      placeName: place?.name ?? placeId,
+      createdAt: new Date().toISOString(),
+    };
+    favorites.set(me.id, [created, ...list]);
+    return { status: 201, data: created };
+  }
+  if (key && method === 'delete') {
+    if (!list.some((f) => f.canonicalCandidateKey === key)) throw fail(404, 'NOT_FOUND');
+    favorites.set(
+      me.id,
+      list.filter((f) => f.canonicalCandidateKey !== key),
+    );
+    return { status: 204, data: undefined };
+  }
+  return null;
+}
+
+// ─── FE-28: link mời meetup ─────────
+
+type MockInviteLink = { id: string; token: string; meetupId: string; expiresAt: string; revokedAt: string | null };
+const inviteLinks = new Map<string, MockInviteLink>();
+const MOCK_INVITE_ORIGIN = 'https://api.meetup.dev';
+
+function handleInviteTokenRequest(method: string, path: string, me: UserDto, fail: Fail) {
+  const [, , rawToken, action] = path.split('/');
+  const link = inviteLinks.get(decodeURIComponent(rawToken));
+  if (!link || link.revokedAt || new Date(link.expiresAt).getTime() <= Date.now()) {
+    throw fail(404, 'MEETUP_INVITE_LINK_NOT_FOUND');
+  }
+  const row = rows.find((r) => r.id === link.meetupId);
+  if (!row) throw fail(404, 'MEETUP_INVITE_LINK_NOT_FOUND');
+  if (!RESPONDABLE.includes(row.status)) throw fail(409, 'MEETUP_NOT_EDITABLE');
+
+  if (action === 'preview' && method === 'get') {
+    // Preview tối thiểu: không thành viên, không vị trí
+    const data: MeetupInvitePreviewResponse = { title: row.title, scheduledAt: row.scheduledAt, expiresAt: link.expiresAt };
+    return { status: 200, data };
+  }
+  if (action === 'accept' && method === 'post') {
+    const existing = row.participants.find((p) => p.userId === me.id);
+    const alreadyMember = existing?.status === 'accepted';
+    const now = new Date().toISOString();
+    if (existing && !alreadyMember) {
+      Object.assign(existing, { status: 'accepted', respondedAt: now, joinedAt: now, leftAt: null });
+    }
+    if (!existing) {
+      row.participants.push({ ...participant(row.id, me.id, row.organizerId, 'accepted'), respondedAt: now, joinedAt: now });
+    }
+    row.updatedAt = now;
+    const data: AcceptMeetupInviteResponse = { meetupId: row.id, status: 'accepted', alreadyMember };
+    return { status: 200, data };
+  }
+  return null;
+}
+
+function handleInviteLinkRequest(
+  method: string,
+  row: Row,
+  linkId: string | undefined,
+  body: Record<string, unknown>,
+  fail: Fail,
+) {
+  if (!RESPONDABLE.includes(row.status)) throw fail(409, 'MEETUP_NOT_EDITABLE');
+  if (!linkId && method === 'post') {
+    const req = body as unknown as CreateMeetupInviteLinkRequest;
+    const expires = new Date(req.expiresAt ?? '').getTime();
+    if (!Number.isFinite(expires) || expires <= Date.now() || expires > new Date(row.scheduledAt).getTime()) {
+      throw fail(400, 'MEETUP_INVITE_LINK_INVALID_EXPIRY');
+    }
+    if (req.revokePrevious) {
+      inviteLinks.forEach((l) => {
+        if (l.meetupId === row.id && !l.revokedAt) l.revokedAt = new Date().toISOString();
+      });
+    }
+    const link: MockInviteLink = {
+      id: generateUuidV4(),
+      token: `inv_${generateUuidV4().replace(/-/g, '')}`,
+      meetupId: row.id,
+      expiresAt: new Date(expires).toISOString(),
+      revokedAt: null,
+    };
+    inviteLinks.set(link.token, link);
+    const data: MeetupInviteLinkResponse = {
+      id: link.id,
+      inviteUrl: `${MOCK_INVITE_ORIGIN}/meetup-invites/${link.token}`,
+      expiresAt: link.expiresAt,
+      revokedAt: null,
+    };
+    return { status: 201, data };
+  }
+  if (linkId && method === 'delete') {
+    const link = [...inviteLinks.values()].find((l) => l.id === linkId && l.meetupId === row.id && !l.revokedAt);
+    if (!link) throw fail(404, 'MEETUP_INVITE_LINK_NOT_FOUND');
+    link.revokedAt = new Date().toISOString();
+    return { status: 204, data: undefined };
+  }
+  return null;
 }
 
 const VOTABLE: MeetupStatus[] = ['inviting', 'choosing'];
@@ -346,6 +523,45 @@ export function handleMeetupRequest(
 ): { status: number; data: unknown } | null {
   const isMember = (row: Row) => row.participants.some((p) => p.userId === me.id && p.status !== 'removed');
   const touch = (row: Row) => (row.updatedAt = new Date().toISOString());
+
+  if (path.startsWith('/favorites/')) return handleFavoriteRequest(method, path, body, me, fail);
+  if (path.startsWith('/meetup-invites/')) return handleInviteTokenRequest(method, path, me, fail);
+
+  if (path === '/meetups/history') {
+    if (method !== 'get') return null;
+    const params = (config.params ?? {}) as { offset?: number; limit?: number };
+    const offset = Number(params.offset ?? 0);
+    const limit = Number(params.limit ?? 20);
+    const finished = rows
+      .filter(
+        (r) =>
+          r.status === 'finished' &&
+          r.chosenRunId &&
+          r.participants.some((p) => p.userId === me.id && p.status === 'accepted'),
+      )
+      .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
+    const items: MeetupHistoryItemResponse[] = finished.map((r) => {
+      const run = mockRuns.get(r.chosenRunId as string);
+      const index = Math.max(0, run?.placeIds.indexOf(r.chosenRecommendationPlaceId ?? '') ?? 0);
+      const place = MOCK_PLACES[index];
+      return {
+        meetupId: r.id,
+        title: r.title,
+        description: r.description ?? null,
+        scheduledAt: r.scheduledAt,
+        finishedAt: r.finishedAt ?? r.scheduledAt,
+        selectedPlace: {
+          recommendationPlaceId: r.chosenRecommendationPlaceId ?? '',
+          canonicalCandidateKey: place.key,
+          provider: 'mock',
+          providerPlaceId: place.providerPlaceId,
+          name: place.name,
+        },
+      };
+    });
+    const data: MeetupHistoryListResponse = { items: items.slice(offset, offset + limit), total: items.length, offset, limit };
+    return { status: 200, data };
+  }
 
   if (path === '/meetups') {
     if (method === 'get') {
@@ -481,7 +697,11 @@ export function handleMeetupRequest(
     return null;
   }
 
-  if (row.organizerId !== me.id) throw fail(403, 'NOT_MEETUP_ORGANIZER');
+  if (row.organizerId !== me.id) {
+    throw fail(403, sub === 'invite-links' ? 'MEETUP_INVITE_LINK_FORBIDDEN' : 'NOT_MEETUP_ORGANIZER');
+  }
+
+  if (sub === 'invite-links') return handleInviteLinkRequest(method, row, targetUserId, body, fail);
 
   if (sub === 'cancel' && method === 'post') {
     if (!CANCELLABLE.includes(row.status)) throw fail(409, 'MEETUP_NOT_EDITABLE');

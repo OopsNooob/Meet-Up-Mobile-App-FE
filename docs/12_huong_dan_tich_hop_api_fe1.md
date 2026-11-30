@@ -123,7 +123,7 @@ Khi chạy `pnpm lint`, vẫn còn 2 lỗi `react-hooks/set-state-in-effect` n�
 | 30 | `POST /api/v1/friends/requests/:requestId/accept` | → `FriendshipResponse` | `services/friendshipService.ts` *(cần khớp response DTO)* |
 | 31 | `POST /api/v1/friends/requests/:requestId/reject` | → `FriendshipResponse` | `services/friendshipService.ts` |
 | 32 | `DELETE /api/v1/friends/:friendshipId` | Param là `friendshipId` → `204` | `services/friendshipService.ts` *(cần sửa sang `friendshipId`)* |
-| 22–28 | Bộ endpoint QR kết bạn (`/friends/qr-*`, `/friends/public-handle*`) | `PublicQrProfileResponse`, `TemporaryQrProfileResponse`, `CreateFriendQrSessionResponse`, `PublicHandleResponse` | Màn QR kết bạn (`FE-29`, *chưa gắn*) |
+| 22–28 | Bộ endpoint QR kết bạn (`/friends/qr-*`, `/friends/public-handle*`) | `PublicQrProfileResponse`, `TemporaryQrProfileResponse`, `CreateFriendQrSessionResponse`, `PublicHandleResponse` | `services/friendQrService.ts`, `app/(app)/friend/{qr,scan,add}.tsx` (`FE-29`, *đã gắn — path chi tiết chờ BE-34 xác nhận*) |
 
 ### 4.3. Meetup, Lời mời, Sở thích + Ngân sách/AI v2, Vote/Finish & Invite Links (`FE-07`, `FE-08`, `FE-09`, `FE-12`, `FE-28`)
 
@@ -131,7 +131,7 @@ Khi chạy `pnpm lint`, vẫn còn 2 lỗi `react-hooks/set-state-in-effect` n�
 |---|---|---|---|
 | 33 | `POST /api/v1/meetups` | `CreateMeetupRequest` → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn)* |
 | 34 | `GET /api/v1/meetups` | `MeetupPageParams` → `MeetupListResponse` | `services/meetupService.ts` *(đã gắn)* |
-| 35 | `GET /api/v1/meetups/history` | `MeetupPageParams` → `MeetupHistoryListResponse` | `app/(app)/history.tsx` (`FE-14`, *placeholder*) |
+| 35 | `GET /api/v1/meetups/history` | `MeetupPageParams` → `MeetupHistoryListResponse` | `meetupService.listHistory` + `app/(app)/history.tsx` (`FE-14`, *đã gắn*) |
 | 36 | `GET /api/v1/meetups/:meetupId` | → `MeetupDetailResponse` *(participants có `budgetVnd`)* | `services/meetupService.ts` *(đã gắn)* |
 | 37 | `PATCH /api/v1/meetups/:meetupId` | `UpdateMeetupRequest` → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn)* |
 | 38 | `POST /api/v1/meetups/:meetupId/invitations` | `InviteParticipantsRequest` → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn PR #23)* |
@@ -147,14 +147,14 @@ Khi chạy `pnpm lint`, vẫn còn 2 lỗi `react-hooks/set-state-in-effect` n�
 | 47a | `POST /api/v1/meetups/:meetupId/preferences/suggest` | `SuggestMeetupPreferencesRequest` → `SuggestMeetupPreferencesResponse` (`schemaVersion: 2`) | `app/(app)/meetup/[meetupId]/preferences.tsx` *(chưa gắn)* |
 | 48 | `PUT /api/v1/meetups/:meetupId/recommendation-runs/:runId/vote` | `CastMeetupVoteRequest` → `CastMeetupVoteResponse` | `services/meetupVoteService.ts` & `vote.tsx` *(đã gắn PR #25)* |
 | 49 | `POST /api/v1/meetups/:meetupId/recommendation-runs/:runId/finalize` | `FinalizeMeetupRequest` → `FinalizeMeetupResponse` | `services/meetupVoteService.ts` & `vote.tsx` *(đã gắn PR #25)* |
-| 50–53 | Bộ endpoint Invite links (`/meetups/:id/invite-links*`, `/meetup-invites/:token/*`) | `CreateMeetupInviteLinkRequest`, `MeetupInviteLinkResponse`, `MeetupInvitePreviewResponse`, `AcceptMeetupInviteResponse` | `FE-28` *(chưa gắn)* |
+| 50–53 | Bộ endpoint Invite links (`/meetups/:id/invite-links*`, `/meetup-invites/:token/*`) | `CreateMeetupInviteLinkRequest`, `MeetupInviteLinkResponse`, `MeetupInvitePreviewResponse`, `AcceptMeetupInviteResponse` | `services/meetupInviteService.ts`, `components/meetup/InviteLinkSection.tsx`, `app/(app)/invite/[token].tsx` (`FE-28`, *đã gắn — path revoke/preview chờ BE-33 xác nhận*) |
 
 ### 4.4. Favorites & Admin (`FE-14`, `FE-18`)
 
 | STT | Endpoint | Request / Response Type (`@/types/api`) | File đích FE1 / Trạng thái |
 |---|---|---|---|
-| 61–63 | `GET/POST/DELETE /api/v1/favorites/places` | `AddFavoritePlaceRequest`, `FavoritePlaceResponse` | `app/(app)/favorites.tsx` *(placeholder; có sẵn hàm trong `recommendationService`)* |
-| 71–72 | `POST/DELETE /api/v1/admin/accounts/:accountId/lock` | `AdminAccountLockRequest` → `AdminAccountLockResponse` | `app/(app)/admin/users.tsx` *(placeholder)* |
+| 61–63 | `GET/POST/DELETE /api/v1/favorites/places` | `AddFavoritePlaceRequest`, `FavoritePlaceResponse` | `store/useFavoriteStore.ts` + `app/(app)/favorites.tsx` (`FE-14`, *đã gắn*) |
+| 71–72 | `POST/DELETE /api/v1/admin/accounts/:accountId/lock` | `AdminAccountLockRequest` → `AdminAccountLockResponse` | `services/adminService.ts` + `app/(app)/admin/users.tsx` (`FE-18`, *đã gắn*; list tài khoản/báo cáo/số liệu là API **đề xuất**, chờ BE-19) |
 
 ### 4.5. Socket.IO `/realtime` Events liên quan tới FE1
 

@@ -4,7 +4,9 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Ban, Mail, Pencil, XCircle } from 'lucide-react-native';
 import { Button, Card, ConfirmDialog, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
+import { ChosenPlaceCard } from '@/components/meetup/ChosenPlaceCard';
 import { InvitationResponseActions } from '@/components/meetup/InvitationResponseActions';
+import { InviteLinkSection } from '@/components/meetup/InviteLinkSection';
 import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
 import { MeetupFeatureLinks } from '@/components/meetup/MeetupFeatureLinks';
 import { MeetupInfoCard } from '@/components/meetup/MeetupInfoCard';
@@ -96,6 +98,11 @@ export default function MeetupDetailScreen() {
   const invitedPending = isPendingInvitation(meetup, myId);
   const organizerName = organizer?.name ?? t('meetup.member_unknown');
   const showFeatures = active && (isOrganizer || myStatus === 'accepted');
+  // FE-28: chỉ người tạo, khi meetup còn nhận thành viên
+  const showInviteLink = isOrganizer && (meetup.status === 'inviting' || meetup.status === 'choosing');
+  // FE-14: đã chốt/kết thúc → dẫn đường + lưu yêu thích (thành viên đã tham gia)
+  const showChosenPlace =
+    (meetup.status === 'selected' || meetup.status === 'finished') && (isOrganizer || myStatus === 'accepted');
 
   return (
     <Screen
@@ -135,11 +142,15 @@ export default function MeetupDetailScreen() {
         <InlineAlert tone="info" icon={XCircle} title={t('meetup.invitation.declined_title')} message={t('meetup.invitation.declined_message')} />
       )}
 
+      {showChosenPlace && <ChosenPlaceCard meetup={meetup} />}
+
       <MeetupInfoCard meetup={meetup} organizer={organizer ?? { id: meetup.organizerId, name: organizerName }} isOrganizerMe={isOrganizer} />
 
       <MeetupMembersSection members={members} />
 
       <MeetupPreferenceSection meetup={meetup} myId={myId} />
+
+      {showInviteLink && <InviteLinkSection meetup={meetup} />}
 
       {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} />}
 
