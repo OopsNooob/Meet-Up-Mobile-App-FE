@@ -123,7 +123,7 @@ Khi chạy `pnpm lint`, vẫn còn 2 lỗi `react-hooks/set-state-in-effect` n�
 | 30 | `POST /api/v1/friends/requests/:requestId/accept` | → `FriendshipResponse` | `services/friendshipService.ts` *(cần khớp response DTO)* |
 | 31 | `POST /api/v1/friends/requests/:requestId/reject` | → `FriendshipResponse` | `services/friendshipService.ts` |
 | 32 | `DELETE /api/v1/friends/:friendshipId` | Param là `friendshipId` → `204` | `services/friendshipService.ts` *(cần sửa sang `friendshipId`)* |
-| 22–28 | Bộ endpoint QR kết bạn (`/friends/qr-*`, `/friends/public-handle*`) | `PublicQrProfileResponse`, `TemporaryQrProfileResponse`, `CreateFriendQrSessionResponse`, `PublicHandleResponse` | `services/friendQrService.ts`, `app/(app)/friend/{qr,scan,add}.tsx` (`FE-29`, *đã gắn — path chi tiết chờ BE-34 xác nhận*) |
+| 22–28 | QR kết bạn: `GET/DELETE /friends/public-handle`, `POST /friends/public-handle/rotate`, `GET /friends/qr-profiles/:publicHandle`, `POST /friends/qr-sessions`, `GET /friends/qr-sessions/:token`, `DELETE /friends/qr-sessions/:sessionId`, `POST /friends/requests { recipientPublicHandle \| qrSessionToken }` | `PublicQrProfileResponse`, `TemporaryQrProfileResponse`, `CreateFriendQrSessionResponse`, `PublicHandleResponse` | `services/friendQrService.ts`, `app/(app)/friend/{qr,scan,add}.tsx` (`FE-29`, *đã gắn, path khớp `friends.controller.ts`*) |
 
 ### 4.3. Meetup, Lời mời, Sở thích + Ngân sách/AI v2, Vote/Finish & Invite Links (`FE-07`, `FE-08`, `FE-09`, `FE-12`, `FE-28`)
 

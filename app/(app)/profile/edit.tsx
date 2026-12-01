@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Platform, StyleSheet, Text } from 'react-native';
+import { Alert, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { router, useNavigation } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import {
+  Avatar,
   Button,
   Card,
   ConfirmDialog,
@@ -18,14 +19,19 @@ import { AvatarPicker, type AvatarUploadStatus } from '@/components/profile/Avat
 import { useTheme } from '@/hooks/useTheme';
 import { toApiError, type ApiError } from '@/services/apiClient';
 import { pickAvatarImage, type ImageSource } from '@/services/imagePicker';
-import type { AvatarFile } from '@/services/profileService';
+import { AVATAR_UPLOAD_ENABLED, type AvatarFile } from '@/services/profileService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProfileStore } from '@/store/useProfileStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { User } from '@/types/auth';
 import type { ActivityTag, PreferenceSelection, ProfilePreference } from '@/types/preference';
 import { fromSelection, isSameSelection, toSelection } from '@/utils/preferences';
-import { DISPLAY_NAME_MAX_LENGTH, validateDisplayName } from '@/utils/validation';
+import {
+  AVATAR_URL_MAX_LENGTH,
+  DISPLAY_NAME_MAX_LENGTH,
+  validateAvatarUrl,
+  validateDisplayName,
+} from '@/utils/validation';
 
 export default function ProfileEditScreen() {
   const user = useAuthStore((s) => s.user);
@@ -72,10 +78,11 @@ function ProfileEditForm({
   const { colors } = useTheme();
   const toast = useToast();
   const navigation = useNavigation();
-  const { savePreferences, updateDisplayName, uploadAvatar } = useProfileStore.getState();
+  const { savePreferences, updateProfile, uploadAvatar } = useProfileStore.getState();
 
   const [name, setName] = useState(user.name);
   const [nameEdited, setNameEdited] = useState(false);
+  const [avatarLink, setAvatarLink] = useState(user.avatarUrl ?? '');
   const [pickedAvatar, setPickedAvatar] = useState<AvatarFile | null>(null);
   const [avatarStatus, setAvatarStatus] = useState<AvatarUploadStatus>('idle');
   const [savedSelection, setSavedSelection] = useState<PreferenceSelection>(() => toSelection(initialPreferences));
@@ -92,8 +99,13 @@ function ProfileEditForm({
 
   const nameErrorKey = validateDisplayName(name);
   const nameChanged = name.trim() !== user.name;
+  const avatarLinkError = validateAvatarUrl(avatarLink);
+  const avatarLinkChanged = !AVATAR_UPLOAD_ENABLED && avatarLink.trim() !== (user.avatarUrl ?? '');
+  /** Xem trước: link hợp lệ → ảnh mới; xóa trống → chữ cái đầu; đang gõ dở → giữ ảnh cũ */
+  const avatarPreview = avatarLinkError ? user.avatarUrl : avatarLink.trim() || null;
   const preferencesChanged = !isSameSelection(selection, savedSelection);
-  const dirty = nameChanged || pickedAvatar !== null || preferencesChanged;
+  const dirty = nameChanged || avatarLinkChanged || pickedAvatar !== null || preferencesChanged;
+  const invalid = !!nameErrorKey || !!avatarLinkError;
 
   // Rời màn (nút back, vuốt, phím back Android) khi chưa lưu → hỏi xác nhận; đang lưu thì chặn hẳn
   useEffect(
@@ -159,7 +171,13 @@ function ProfileEditForm({
           throw err;
         }
       }
-      if (nameChanged) await updateDisplayName(name.trim());
+      // Tên + link ảnh gửi chung một PATCH
+      if (nameChanged || avatarLinkChanged) {
+        await updateProfile({
+          ...(nameChanged ? { displayName: name.trim() } : {}),
+          ...(avatarLinkChanged ? { avatarUrl: avatarLink.trim() || null } : {}),
+        });
+      }
       if (preferencesChanged) {
         await savePreferences(fromSelection(selection));
         setSavedSelection(selection);
@@ -196,20 +214,27 @@ function ProfileEditForm({
           label={t('profile.save')}
           fullWidth
           loading={saving}
-          disabled={!dirty || saving || !!nameErrorKey}
+          disabled={!dirty || saving || invalid}
           onPress={save}
           testID="profile-save"
         />
       }
     >
-      <AvatarPicker
-        name={name.trim() || user.name}
-        uri={pickedAvatar?.uri ?? user.avatarUrl}
-        status={avatarStatus}
-        pending={pickedAvatar !== null}
-        onPress={chooseAvatar}
-        disabled={saving}
-      />
+      {AVATAR_UPLOAD_ENABLED ? (
+        <AvatarPicker
+          name={name.trim() || user.name}
+          uri={pickedAvatar?.uri ?? user.avatarUrl}
+          status={avatarStatus}
+          pending={pickedAvatar !== null}
+          onPress={chooseAvatar}
+          disabled={saving}
+        />
+      ) : (
+        // BE chưa có API upload ảnh → chỉ nhận link ảnh (PATCH /auth/profile { avatarUrl })
+        <View style={styles.avatar}>
+          <Avatar name={name.trim() || user.name} uri={avatarPreview} size="xl" />
+        </View>
+      )}
 
       <Card style={styles.card}>
         <TextField
@@ -227,6 +252,21 @@ function ProfileEditForm({
           returnKeyType="done"
           testID="profile-name-input"
         />
+        {!AVATAR_UPLOAD_ENABLED && (
+          <TextField
+            label={t('profile.avatar_url')}
+            placeholder={t('profile.avatar_url_placeholder')}
+            value={avatarLink}
+            onChangeText={setAvatarLink}
+            error={avatarLinkError ? t(avatarLinkError, { max: AVATAR_URL_MAX_LENGTH }) : null}
+            hint={t('profile.avatar_url_hint')}
+            editable={!saving}
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+            testID="profile-avatar-url-input"
+          />
+        )}
         <TextField label={t('auth.email')} value={user.email} editable={false} hint={t('profile.email_readonly')} />
       </Card>
 
@@ -269,6 +309,7 @@ function ProfileEditForm({
 }
 
 const styles = StyleSheet.create({
+  avatar: { alignItems: 'center' },
   card: { gap: spacing.md },
   section: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, marginTop: spacing.md },
   prefillHint: { fontSize: fontSize.sm, lineHeight: fontSize.sm * 1.4 },

@@ -13,7 +13,7 @@ export interface RelationshipActionsProps {
 }
 
 /**
- * Nút theo quan hệ: Kết bạn / Đã gửi · Hủy / Chấp nhận · Từ chối / Bạn bè. Với chính mình: chỉ nhãn "Bạn".
+ * Nút theo quan hệ: Kết bạn / Đã gửi / Chấp nhận · Từ chối / Bạn bè / Không thể kết bạn. Với chính mình: chỉ nhãn "Bạn".
  * Quan hệ đọc từ useFriendStore → mọi nơi hiển thị cùng người này đổi cùng lúc.
  */
 export function RelationshipActions({ user, fallback }: RelationshipActionsProps) {
@@ -42,19 +42,10 @@ export function RelationshipActions({ user, fallback }: RelationshipActionsProps
     case 'friend':
       return <Badge label={t('friend.is_friend')} tone="success" icon={UserCheck} />;
     case 'outgoing':
-      return (
-        <>
-          <Badge label={t('friend.sent')} tone="info" />
-          <Button
-            label={t('friend.cancel_request')}
-            variant="ghost"
-            size="sm"
-            // Lời mời vừa gửi chưa có id thật (đang chờ server) → chưa hủy được
-            disabled={isPending || !requestId || requestId.startsWith('local-')}
-            onPress={run(() => store().cancelRequest(requestId!))}
-          />
-        </>
-      );
+      // BE-03 chưa có API hủy lời mời đã gửi
+      return <Badge label={t('friend.sent')} tone="info" />;
+    case 'unavailable':
+      return <Badge label={t('friend.unavailable')} tone="neutral" />;
     case 'incoming':
       return (
         <>

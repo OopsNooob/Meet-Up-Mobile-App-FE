@@ -6,8 +6,15 @@ import { MOCK_GOOGLE_ID_TOKEN } from '@/services/mock/mockAuthServer';
 export type GoogleSignInResult = { type: 'success'; idToken: string } | { type: 'cancelled' };
 
 /**
- * Lấy Google ID token để gửi cho backend (POST /auth/google).
+ * Lấy Google ID token để gửi cho backend (POST /auth/google — hiện chỉ mock server có).
  * Người dùng hủy → `{ type: 'cancelled' }` (KHÔNG phải lỗi, UI không hiện thông báo lỗi).
+ *
+ * BE thật đang dùng luồng redirect web: GET /auth/google → Google → GET /auth/google/callback trả JSON
+ * AuthResult ngay trong trình duyệt, không chuyển về app → app không lấy được token. Vì vậy nút Google
+ * bị ẩn khi dùng BE thật (GOOGLE_LOGIN_ENABLED). Cần BE chọn 1 trong 2 thì FE mới làm tiếp được:
+ *   a) nhận `POST /auth/google { idToken }` → làm theo TODO bên dưới, hoặc
+ *   b) callback redirect về deep link của app kèm token/mã dùng một lần → FE dùng
+ *      WebBrowser.openAuthSessionAsync(`${API_BASE_URL}/auth/google`, Linking.createURL('auth/google')).
  *
  * TODO FE-01 (khi có Google OAuth Client ID + development build):
  *   Expo khuyên dùng thư viện native `@react-native-google-signin/google-signin`

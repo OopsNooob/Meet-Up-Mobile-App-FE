@@ -73,7 +73,7 @@ export default function FriendAddScreen() {
         try {
           const data = await friendQrService.preview(target);
           setPreview({ status: 'success', data });
-          if (data.friendship !== 'accepted' && data.friendship !== 'blocked') setSent(true);
+          if (data.friendship === 'pending') setSent(true);
         } catch {
           setSent(true);
         }
@@ -114,7 +114,8 @@ export default function FriendAddScreen() {
 
   const { data } = preview;
   const relation = data.friendship;
-  const blocked = relation === 'blocked' || sendError?.kind === 'blocked' || sendError?.kind === 'self' || sendError?.kind === 'qr_invalid';
+  // BE giữ 1 bản ghi/cặp: đã từ chối (hoặc hủy kết bạn) thì không gửi lại được → hiện như FE-03 "Không thể kết bạn"
+  const blocked = relation === 'blocked' || relation === 'rejected' || sendError?.kind === 'blocked' || sendError?.kind === 'self' || sendError?.kind === 'qr_invalid';
   const alreadyFriend = relation === 'accepted';
   const pending = relation === 'pending' || sent;
   const canSend = !blocked && !alreadyFriend && !pending;
@@ -135,7 +136,6 @@ export default function FriendAddScreen() {
         <Text style={[styles.name, { color: colors.text }]} numberOfLines={2}>
           {data.displayName}
         </Text>
-        {data.publicHandle && <Text style={{ color: colors.subtext }}>@{data.publicHandle}</Text>}
         <View style={styles.status}>
           {alreadyFriend ? (
             <StatusLine icon={CheckCircle2} color={colors.success} text={t('friend_qr.status_friend')} />

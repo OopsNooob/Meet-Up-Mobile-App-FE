@@ -47,7 +47,6 @@ export function useFriendRequests() {
   const loadRequests = useFriendStore((s) => s.loadRequests);
   const acceptRequest = useFriendStore((s) => s.acceptRequest);
   const rejectRequest = useFriendStore((s) => s.rejectRequest);
-  const cancelRequest = useFriendStore((s) => s.cancelRequest);
   const pendingUserIds = useFriendStore((s) => s.pendingUserIds);
   useEnsureLoaded(meta, loadRequests);
 
@@ -61,7 +60,6 @@ export function useFriendRequests() {
     refresh: loadRequests,
     acceptRequest,
     rejectRequest,
-    cancelRequest,
     pendingUserIds,
   };
 }
@@ -72,10 +70,11 @@ export function useRelationship(userId: string) {
   const friends = useFriendStore((s) => s.friends);
   const incoming = useFriendStore((s) => s.incoming);
   const outgoing = useFriendStore((s) => s.outgoing);
+  const unavailableUserIds = useFriendStore((s) => s.unavailableUserIds);
   const isPending = useFriendStore((s) => s.pendingUserIds[userId] === true);
   const { relationship, requestId } = useMemo(
-    () => selectRelationship({ friends, incoming, outgoing }, userId, myUserId),
-    [friends, incoming, outgoing, userId, myUserId],
+    () => selectRelationship({ friends, incoming, outgoing, unavailableUserIds }, userId, myUserId),
+    [friends, incoming, outgoing, unavailableUserIds, userId, myUserId],
   );
   return { relationship, requestId, isPending };
 }

@@ -11,61 +11,64 @@ import type {
 
 /**
  * Service bạn bè (FE-03 ↔ BE-03). Mọi chỗ phụ thuộc contract backend nằm trong file này.
+ * Contract theo `friends.controller.ts` + `friends.openapi.ts` của BE.
  *
- * TODO(BE-03): contract dưới đây là GIẢ ĐỊNH (chưa có Swagger) — đang chạy bằng services/mock/mockFriendServer.ts.
- * Cần Backend xác nhận: path, shape DTO, mã lỗi, phân trang, và hành vi khi hai người gửi cho nhau cùng lúc.
- *
- * GET    /friends/search?q=&limit=        → 200 UserSearchResultDto[] (không gồm chính mình, không gồm tài khoản bị khóa)
- * GET    /friends                         → 200 FriendDto[]
- * GET    /friends/requests?direction=     → 200 FriendRequestDto[] (chỉ lời mời pending; direction = incoming|outgoing)
- * POST   /friends/requests { targetUserId } → 201 { status: 'pending', request } | 200 { status: 'accepted', friend }
- *        (đối phương đã gửi cho mình trước → BE chấp nhận luôn lời mời đó thay vì tạo lời mời trùng)
- *        | 400 SELF_FRIEND_REQUEST | 404 USER_NOT_FOUND | 409 FRIEND_REQUEST_EXISTS | 409 ALREADY_FRIENDS
- *        | 403 TARGET_ACCOUNT_LOCKED (KHÔNG dùng ACCOUNT_LOCKED — mã đó làm apiClient đăng xuất chính mình)
- * POST   /friends/requests/:id/accept     → 200 FriendDto | 404 FRIEND_REQUEST_NOT_FOUND (đã bị hủy/xử lý)
- * POST   /friends/requests/:id/reject     → 204 | 404 FRIEND_REQUEST_NOT_FOUND
- * DELETE /friends/requests/:id            → 204 | 404 FRIEND_REQUEST_NOT_FOUND (hủy lời mời mình đã gửi)
- * DELETE /friends/:userId                 → 204 | 404 (đã không còn là bạn)
+ * GET    /friends/search?q=&offset=&limit=        → Page<FriendUserDto & { friendship: FriendshipDto | null }>
+ * GET    /friends?offset=&limit=                  → Page<FriendshipListItemDto> (chỉ accepted)
+ * GET    /friends/requests?direction=received|sent&offset=&limit= → Page<FriendshipListItemDto> (chỉ pending)
+ * POST   /friends/requests { recipientId }        → 201 FriendshipDto (pending)
+ * POST   /friends/requests/:requestId/accept      → 200 FriendshipDto
+ * POST   /friends/requests/:requestId/reject      → 200 FriendshipDto
+ * DELETE /friends/:friendshipId                   → 204
  * Lỗi: { statusCode, code, message }
  *
- * TODO(BE-03): sau khi bị từ chối, FE đang coi quan hệ là `none` (được gửi lại). Schema ghi "không mở lại
- * lời mời đã rejected" → BE cần chốt: tạo bản ghi mới, hay trả lỗi (khi đó thêm mã vào FRIEND_SERVER_CODES).
+ * Lưu ý hành vi BE:
+ * - Mỗi cặp người chỉ có MỘT bản ghi friendship. Đã từng bị từ chối/hủy kết bạn (status `rejected`)
+ *   thì không gửi lại được (409 FRIENDSHIP_ALREADY_EXISTS) → FE hiện quan hệ `unavailable`.
+ * - Hai người gửi chéo nhau → người sau nhận 409, không tự chấp nhận.
+ * - Không có API hủy lời mời đã gửi.
+ * - Tài khoản bị khóa được coi như không tồn tại (404 FRIEND_USER_NOT_FOUND).
+ * - `limit` tối đa 50.
  */
 
 export const FRIEND_PATHS = {
   search: '/friends/search',
   friends: '/friends',
-  friend: (userId: string) => `/friends/${encodeURIComponent(userId)}`,
+  friendship: (friendshipId: string) => `/friends/${encodeURIComponent(friendshipId)}`,
   requests: '/friends/requests',
-  request: (requestId: string) => `/friends/requests/${encodeURIComponent(requestId)}`,
   accept: (requestId: string) => `/friends/requests/${encodeURIComponent(requestId)}/accept`,
   reject: (requestId: string) => `/friends/requests/${encodeURIComponent(requestId)}/reject`,
 } as const;
 
 export type FriendUserDto = { id: string; displayName: string; avatarUrl: string | null };
-export type FriendDto = { friendshipId: string; user: FriendUserDto; since: string };
-export type FriendRequestDto = { id: string; user: FriendUserDto; createdAt: string };
-export type UserSearchResultDto = {
-  user: FriendUserDto;
-  relationship: 'none' | 'friend' | 'outgoing' | 'incoming';
-  requestId?: string | null;
+export type FriendshipStatusDto = 'pending' | 'accepted' | 'rejected' | 'blocked';
+export type FriendshipDto = {
+  id: string;
+  userAId: string;
+  userBId: string;
+  requestedById: string;
+  status: FriendshipStatusDto;
+  requestedAt: string;
+  respondedAt: string | null;
+  updatedAt: string;
 };
-export type SendRequestResultDto =
-  | { status: 'pending'; request: FriendRequestDto }
-  | { status: 'accepted'; friend: FriendDto };
-
-export type SendRequestResult = { status: 'pending'; request: FriendRequest } | { status: 'accepted'; friend: Friend };
+/** `user` là người còn lại; null khi tài khoản đó không còn hoạt động */
+export type FriendshipListItemDto = FriendshipDto & { user: FriendUserDto | null };
+export type FriendSearchItemDto = FriendUserDto & { friendship: FriendshipDto | null };
+export type PageDto<T> = { items: T[]; total: number; offset: number; limit: number };
 
 const SEARCH_LIMIT = 20;
+const PAGE_LIMIT = 50;
+/** Chặn vòng lặp nếu BE trả `total` sai */
+const MAX_PAGES = 40;
 
-/** TODO(BE-03): đối chiếu mã lỗi thật */
 const FRIEND_SERVER_CODES: Record<string, FriendErrorCode> = {
-  SELF_FRIEND_REQUEST: 'self_request',
-  FRIEND_REQUEST_EXISTS: 'request_exists',
-  ALREADY_FRIENDS: 'already_friends',
-  FRIEND_REQUEST_NOT_FOUND: 'request_not_found',
-  TARGET_ACCOUNT_LOCKED: 'target_locked',
-  USER_NOT_FOUND: 'target_not_found',
+  SELF_FRIENDSHIP: 'self_request',
+  FRIENDSHIP_ALREADY_EXISTS: 'request_exists',
+  FRIENDSHIP_NOT_FOUND: 'request_not_found',
+  FRIENDSHIP_NOT_PENDING: 'request_not_found',
+  FRIENDSHIP_RESPONSE_FORBIDDEN: 'request_not_found',
+  FRIEND_USER_NOT_FOUND: 'target_not_found',
 };
 
 export function toFriendError(err: unknown, fallbackFor404?: FriendErrorCode): FriendError {
@@ -90,14 +93,38 @@ const toFriendUser = (dto: FriendUserDto): FriendUser => ({
   avatarUrl: dto.avatarUrl ?? undefined,
 });
 
-const toFriend = (dto: FriendDto): Friend => ({ user: toFriendUser(dto.user), since: dto.since });
+const sameId = (a: string, b: string | null) => b !== null && a.toLowerCase() === b.toLowerCase();
 
-const toRequest = (dto: FriendRequestDto, direction: FriendRequestDirection): FriendRequest => ({
-  id: dto.id,
-  direction,
-  user: toFriendUser(dto.user),
-  createdAt: dto.createdAt,
-});
+function toRelationship(friendship: FriendshipDto | null, myUserId: string | null): Pick<UserSearchResult, 'relationship' | 'requestId'> {
+  if (!friendship) return { relationship: 'none' };
+  switch (friendship.status) {
+    case 'accepted':
+      return { relationship: 'friend' };
+    case 'pending':
+      return {
+        relationship: sameId(friendship.requestedById, myUserId) ? 'outgoing' : 'incoming',
+        requestId: friendship.id,
+      };
+    default:
+      return { relationship: 'unavailable' };
+  }
+}
+
+/** Tải hết các trang (danh sách bạn/lời mời cần đầy đủ để suy ra quan hệ) */
+async function fetchAll(path: string, params: Record<string, string> = {}): Promise<FriendshipListItemDto[]> {
+  const items: FriendshipListItemDto[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { data } = await apiClient.get<PageDto<FriendshipListItemDto>>(path, {
+      params: { ...params, offset: items.length, limit: PAGE_LIMIT },
+    });
+    items.push(...data.items);
+    if (data.items.length < PAGE_LIMIT || items.length >= data.total) break;
+  }
+  return items;
+}
+
+const withUser = (items: FriendshipListItemDto[]) =>
+  items.filter((item): item is FriendshipListItemDto & { user: FriendUserDto } => item.user !== null);
 
 async function call<T>(request: () => Promise<T>, fallbackFor404?: FriendErrorCode): Promise<T> {
   try {
@@ -108,41 +135,54 @@ async function call<T>(request: () => Promise<T>, fallbackFor404?: FriendErrorCo
 }
 
 export const friendshipService = {
-  search(query: string): Promise<UserSearchResult[]> {
+  /** `myUserId` để biết lời mời pending là mình gửi hay người kia gửi */
+  search(query: string, myUserId: string | null): Promise<UserSearchResult[]> {
     return call(async () => {
-      const res = await apiClient.get<UserSearchResultDto[]>(FRIEND_PATHS.search, {
-        params: { q: query, limit: SEARCH_LIMIT },
+      const { data } = await apiClient.get<PageDto<FriendSearchItemDto>>(FRIEND_PATHS.search, {
+        params: { q: query, offset: 0, limit: SEARCH_LIMIT },
       });
-      return res.data.map((dto) => ({
-        user: toFriendUser(dto.user),
-        relationship: dto.relationship,
-        requestId: dto.requestId ?? undefined,
+      return data.items.map(({ friendship, ...user }) => ({
+        user: toFriendUser(user),
+        ...toRelationship(friendship, myUserId),
       }));
     });
   },
 
   listFriends(): Promise<Friend[]> {
-    return call(async () => (await apiClient.get<FriendDto[]>(FRIEND_PATHS.friends)).data.map(toFriend));
+    return call(async () =>
+      withUser(await fetchAll(FRIEND_PATHS.friends)).map((item) => ({
+        friendshipId: item.id,
+        user: toFriendUser(item.user),
+        since: item.respondedAt ?? item.requestedAt,
+      })),
+    );
   },
 
   listRequests(direction: FriendRequestDirection): Promise<FriendRequest[]> {
     return call(async () => {
-      const res = await apiClient.get<FriendRequestDto[]>(FRIEND_PATHS.requests, { params: { direction } });
-      return res.data.map((dto) => toRequest(dto, direction));
+      const items = await fetchAll(FRIEND_PATHS.requests, { direction: direction === 'incoming' ? 'received' : 'sent' });
+      return withUser(items).map((item) => ({
+        id: item.id,
+        direction,
+        user: toFriendUser(item.user),
+        createdAt: item.requestedAt,
+      }));
     });
   },
 
-  sendRequest(targetUserId: string): Promise<SendRequestResult> {
+  sendRequest(user: FriendUser): Promise<FriendRequest> {
     return call(async () => {
-      const { data } = await apiClient.post<SendRequestResultDto>(FRIEND_PATHS.requests, { targetUserId });
-      return data.status === 'accepted'
-        ? { status: 'accepted', friend: toFriend(data.friend) }
-        : { status: 'pending', request: toRequest(data.request, 'outgoing') };
+      const { data } = await apiClient.post<FriendshipDto>(FRIEND_PATHS.requests, { recipientId: user.id });
+      return { id: data.id, direction: 'outgoing', user, createdAt: data.requestedAt };
     }, 'target_not_found');
   },
 
-  acceptRequest(requestId: string): Promise<Friend> {
-    return call(async () => toFriend((await apiClient.post<FriendDto>(FRIEND_PATHS.accept(requestId))).data), 'request_not_found');
+  /** BE chỉ trả bản ghi friendship → ghép lại với thông tin người gửi đã có trong lời mời */
+  acceptRequest(request: FriendRequest): Promise<Friend> {
+    return call(async () => {
+      const { data } = await apiClient.post<FriendshipDto>(FRIEND_PATHS.accept(request.id));
+      return { friendshipId: data.id, user: request.user, since: data.respondedAt ?? data.updatedAt };
+    }, 'request_not_found');
   },
 
   rejectRequest(requestId: string): Promise<void> {
@@ -151,15 +191,9 @@ export const friendshipService = {
     }, 'request_not_found');
   },
 
-  cancelRequest(requestId: string): Promise<void> {
+  unfriend(friendshipId: string): Promise<void> {
     return call(async () => {
-      await apiClient.delete(FRIEND_PATHS.request(requestId));
-    }, 'request_not_found');
-  },
-
-  unfriend(userId: string): Promise<void> {
-    return call(async () => {
-      await apiClient.delete(FRIEND_PATHS.friend(userId));
+      await apiClient.delete(FRIEND_PATHS.friendship(friendshipId));
     });
   },
 };

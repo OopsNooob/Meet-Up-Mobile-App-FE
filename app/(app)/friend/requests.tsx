@@ -14,7 +14,7 @@ import { spacing } from '@/theme';
 import type { FriendRequestDirection } from '@/types/friend';
 import { getFriendErrorMessage } from '@/utils/friendErrors';
 
-// FE-03: lời mời đã nhận (chấp nhận/từ chối) và đã gửi (hủy). Xử lý xong thì tự rời danh sách.
+// FE-03: lời mời đã nhận (chấp nhận/từ chối) và đã gửi (chỉ xem — BE-03 chưa có API hủy). Xử lý xong thì tự rời danh sách.
 export default function FriendRequestsScreen() {
   const { t } = useTranslation();
   const { colors } = useTheme();
