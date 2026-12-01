@@ -1487,6 +1487,7 @@
       "open_reports": "Open reports"
     },
     "health": {
+      "title": "System status",
       "ready": "Services healthy",
       "not_ready": "Services not ready",
       "unreachable": "Couldn't check"
@@ -1505,11 +1506,19 @@
       "lock_message": "The user is signed out immediately and cannot sign in again until unlocked.",
       "unlock_title": "Unlock {{name}}?",
       "unlock_message": "The user can sign in and use the app normally again.",
-      "reason_label": "Reason for locking (shown to the user)",
-      "reason_placeholder": "e.g. Spamming friend requests",
-      "reason_hint": "At least {{min}} characters · {{count}}/{{max}}",
+      "reason_label": "Reason for locking (optional)",
+      "reason_hint": "Optional, leave empty to use the default reason · {{count}}/{{max}}",
+      "reason_default": "Violated the MeetUp terms of use",
       "toast_locked": "Locked {{name}}",
-      "toast_unlocked": "Unlocked {{name}}"
+      "toast_unlocked": "Unlocked {{name}}",
+      "search_only_title": "Only active accounts are listed",
+      "search_only_message": "Locked accounts are not shown here. Accounts you lock are listed under \"Locked on this device\" below so you can unlock them.",
+      "locked_here_title": "Locked on this device ({{count}})",
+      "locked_here_empty": "You haven't locked any accounts from this device.",
+      "unlock_by_id_title": "Unlock by ID",
+      "unlock_by_id_label": "Account ID",
+      "unlock_by_id_hint": "For accounts locked from another device or by another admin.",
+      "unlock_by_id_invalid": "Invalid ID format"
     },
     "reports": {
       "filter_label": "Filter reports",

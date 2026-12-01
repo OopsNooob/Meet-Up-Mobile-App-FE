@@ -7,10 +7,11 @@
  *   SEED_API_URL=http://localhost:3001/api/v1 node scripts/seed-dev.js
  *
  * Phạm vi: FE-01 (admin, tài khoản bị khóa), FE-02 (sở thích hồ sơ), FE-03 (đủ trạng thái bạn bè),
- *         FE-29 (mã QR kết bạn cố định cho vài tài khoản).
+ *         FE-29 (mã QR kết bạn cố định cho vài tài khoản), FE-18 (tài khoản để admin khóa/mở khóa).
  *
- * Ngoại lệ duy nhất ghi thẳng DB: BE không có API cấp quyền admin → `UPDATE user_accounts SET role='admin'`
- * qua `docker exec` vào container Postgres local (SEED_PG_CONTAINER). Không có docker thì bỏ qua bước này.
+ * Ngoại lệ dùng DB (qua `docker exec` vào container Postgres local SEED_PG_CONTAINER; không có docker thì bỏ qua):
+ *   - BE không có API cấp quyền admin → `UPDATE user_accounts SET role='admin'`
+ *   - Tài khoản đã bị khóa không đăng nhập được → chỉ ĐỌC id từ DB (để mở khóa lại / in ra cho test FE-18)
  */
 
 const API = (process.env.SEED_API_URL || 'http://localhost:3001/api/v1').replace(/\/$/, '');
@@ -35,9 +36,12 @@ const USERS = [
   { key: 'admin', name: 'Quản Trị Viên' },
   // FE-01: bị admin khóa → đăng nhập thấy thông báo "tài khoản bị khóa" kèm lý do
   { key: 'khoa', name: 'Tài Khoản Bị Khóa' },
+  // FE-18: admin tìm "Vi Phạm" để khóa/mở khóa. Mỗi lần seed được mở khóa lại → luôn bắt đầu ở trạng thái hoạt động
+  { key: 'vipham', name: 'Người Dùng Vi Phạm' },
 ];
 const ADMIN_KEY = 'admin';
 const LOCKED_KEY = 'khoa';
+const LOCK_TARGET_KEY = 'vipham';
 const LOCK_REASON = 'Seed: tài khoản bị khóa để test FE-01';
 const PG_CONTAINER = process.env.SEED_PG_CONTAINER || 'meet-up-mobile-app-be-postgres-1';
 
@@ -196,20 +200,25 @@ async function ensurePublicHandle(user) {
   console.log(`  ${created ? '+' : '='} ${user.name}: ${APP_SCHEME}://friend/add?handle=${handle}`);
 }
 
+/** Chạy SQL trên Postgres local qua docker. Trả các dòng kết quả (psql -At), lỗi thì ném. */
+function pgQuery(sql) {
+  const { execFileSync } = require('node:child_process');
+  const out = execFileSync('docker', ['exec', PG_CONTAINER, 'psql', '-U', 'meetup', '-d', 'meetup', '-Atc', sql], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return out.trim().split('\n').filter(Boolean);
+}
+
 /**
  * BE không có API cấp quyền admin → UPDATE thẳng vào Postgres local qua docker (chỉ dữ liệu, không đụng code BE).
  * Trả true nếu tài khoản đã là admin. Role được BE đọc lại từ DB ở mỗi request → token đang có dùng được ngay.
  */
 function ensureAdmin(user) {
-  const { execFileSync } = require('node:child_process');
   // Email chỉ gồm [a-z.@] do script tự sinh → an toàn khi ghép vào SQL
   const sql = `UPDATE user_accounts SET role = 'admin' WHERE email = '${user.email}' AND role <> 'admin'; SELECT role FROM user_accounts WHERE email = '${user.email}';`;
   try {
-    const out = execFileSync('docker', ['exec', PG_CONTAINER, 'psql', '-U', 'meetup', '-d', 'meetup', '-Atc', sql], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const ok = out.trim().split('\n').pop() === 'admin';
+    const ok = pgQuery(sql).pop() === 'admin';
     console.log(`  ${ok ? '✓' : '!'} ${user.email} ${ok ? 'là admin' : 'chưa thành admin'}`);
     return ok;
   } catch (err) {
@@ -217,6 +226,17 @@ function ensureAdmin(user) {
     console.log(`    Chạy tay: UPDATE user_accounts SET role = 'admin' WHERE email = '${user.email}';`);
     return false;
   }
+}
+
+/** Id của tài khoản đã bị khóa (không đăng nhập được để hỏi /auth/me) → chỉ đọc từ DB */
+function resolveId(user) {
+  if (user.id) return user.id;
+  try {
+    user.id = pgQuery(`SELECT id FROM user_accounts WHERE email = '${user.email}';`)[0] ?? null;
+  } catch {
+    user.id = null;
+  }
+  return user.id;
 }
 
 async function ensureLocked(admin, target) {
@@ -227,6 +247,23 @@ async function ensureLocked(admin, target) {
   const res = await api('POST', `/admin/accounts/${target.id}/lock`, { token: admin.token, body: { reason: LOCK_REASON } });
   if (res.status >= 300) fail(`Khóa ${target.email}`, res);
   console.log(`  ✓ ${target.email} bị khóa: "${LOCK_REASON}"`);
+}
+
+/** FE-18: đưa tài khoản test về trạng thái hoạt động (lần test trước có thể đã khóa) */
+async function ensureUnlocked(admin, target) {
+  if (!target.locked) {
+    console.log(`  = ${target.email} đang hoạt động`);
+    return;
+  }
+  const id = resolveId(target);
+  if (!id) {
+    console.log(`  ! ${target.email} đang bị khóa nhưng không đọc được id từ DB → mở khóa tay trong app (Mở khóa bằng ID)`);
+    return;
+  }
+  const res = await api('DELETE', `/admin/accounts/${id}/lock`, { token: admin.token });
+  if (res.status >= 300) fail(`Mở khóa ${target.email}`, res);
+  target.locked = false;
+  console.log(`  ✓ ${target.email} được mở khóa lại`);
 }
 
 (async () => {
@@ -260,12 +297,21 @@ async function ensureLocked(admin, target) {
   if (isAdmin) await ensureLocked(users[ADMIN_KEY], users[LOCKED_KEY]);
   else console.log(`  - bỏ qua khóa ${emailOf(LOCKED_KEY)} (cần admin)`);
 
+  console.log('\nQuản trị tài khoản (FE-18)');
+  if (isAdmin) await ensureUnlocked(users[ADMIN_KEY], users[LOCK_TARGET_KEY]);
+  else console.log(`  - bỏ qua mở khóa ${emailOf(LOCK_TARGET_KEY)} (cần admin)`);
+  const lockedId = isAdmin ? resolveId(users[LOCKED_KEY]) : null;
+
   console.log(`\nMật khẩu chung: ${PASSWORD}`);
   console.log('Đăng nhập an.seed@example.com để thấy: 2 bạn bè, 1 lời mời đến, 1 lời mời đã gửi,');
   console.log('Hoa hiện "Không thể kết bạn", Giang chưa có quan hệ (thử gửi lời mời mới).');
   console.log('Hồ sơ: An có sở thích (cà phê, ăn uống: thích · xem phim: tránh), Chi chưa chọn sở thích.');
   console.log('QR: An quét mã của Giang → gửi lời mời; quét mã của Bình → "Đã là bạn"; Chi chưa bật mã QR.');
-  if (isAdmin) console.log(`${emailOf(ADMIN_KEY)} là admin · ${emailOf(LOCKED_KEY)} bị khóa (đăng nhập → báo bị khóa).`);
+  if (isAdmin) {
+    console.log(`${emailOf(ADMIN_KEY)} là admin · ${emailOf(LOCKED_KEY)} bị khóa (đăng nhập → báo bị khóa).`);
+    console.log(`Admin (FE-18): Hồ sơ → Quản lý tài khoản → tìm "Vi Phạm" → Khóa → đăng nhập ${emailOf(LOCK_TARGET_KEY)} bị chặn → Mở khóa.`);
+    if (lockedId) console.log(`  Test "Mở khóa bằng ID": ${lockedId} (${emailOf(LOCKED_KEY)} — mở xong chạy lại seed để khóa lại).`);
+  }
 })().catch((err) => {
   console.error(`\n[seed] Lỗi: ${err.message}`);
   process.exit(1);

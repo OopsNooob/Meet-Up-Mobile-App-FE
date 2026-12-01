@@ -4,17 +4,27 @@ import { useTranslation } from 'react-i18next';
 import { Activity } from 'lucide-react-native';
 import { Badge, Button, Card, SkeletonBox } from '@/components/common';
 import { useTheme } from '@/hooks/useTheme';
-import { adminService } from '@/services/adminService';
+import { ADMIN_DIRECTORY_API_ENABLED, adminService } from '@/services/adminService';
 import { systemService } from '@/services/systemService';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { AdminMetricsResponse, NotReadyResponse, ReadyResponse } from '@/types/api';
 import { getApiErrorText } from '@/utils/apiError';
 
-const fetchAll = () => Promise.allSettled([adminService.getMetrics(), systemService.getReadiness()]);
+/** BE chưa có GET /admin/metrics → khi dùng BE thật chỉ kiểm tra trạng thái dịch vụ (/health/ready). */
+const SHOW_METRICS = ADMIN_DIRECTORY_API_ENABLED;
+
+const fetchAll = () =>
+  Promise.allSettled([
+    SHOW_METRICS ? adminService.getMetrics() : Promise.reject<AdminMetricsResponse>(new Error('metrics_unavailable')),
+    systemService.getReadiness(),
+  ]);
 
 type Loaded<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'success'; data: T };
 
-/** FE-18 — số liệu cơ bản + trạng thái dịch vụ cho admin. Lỗi từng phần hiển thị riêng, không chặn danh sách. */
+/**
+ * FE-18 — số liệu cơ bản + trạng thái dịch vụ cho admin. Lỗi từng phần hiển thị riêng, không chặn danh sách.
+ * BE thật chưa có số liệu → chỉ hiện trạng thái dịch vụ.
+ */
 export function AdminMetricsCard({ refreshKey }: { refreshKey: number }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -64,7 +74,7 @@ export function AdminMetricsCard({ refreshKey }: { refreshKey: number }) {
     <Card style={styles.card} testID="admin-metrics">
       <View style={styles.header}>
         <Text style={[styles.heading, { color: colors.text }]} accessibilityRole="header">
-          {t('admin.metrics.title')}
+          {t(SHOW_METRICS ? 'admin.metrics.title' : 'admin.health.title')}
         </Text>
         {health.status === 'success' ? (
           <Badge
@@ -77,14 +87,14 @@ export function AdminMetricsCard({ refreshKey }: { refreshKey: number }) {
         ) : null}
       </View>
 
-      {metrics.status === 'loading' && <SkeletonBox height={fontSize.xxl * 2} />}
-      {metrics.status === 'error' && (
+      {SHOW_METRICS && metrics.status === 'loading' && <SkeletonBox height={fontSize.xxl * 2} />}
+      {SHOW_METRICS && metrics.status === 'error' && (
         <View style={styles.errorRow}>
           <Text style={[styles.error, { color: colors.subtext }]}>{metrics.message}</Text>
           <Button label={t('common.retry')} size="sm" variant="ghost" onPress={load} />
         </View>
       )}
-      {metrics.status === 'success' && (
+      {SHOW_METRICS && metrics.status === 'success' && (
         <View style={styles.grid}>
           {stats.map((s) => (
             <View key={s.key} style={[styles.stat, { backgroundColor: colors.surfaceAlt }]}>
