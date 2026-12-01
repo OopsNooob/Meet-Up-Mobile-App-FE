@@ -1,16 +1,16 @@
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import type { UserDto } from '@/services/authService';
 import type {
-  FriendDto,
-  FriendRequestDto,
+  FriendSearchItemDto,
+  FriendshipDto,
+  FriendshipListItemDto,
   FriendUserDto,
-  SendRequestResultDto,
-  UserSearchResultDto,
+  PageDto,
 } from '@/services/friendshipService';
 
 /**
  * Mock backend BE-03 (bạn bè). Được gọi từ adapter trong mockAuthServer.ts để dùng chung xác thực token mock.
- * TODO(BE-03): xóa khi có API thật.
+ * Bám theo contract thật (services/friendshipService.ts): phân trang, 1 bản ghi/cặp, rejected không gửi lại được.
  *
  * Dữ liệu nằm trong bộ nhớ (mất khi reload JS) nhưng sống qua đăng xuất/đăng nhập → test 2 tài khoản
  * user@meetup.dev, lan@meetup.dev và admin@meetup.dev trên cùng máy. Người "demo" còn lại (Minh, Hoa...) không
@@ -149,9 +149,24 @@ export function handleFriendRequest(
     const entry = entryOf(userId);
     return entry ? toUserDto(entry.user) : { id: userId, displayName: '?', avatarUrl: null };
   };
-  const toRequestDto = (row: Row): FriendRequestDto => ({ id: row.id, user: userDto(otherOf(row, me.id)), createdAt: row.requestedAt });
-  const toFriendDto = (row: Row): FriendDto => ({ friendshipId: row.id, user: userDto(otherOf(row, me.id)), since: row.respondedAt ?? row.requestedAt });
+  const toFriendshipDto = (row: Row): FriendshipDto => ({
+    id: row.id,
+    userAId: row.userA,
+    userBId: row.userB,
+    requestedById: row.requestedBy,
+    status: row.status,
+    requestedAt: row.requestedAt,
+    respondedAt: row.respondedAt ?? null,
+    updatedAt: row.respondedAt ?? row.requestedAt,
+  });
+  const toListItem = (row: Row): FriendshipListItemDto => {
+    const other = entryOf(otherOf(row, me.id));
+    return { ...toFriendshipDto(row), user: other && !other.locked ? toUserDto(other.user) : null };
+  };
   const params = (config.params ?? {}) as Record<string, string>;
+  const offset = Number(params.offset) || 0;
+  const limit = Number(params.limit) || 20;
+  const page = <T,>(all: T[]): PageDto<T> => ({ items: all.slice(offset, offset + limit), total: all.length, offset, limit });
 
   // ── FE-29: QR ──
   const relationOf = (otherId: string) => {
@@ -241,85 +256,59 @@ export function handleFriendRequest(
 
   if (method === 'get' && path === '/friends/search') {
     const q = normalize(String(params.q ?? '').trim());
-    if (q.length < 2) return { status: 200, data: [] };
-    const results: UserSearchResultDto[] = directory
+    const matches = directory
       .filter((e) => e.user.id !== me.id && !e.locked)
-      .filter((e) => normalize(e.user.displayName).includes(q) || e.user.email.toLowerCase().includes(q))
-      .slice(0, Number(params.limit) || 20)
-      .map((e) => {
+      .filter((e) => q.length > 0 && (normalize(e.user.displayName).includes(q) || e.user.email.toLowerCase().includes(q)))
+      .map((e): FriendSearchItemDto => {
         const row = findRow(me.id, e.user.id);
-        if (!row || row.status === 'rejected') return { user: toUserDto(e.user), relationship: 'none' };
-        if (row.status === 'accepted') return { user: toUserDto(e.user), relationship: 'friend' };
-        return { user: toUserDto(e.user), relationship: row.requestedBy === me.id ? 'outgoing' : 'incoming', requestId: row.id };
+        return { ...toUserDto(e.user), friendship: row ? toFriendshipDto(row) : null };
       });
-    return { status: 200, data: results };
+    return { status: 200, data: page(matches) };
   }
 
   if (method === 'get' && path === '/friends') {
-    return { status: 200, data: rows.filter((r) => r.status === 'accepted' && isMember(r, me.id)).map(toFriendDto) };
+    return { status: 200, data: page(rows.filter((r) => r.status === 'accepted' && isMember(r, me.id)).map(toListItem)) };
   }
 
   if (method === 'get' && path === '/friends/requests') {
-    const incoming = params.direction === 'incoming';
+    const received = (params.direction ?? 'received') === 'received';
     const list = rows.filter(
-      (r) => r.status === 'pending' && isMember(r, me.id) && (r.requestedBy === me.id) !== incoming,
+      (r) => r.status === 'pending' && isMember(r, me.id) && (r.requestedBy === me.id) !== received,
     );
-    return { status: 200, data: list.map(toRequestDto) };
+    return { status: 200, data: page(list.map(toListItem)) };
   }
 
   if (method === 'post' && path === '/friends/requests') {
-    const targetId = String(body.targetUserId ?? '');
-    if (targetId === me.id) throw fail(400, 'SELF_FRIEND_REQUEST');
+    const targetId = String(body.recipientId ?? '');
+    if (targetId === me.id) throw fail(400, 'SELF_FRIENDSHIP');
     const target = entryOf(targetId);
-    if (!target) throw fail(404, 'USER_NOT_FOUND');
-    if (target.locked) throw fail(403, 'TARGET_ACCOUNT_LOCKED');
-
-    const now = new Date().toISOString();
-    const row = findRow(me.id, targetId);
-    if (row?.status === 'accepted') throw fail(409, 'ALREADY_FRIENDS');
-    if (row?.status === 'pending' && row.requestedBy === me.id) throw fail(409, 'FRIEND_REQUEST_EXISTS');
-    if (row?.status === 'pending') {
-      // Đối phương đã gửi trước (hai người gửi gần như cùng lúc) → chấp nhận luôn
-      Object.assign(row, { status: 'accepted', respondedAt: now });
-      return { status: 200, data: { status: 'accepted', friend: toFriendDto(row) } satisfies SendRequestResultDto };
-    }
-    // TODO(BE-03): lời mời đã bị từ chối — mock cho gửi lại bằng cách mở lại dòng cũ
-    const next: Row = row
-      ? Object.assign(row, { id: nextId(), requestedBy: me.id, status: 'pending', requestedAt: now, respondedAt: undefined })
-      : { id: nextId(), ...seedPair(me.id, targetId), requestedBy: me.id, status: 'pending', requestedAt: now };
-    if (!row) rows.push(next);
-    return { status: 201, data: { status: 'pending', request: toRequestDto(next) } satisfies SendRequestResultDto };
+    // BE coi tài khoản bị khóa như không tồn tại
+    if (!target || target.locked) throw fail(404, 'FRIEND_USER_NOT_FOUND');
+    // 1 bản ghi/cặp: đang chờ, đã là bạn, hay từng bị từ chối/hủy đều không tạo lại được
+    if (findRow(me.id, targetId)) throw fail(409, 'FRIENDSHIP_ALREADY_EXISTS');
+    const next: Row = { id: nextId(), ...seedPair(me.id, targetId), requestedBy: me.id, status: 'pending', requestedAt: new Date().toISOString() };
+    rows.push(next);
+    return { status: 201, data: toFriendshipDto(next) };
   }
 
-  const requestMatch = /^\/friends\/requests\/([^/]+)(?:\/(accept|reject))?$/.exec(path);
-  if (requestMatch) {
+  const requestMatch = /^\/friends\/requests\/([^/]+)\/(accept|reject)$/.exec(path);
+  if (requestMatch && method === 'post') {
     const [, requestId, action] = requestMatch;
-    const row = rows.find((r) => r.id === decodeURIComponent(requestId) && r.status === 'pending' && isMember(r, me.id));
-    const isRecipient = row !== undefined && row.requestedBy !== me.id;
-
-    if (method === 'post' && action === 'accept') {
-      if (!row || !isRecipient) throw fail(404, 'FRIEND_REQUEST_NOT_FOUND');
-      if (entryOf(row.requestedBy)?.locked) throw fail(403, 'TARGET_ACCOUNT_LOCKED');
-      Object.assign(row, { status: 'accepted', respondedAt: new Date().toISOString() });
-      return { status: 200, data: toFriendDto(row) };
-    }
-    if (method === 'post' && action === 'reject') {
-      if (!row || !isRecipient) throw fail(404, 'FRIEND_REQUEST_NOT_FOUND');
-      Object.assign(row, { status: 'rejected', respondedAt: new Date().toISOString() });
-      return { status: 204, data: undefined };
-    }
-    if (method === 'delete' && !action) {
-      if (!row || isRecipient) throw fail(404, 'FRIEND_REQUEST_NOT_FOUND');
-      rows = rows.filter((r) => r !== row);
-      return { status: 204, data: undefined };
-    }
+    const row = rows.find((r) => r.id === decodeURIComponent(requestId) && isMember(r, me.id));
+    if (!row) throw fail(404, 'FRIENDSHIP_NOT_FOUND');
+    if (row.requestedBy === me.id) throw fail(403, 'FRIENDSHIP_RESPONSE_FORBIDDEN');
+    if (row.status !== 'pending') throw fail(409, 'FRIENDSHIP_NOT_PENDING');
+    Object.assign(row, { status: action === 'accept' ? 'accepted' : 'rejected', respondedAt: new Date().toISOString() });
+    return { status: 200, data: toFriendshipDto(row) };
   }
 
   const friendMatch = /^\/friends\/([^/]+)$/.exec(path);
   if (method === 'delete' && friendMatch) {
-    const row = findRow(me.id, decodeURIComponent(friendMatch[1]));
-    if (!row || row.status !== 'accepted') throw fail(404, 'FRIENDSHIP_NOT_FOUND');
-    rows = rows.filter((r) => r !== row);
+    const row = rows.find((r) => r.id === decodeURIComponent(friendMatch[1]));
+    if (!row || !isMember(row, me.id)) throw fail(404, 'FRIENDSHIP_NOT_FOUND');
+    if (row.status !== 'accepted') throw fail(409, 'FRIENDSHIP_NOT_ACCEPTED');
+    // Giống BE: hủy kết bạn = chuyển sang rejected, không xóa bản ghi
+    Object.assign(row, { status: 'rejected', respondedAt: new Date().toISOString() });
     return { status: 204, data: undefined };
   }
 

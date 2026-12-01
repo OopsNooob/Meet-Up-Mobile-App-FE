@@ -39,6 +39,11 @@ interface FriendState {
   friendsMeta: LoadMeta;
   requestsMeta: LoadMeta;
   pendingUserIds: Record<string, true>;
+  /**
+   * Người đã từng bị từ chối/hủy kết bạn với mình — BE-03 không cho gửi lời mời lại.
+   * BE không có API liệt kê, nên chỉ biết qua kết quả tìm kiếm hoặc thao tác trong phiên này.
+   */
+  unavailableUserIds: Record<string, true>;
 
   /** Không ném lỗi — trạng thái nằm ở friendsMeta/requestsMeta. Trả lỗi (nếu có) để màn hình báo khi pull-to-refresh. */
   loadFriends: () => Promise<AppError | null>;
@@ -51,7 +56,6 @@ interface FriendState {
   sendRequest: (user: FriendUser) => Promise<void>;
   acceptRequest: (requestId: string) => Promise<void>;
   rejectRequest: (requestId: string) => Promise<void>;
-  cancelRequest: (requestId: string) => Promise<void>;
   unfriend: (userId: string) => Promise<void>;
 
   /** Điểm cắm realtime (socket BE-03 khi có) */
@@ -66,6 +70,7 @@ const INITIAL = {
   friendsMeta: { status: 'idle' } as LoadMeta,
   requestsMeta: { status: 'idle' } as LoadMeta,
   pendingUserIds: {} as Record<string, true>,
+  unavailableUserIds: {} as Record<string, true>,
 };
 
 /** Tăng khi đăng xuất → mọi response thuộc phiên cũ bị bỏ */
@@ -82,9 +87,7 @@ const inflightLoads = new Map<MetaKey, { session: number; seq: number; promise: 
 /** Lỗi cho thấy state cục bộ đã cũ so với server → tải lại thay vì chỉ hoàn tác */
 const OUT_OF_SYNC_CODES = new Set<FriendErrorCode>([
   'request_exists',
-  'already_friends',
   'request_not_found',
-  'target_locked',
   'target_not_found',
 ]);
 const isOutOfSync = (error: FriendError) => error.friendCode !== undefined && OUT_OF_SYNC_CODES.has(error.friendCode);
@@ -166,6 +169,9 @@ export const useFriendStore = create<FriendState>((set, get) => {
     }
   };
 
+  const markUnavailable = (userId: string) =>
+    set((st) => (st.unavailableUserIds[userId] ? st : { unavailableUserIds: { ...st.unavailableUserIds, [userId]: true } }));
+
   /** Lỗi do state cục bộ đã cũ → tải lại; luôn ném lại lỗi cho màn hình */
   const fail = (err: unknown, s: number): never => {
     const error = toFriendError(err);
@@ -193,6 +199,12 @@ export const useFriendStore = create<FriendState>((set, get) => {
     },
 
     reconcileSearchResults: (results) => {
+      const unavailable = results.filter((r) => r.relationship === 'unavailable' && !get().unavailableUserIds[r.user.id]);
+      if (unavailable.length > 0) {
+        set((st) => ({
+          unavailableUserIds: { ...st.unavailableUserIds, ...Object.fromEntries(unavailable.map((r) => [r.user.id, true])) },
+        }));
+      }
       const state = get();
       if (state.friendsMeta.status !== 'success' || state.requestsMeta.status !== 'success') return;
       const me = getMyUserId();
@@ -204,11 +216,11 @@ export const useFriendStore = create<FriendState>((set, get) => {
 
     sendRequest: async (user) => {
       const me = getMyUserId();
-      // Chặn ở UI; BE vẫn kiểm tra lại (SELF_FRIEND_REQUEST)
+      // Chặn ở UI; BE vẫn kiểm tra lại (SELF_FRIENDSHIP)
       if (user.id === me) throw { code: 'forbidden', friendCode: 'self_request' } satisfies FriendError;
 
       const current = selectRelationship(get(), user.id, me);
-      if (current.relationship === 'friend' || current.relationship === 'outgoing') return;
+      if (current.relationship === 'friend' || current.relationship === 'outgoing' || current.relationship === 'unavailable') return;
       // Người kia đã gửi cho mình → "Kết bạn" nghĩa là chấp nhận lời mời đó, không tạo lời mời trùng
       if (current.relationship === 'incoming' && current.requestId) return get().acceptRequest(current.requestId);
 
@@ -219,20 +231,15 @@ export const useFriendStore = create<FriendState>((set, get) => {
         outgoing: [{ id: tempId, direction: 'outgoing', user, createdAt: new Date().toISOString() }, ...st.outgoing],
       }));
       try {
-        const result = await friendshipService.sendRequest(user.id);
-        if (!isCurrent(s)) return;
-        if (result.status === 'pending') {
-          set((st) => ({ outgoing: st.outgoing.map((r) => (r.id === tempId ? result.request : r)) }));
-        } else {
-          // BE chấp nhận luôn vì đối phương đã gửi cho mình gần như cùng lúc
-          set((st) => ({
-            outgoing: st.outgoing.filter((r) => r.id !== tempId),
-            incoming: withoutUser(st.incoming, user.id),
-            friends: [...withoutUser(st.friends, user.id), result.friend].sort(byName),
-          }));
-        }
+        const request = await friendshipService.sendRequest(user);
+        if (isCurrent(s)) set((st) => ({ outgoing: st.outgoing.map((r) => (r.id === tempId ? request : r)) }));
       } catch (err) {
-        if (isCurrent(s)) set((st) => ({ outgoing: st.outgoing.filter((r) => r.id !== tempId) }));
+        if (isCurrent(s)) {
+          set((st) => ({ outgoing: st.outgoing.filter((r) => r.id !== tempId) }));
+          // Cặp này đã có bản ghi: nếu là lời mời/bạn bè thì lần tải lại sẽ hiện đúng (danh sách được ưu tiên),
+          // còn lại là đã từng bị từ chối/hủy → không gửi lại được
+          if (toFriendError(err).friendCode === 'request_exists') markUnavailable(user.id);
+        }
         fail(err, s);
       } finally {
         end(user.id, s);
@@ -246,10 +253,14 @@ export const useFriendStore = create<FriendState>((set, get) => {
       const userId = request.user.id;
       set((st) => ({
         incoming: st.incoming.filter((r) => r.id !== requestId),
-        friends: [...withoutUser(st.friends, userId), { user: request.user, since: new Date().toISOString() }].sort(byName),
+        // Lời mời và tình bạn là cùng một bản ghi friendship ở BE → id lời mời chính là friendshipId
+        friends: [
+          ...withoutUser(st.friends, userId),
+          { friendshipId: request.id, user: request.user, since: new Date().toISOString() },
+        ].sort(byName),
       }));
       try {
-        const friend = await friendshipService.acceptRequest(requestId);
+        const friend = await friendshipService.acceptRequest(request);
         if (isCurrent(s)) set((st) => ({ friends: [...withoutUser(st.friends, userId), friend].sort(byName) }));
       } catch (err) {
         if (isCurrent(s)) {
@@ -273,27 +284,10 @@ export const useFriendStore = create<FriendState>((set, get) => {
       set((st) => ({ incoming: st.incoming.filter((r) => r.id !== requestId) }));
       try {
         await friendshipService.rejectRequest(requestId);
+        if (isCurrent(s)) markUnavailable(request.user.id);
       } catch (err) {
         if (isCurrent(s) && !isOutOfSync(toFriendError(err))) {
           set((st) => ({ incoming: [...st.incoming, request].sort(byNewest) }));
-        }
-        fail(err, s);
-      } finally {
-        end(request.user.id, s);
-      }
-    },
-
-    cancelRequest: async (requestId) => {
-      const request = get().outgoing.find((r) => r.id === requestId);
-      // Lời mời optimistic chưa có id thật → chưa hủy được
-      if (!request || requestId.startsWith('local-') || !begin(request.user.id)) return;
-      const s = session;
-      set((st) => ({ outgoing: st.outgoing.filter((r) => r.id !== requestId) }));
-      try {
-        await friendshipService.cancelRequest(requestId);
-      } catch (err) {
-        if (isCurrent(s) && !isOutOfSync(toFriendError(err))) {
-          set((st) => ({ outgoing: [...st.outgoing, request].sort(byNewest) }));
         }
         fail(err, s);
       } finally {
@@ -307,11 +301,14 @@ export const useFriendStore = create<FriendState>((set, get) => {
       const s = session;
       set((st) => ({ friends: withoutUser(st.friends, userId) }));
       try {
-        await friendshipService.unfriend(userId);
+        await friendshipService.unfriend(friend.friendshipId);
+        if (isCurrent(s)) markUnavailable(userId);
       } catch (err) {
         const error = toFriendError(err);
-        if (isCurrent(s) && error.status === 404) {
-          // Đã không còn là bạn ở server → kết quả đúng như mong muốn, chỉ cần đồng bộ lại
+        // 404 / 409 FRIENDSHIP_NOT_ACCEPTED: đã không còn là bạn ở server → đúng như mong muốn, chỉ cần đồng bộ lại
+        if (isCurrent(s) && (error.status === 404 || error.serverCode === 'FRIENDSHIP_NOT_ACCEPTED')) {
+          // Người kia đã hủy trước → cặp này cũng đã ở trạng thái rejected, không gửi lại được
+          markUnavailable(userId);
           resyncPending = true;
           return;
         }
@@ -358,7 +355,7 @@ export const useFriendStore = create<FriendState>((set, get) => {
 
 // ─── Selector ───────────────────────────────────────────────────────────────
 
-type RelationshipState = Pick<FriendState, 'friends' | 'incoming' | 'outgoing'>;
+type RelationshipState = Pick<FriendState, 'friends' | 'incoming' | 'outgoing' | 'unavailableUserIds'>;
 
 /** Quan hệ của mình với `userId`, suy ra từ state — dùng cho kết quả tìm kiếm, profile người khác... */
 export function selectRelationship(
@@ -372,6 +369,7 @@ export function selectRelationship(
   if (incoming) return { relationship: 'incoming', requestId: incoming.id };
   const outgoing = state.outgoing.find((r) => r.user.id === userId);
   if (outgoing) return { relationship: 'outgoing', requestId: outgoing.id };
+  if (state.unavailableUserIds[userId]) return { relationship: 'unavailable' };
   return { relationship: 'none' };
 }
 

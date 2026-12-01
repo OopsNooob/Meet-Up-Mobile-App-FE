@@ -992,7 +992,7 @@
     "search_empty_description": "Thử tên hoặc email khác.",
     "add": "Kết bạn",
     "sent": "Đã gửi",
-    "cancel_request": "Hủy",
+    "unavailable": "Không thể kết bạn",
     "accept": "Chấp nhận",
     "reject": "Từ chối",
     "is_friend": "Bạn bè",
@@ -1009,13 +1009,11 @@
     "outgoing_empty_title": "Bạn chưa gửi lời mời nào",
     "unfriend": "Hủy kết bạn",
     "unfriend_confirm_title": "Hủy kết bạn với {{name}}?",
-    "unfriend_confirm_message": "Hai bạn sẽ không còn trong danh sách bạn bè của nhau.",
+    "unfriend_confirm_message": "Hai bạn sẽ không còn trong danh sách bạn bè của nhau và sẽ không thể gửi lời mời kết bạn lại.",
     "errors": {
       "self_request": "Bạn không thể kết bạn với chính mình.",
-      "request_exists": "Lời mời đã được gửi trước đó. Danh sách đã được cập nhật.",
-      "already_friends": "Hai bạn đã là bạn bè.",
+      "request_exists": "Hai bạn đã có lời mời hoặc từng kết bạn trước đó nên không thể gửi lại. Danh sách đã được cập nhật.",
       "request_not_found": "Lời mời không còn tồn tại.",
-      "target_locked": "Tài khoản này đã bị khóa, không thể kết bạn.",
       "target_not_found": "Người dùng không tồn tại."
     }
   },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { friendshipService, toFriendError } from '@/services/friendshipService';
-import { useFriendStore } from '@/store/useFriendStore';
+import { getMyUserId, useFriendStore } from '@/store/useFriendStore';
 import { asyncFromData, type AsyncState } from '@/types/async';
 import type { UserSearchResult } from '@/types/friend';
 
@@ -22,7 +22,7 @@ export function useUserSearch(query: string) {
     const id = ++requestId.current;
     setResult({ query: q, state: LOADING });
     try {
-      const results = await friendshipService.search(q);
+      const results = await friendshipService.search(q, getMyUserId());
       if (id !== requestId.current) return;
       setResult({ query: q, state: asyncFromData(results) });
       useFriendStore.getState().reconcileSearchResults(results);

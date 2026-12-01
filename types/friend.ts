@@ -13,6 +13,8 @@ export interface FriendUser {
 }
 
 export interface Friend {
+  /** Id bản ghi friendship — dùng để hủy kết bạn (`DELETE /friends/:friendshipId`) */
+  friendshipId: string;
   user: FriendUser;
   /** ISO — thời điểm trở thành bạn */
   since: string;
@@ -31,13 +33,14 @@ export interface FriendRequest {
 /**
  * Quan hệ giữa người đang đăng nhập và một người khác, nhìn từ phía mình.
  * `self` chỉ do FE suy ra (so với userId trong useAuthStore), BE không trả.
+ * `unavailable`: cặp này đã từng bị từ chối/hủy kết bạn — BE-03 không cho gửi lời mời lại.
  */
-export type Relationship = 'self' | 'none' | 'friend' | 'outgoing' | 'incoming';
+export type Relationship = 'self' | 'none' | 'friend' | 'outgoing' | 'incoming' | 'unavailable';
 
 export interface UserSearchResult {
   user: FriendUser;
   relationship: Exclude<Relationship, 'self'>;
-  /** Có khi relationship là incoming/outgoing */
+  /** Id lời mời — có khi relationship là incoming/outgoing */
   requestId?: string;
 }
 
@@ -45,9 +48,7 @@ export interface UserSearchResult {
 export const FRIEND_ERROR_CODES = [
   'self_request',
   'request_exists',
-  'already_friends',
   'request_not_found',
-  'target_locked',
   'target_not_found',
 ] as const;
 export type FriendErrorCode = (typeof FRIEND_ERROR_CODES)[number];

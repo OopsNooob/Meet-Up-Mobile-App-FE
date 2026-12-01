@@ -1,4 +1,5 @@
 import axios, { create, getAdapter, isAxiosError, type AxiosAdapter } from 'axios';
+import { Platform } from 'react-native';
 import { toAppError, type AppError, type AppErrorCode } from '@/types/async';
 import type { LogoutReason } from '@/types/auth';
 import { networkStatus } from './networkStatus';
@@ -11,7 +12,12 @@ import { networkStatus } from './networkStatus';
  * - Lỗi luôn được chuẩn hóa thành `ApiError` (AppError + status) → dùng thẳng với ErrorState/AsyncView
  */
 
-export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:3000/api/v1';
+// Web chạy trong trình duyệt: không gọi được 10.0.2.2 (chỉ có trong Android emulator) và cần CORS
+// → dùng EXPO_PUBLIC_WEB_API_URL (proxy `npm run proxy:web`) nếu có
+export const API_BASE_URL =
+  (Platform.OS === 'web' ? process.env.EXPO_PUBLIC_WEB_API_URL : undefined) ??
+  process.env.EXPO_PUBLIC_API_URL ??
+  'http://10.0.2.2:3000/api/v1';
 
 // TODO BE-01: đặt EXPO_PUBLIC_USE_MOCK_API=false khi backend auth sẵn sàng
 export const USE_MOCK_API = process.env.EXPO_PUBLIC_USE_MOCK_API !== 'false';

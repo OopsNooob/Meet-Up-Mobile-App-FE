@@ -992,7 +992,7 @@
     "search_empty_description": "Try another name or email.",
     "add": "Add friend",
     "sent": "Sent",
-    "cancel_request": "Cancel",
+    "unavailable": "Can't add",
     "accept": "Accept",
     "reject": "Decline",
     "is_friend": "Friends",
@@ -1009,13 +1009,11 @@
     "outgoing_empty_title": "You haven't sent any requests",
     "unfriend": "Unfriend",
     "unfriend_confirm_title": "Unfriend {{name}}?",
-    "unfriend_confirm_message": "You will no longer be in each other's friend list.",
+    "unfriend_confirm_message": "You will no longer be in each other's friend list and won't be able to send a friend request again.",
     "errors": {
       "self_request": "You can't add yourself as a friend.",
-      "request_exists": "A request was already sent. The list has been updated.",
-      "already_friends": "You are already friends.",
+      "request_exists": "You already have a request or a past friendship with this person, so a new request can't be sent. The list has been updated.",
       "request_not_found": "This request no longer exists.",
-      "target_locked": "This account is locked and cannot be added.",
       "target_not_found": "User not found."
     }
   },
