@@ -79,6 +79,13 @@ export function toApiError(err: unknown): ApiError {
   if (err && typeof err === 'object' && 'code' in err) {
     const appError = toAppError(err);
     if (appError.code !== 'unknown') return { ...(err as ApiError), code: appError.code };
+    // ApiError 'unknown' đã qua interceptor: giữ status/serverCode (vd. 400, 429) để nơi gọi còn phân biệt được
+    const { status, serverCode } = err as ApiError;
+    return {
+      code: 'unknown',
+      ...(typeof status === 'number' ? { status } : {}),
+      ...(typeof serverCode === 'string' ? { serverCode } : {}),
+    };
   }
   return { code: 'unknown' };
 }

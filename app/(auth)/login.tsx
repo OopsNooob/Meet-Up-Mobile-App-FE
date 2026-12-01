@@ -7,6 +7,7 @@ import { Button, InlineAlert, Screen, TextField } from '@/components/common';
 import { routes } from '@/constants/routes';
 import { useTheme } from '@/hooks/useTheme';
 import { toApiError, USE_MOCK_API, type ApiError } from '@/services/apiClient';
+import { GOOGLE_LOGIN_ENABLED } from '@/services/authService';
 import { MOCK_ACCOUNTS_HINT } from '@/services/mock/mockAuthServer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
@@ -117,20 +118,25 @@ export default function LoginScreen() {
         />
       </View>
 
-      <View style={styles.dividerRow}>
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <Text style={{ color: colors.placeholder }}>{t('auth.or')}</Text>
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-      </View>
+      {/* BE chưa có luồng Google cho app (xem GOOGLE_LOGIN_ENABLED) → chỉ hiện ở chế độ mock */}
+      {GOOGLE_LOGIN_ENABLED && (
+        <>
+          <View style={styles.dividerRow}>
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <Text style={{ color: colors.placeholder }}>{t('auth.or')}</Text>
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          </View>
 
-      <Button
-        label={t('auth.login_google')}
-        variant="secondary"
-        fullWidth
-        loading={pending === 'google'}
-        disabled={busy}
-        onPress={handleGoogle}
-      />
+          <Button
+            label={t('auth.login_google')}
+            variant="secondary"
+            fullWidth
+            loading={pending === 'google'}
+            disabled={busy}
+            onPress={handleGoogle}
+          />
+        </>
+      )}
       <Button
         label={t('auth.go_register')}
         variant="ghost"

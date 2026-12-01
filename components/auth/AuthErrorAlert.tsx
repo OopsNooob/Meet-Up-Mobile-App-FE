@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Lock, WifiOff } from 'lucide-react-native';
 import { InlineAlert } from '@/components/common';
 import type { ApiError } from '@/services/apiClient';
+import { getApiErrorText } from '@/utils/apiError';
 
 /**
  * Lỗi đăng nhập/đăng ký hiển thị trong form.
@@ -23,12 +24,14 @@ export function AuthErrorAlert({ error }: { error: ApiError }) {
   }
 
   const isConnection = error.code === 'network' || error.code === 'offline' || error.code === 'timeout';
+  // getApiErrorText: thêm các trường hợp theo HTTP status (vd. 429 — BE giới hạn 10 request/phút cho /auth)
+  const { title, description } = getApiErrorText(t, error);
   return (
     <InlineAlert
-      tone={isConnection ? 'warning' : 'danger'}
+      tone={isConnection || error.status === 429 ? 'warning' : 'danger'}
       icon={isConnection ? WifiOff : undefined}
-      title={t(`errors.${error.code}.title`)}
-      message={t(`errors.${error.code}.description`)}
+      title={title}
+      message={description}
     />
   );
 }

@@ -74,7 +74,7 @@ export const getMockProfilePreferenceTags = (userId: string): readonly Preferenc
 
 // ─── Handler ────────────────────────────────────────────────────────────────
 
-export const isMockProfilePath = (path: string) => path.startsWith('/users/me') || path === '/activity-tags';
+export const isMockProfilePath = (path: string) => path === '/auth/profile' || path === '/auth/profile/avatar' || path === '/auth/preferences' || path === '/auth/activity-tags';
 
 type Fail = (status: number, code: string) => unknown;
 
@@ -123,19 +123,30 @@ export async function handleProfileRequest(
   if (failure === 'offline') throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config);
   if (failure === 'server') throw fail(500, 'INTERNAL_SERVER_ERROR');
 
-  if (method === 'get' && path === '/activity-tags') {
+  if (method === 'get' && path === '/auth/activity-tags') {
     return { status: 200, data: MOCK_ACTIVITY_TAGS };
   }
 
-  if (method === 'patch' && path === '/users/me') {
-    const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
-    if (!displayName || displayName.length > 100) throw fail(400, 'VALIDATION_ERROR');
-    user.displayName = displayName;
-    await saveProfile(user.id, { displayName });
+  if (method === 'patch' && path === '/auth/profile') {
+    // Giống BE: hai trường đều tùy chọn; avatarUrl null/'' = xóa ảnh
+    if (body.displayName !== undefined) {
+      const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+      if (!displayName || displayName.length > 100) throw fail(400, 'VALIDATION_ERROR');
+      user.displayName = displayName;
+      await saveProfile(user.id, { displayName });
+    }
+    if (body.avatarUrl !== undefined) {
+      if (body.avatarUrl !== null && (typeof body.avatarUrl !== 'string' || body.avatarUrl.length > 1000)) {
+        throw fail(400, 'VALIDATION_ERROR');
+      }
+      const avatarUrl = (body.avatarUrl as string | null)?.trim() || null;
+      user.avatarUrl = avatarUrl;
+      await saveProfile(user.id, { avatarUrl });
+    }
     return { status: 200, data: user };
   }
 
-  if (method === 'post' && path === '/users/me/avatar') {
+  if (method === 'post' && path === '/auth/profile/avatar') {
     await new Promise((resolve) => setTimeout(resolve, UPLOAD_EXTRA_DELAY_MS));
     const file = await readUploadedFile(config.data);
     if (!file || (file.type && !file.type.startsWith('image/'))) throw fail(400, 'INVALID_FILE');
@@ -145,11 +156,11 @@ export async function handleProfileRequest(
     return { status: 200, data: user };
   }
 
-  if (method === 'get' && path === '/users/me/preferences') {
+  if (method === 'get' && path === '/auth/preferences') {
     return { status: 200, data: profiles[user.id]?.preferences ?? ({ tags: [], updatedAt: null } satisfies PreferencesDto) };
   }
 
-  if (method === 'put' && path === '/users/me/preferences') {
+  if (method === 'put' && path === '/auth/preferences') {
     if (!isValidPreferenceTags(body.tags)) throw fail(400, 'VALIDATION_ERROR');
     const preferences: PreferencesDto = {
       tags: body.tags.map(({ tagCode, level }) => ({ tagCode, level })),

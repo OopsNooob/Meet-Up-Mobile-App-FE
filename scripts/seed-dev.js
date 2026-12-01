@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
- * Seed dữ liệu test cho backend LOCAL qua API thật (không ghi thẳng DB, không đụng code BE).
+ * Seed dữ liệu test cho backend LOCAL qua API thật (không đụng code BE).
  * Chạy lại nhiều lần được: tài khoản đã có thì đăng nhập, quan hệ đã có thì giữ nguyên.
  *
  *   npm run seed:dev
  *   SEED_API_URL=http://localhost:3001/api/v1 node scripts/seed-dev.js
  *
- * Phạm vi hiện tại: FE-03 (tài khoản + đủ trạng thái bạn bè). Mở rộng dần theo từng hạng mục FE1.
+ * Phạm vi: FE-01 (admin, tài khoản bị khóa), FE-02 (sở thích hồ sơ), FE-03 (đủ trạng thái bạn bè).
+ *
+ * Ngoại lệ duy nhất ghi thẳng DB: BE không có API cấp quyền admin → `UPDATE user_accounts SET role='admin'`
+ * qua `docker exec` vào container Postgres local (SEED_PG_CONTAINER). Không có docker thì bỏ qua bước này.
  */
 
 const API = (process.env.SEED_API_URL || 'http://localhost:3001/api/v1').replace(/\/$/, '');
@@ -27,7 +30,32 @@ const USERS = [
   { key: 'em', name: 'Võ Ngọc Em' },
   { key: 'giang', name: 'Đặng Thu Giang' },
   { key: 'hoa', name: 'Bùi Thanh Hoa' },
+  // FE-01: được nâng quyền admin bằng SQL (BE không có API cấp quyền)
+  { key: 'admin', name: 'Quản Trị Viên' },
+  // FE-01: bị admin khóa → đăng nhập thấy thông báo "tài khoản bị khóa" kèm lý do
+  { key: 'khoa', name: 'Tài Khoản Bị Khóa' },
 ];
+const ADMIN_KEY = 'admin';
+const LOCKED_KEY = 'khoa';
+const LOCK_REASON = 'Seed: tài khoản bị khóa để test FE-01';
+const PG_CONTAINER = process.env.SEED_PG_CONTAINER || 'meet-up-mobile-app-be-postgres-1';
+
+/**
+ * FE-02: sở thích hồ sơ (PUT /auth/preferences thay toàn bộ). BE coi tag không gửi = 'normal'.
+ * Ai không có trong bảng này giữ nguyên (người mới tạo → trạng thái "chưa chọn sở thích").
+ */
+const PROFILE_PREFERENCES = {
+  an: [
+    { tagCode: 'coffee', level: 'high' },
+    { tagCode: 'food', level: 'high' },
+    { tagCode: 'movie', level: 'avoid' },
+  ],
+  binh: [
+    { tagCode: 'mall', level: 'high' },
+    { tagCode: 'park', level: 'avoid' },
+  ],
+  // chi: cố ý không đặt → test màn hồ sơ trống sở thích
+};
 const emailOf = (key) => `${key}.seed@example.com`;
 
 /**
@@ -82,6 +110,10 @@ async function ensureUser({ key, name }) {
   const email = emailOf(key);
   // Đăng nhập trước: lần chạy lại chỉ tốn 1 request/tài khoản (auth bị giới hạn 10 request/phút)
   let res = await api('POST', '/auth/login', { body: { email, password: PASSWORD } });
+  // Đã bị khóa từ lần seed trước: không đăng nhập được nữa, cũng không cần làm gì thêm
+  if (res.status === 403 && res.data?.code === 'ACCOUNT_LOCKED') {
+    return { key, name, email, token: null, id: null, created: false, locked: true };
+  }
   let created = false;
   if (res.status === 401 || res.status === 404) {
     created = true;
@@ -132,6 +164,46 @@ async function ensureFriendship(users, { from, to, then, note }) {
   console.log(`  ${ok ? '✓' : '!'} ${note}${ok ? '' : `  (đang là "${friendship.status}", không đổi lại được qua API)`}`);
 }
 
+async function ensurePreferences(user, tags) {
+  const res = await api('PUT', '/auth/preferences', { token: user.token, body: { tags } });
+  if (res.status >= 300) fail(`Sở thích ${user.key}`, res);
+  const summary = tags.map((t) => `${t.tagCode}:${t.level}`).join(', ');
+  console.log(`  ✓ ${user.name}: ${summary}`);
+}
+
+/**
+ * BE không có API cấp quyền admin → UPDATE thẳng vào Postgres local qua docker (chỉ dữ liệu, không đụng code BE).
+ * Trả true nếu tài khoản đã là admin. Role được BE đọc lại từ DB ở mỗi request → token đang có dùng được ngay.
+ */
+function ensureAdmin(user) {
+  const { execFileSync } = require('node:child_process');
+  // Email chỉ gồm [a-z.@] do script tự sinh → an toàn khi ghép vào SQL
+  const sql = `UPDATE user_accounts SET role = 'admin' WHERE email = '${user.email}' AND role <> 'admin'; SELECT role FROM user_accounts WHERE email = '${user.email}';`;
+  try {
+    const out = execFileSync('docker', ['exec', PG_CONTAINER, 'psql', '-U', 'meetup', '-d', 'meetup', '-Atc', sql], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const ok = out.trim().split('\n').pop() === 'admin';
+    console.log(`  ${ok ? '✓' : '!'} ${user.email} ${ok ? 'là admin' : 'chưa thành admin'}`);
+    return ok;
+  } catch (err) {
+    console.log(`  ! Không nâng quyền admin được qua docker (${PG_CONTAINER}): ${String(err.stderr || err.message).trim()}`);
+    console.log(`    Chạy tay: UPDATE user_accounts SET role = 'admin' WHERE email = '${user.email}';`);
+    return false;
+  }
+}
+
+async function ensureLocked(admin, target) {
+  if (target.locked) {
+    console.log(`  = ${target.email} đã bị khóa`);
+    return;
+  }
+  const res = await api('POST', `/admin/accounts/${target.id}/lock`, { token: admin.token, body: { reason: LOCK_REASON } });
+  if (res.status >= 300) fail(`Khóa ${target.email}`, res);
+  console.log(`  ✓ ${target.email} bị khóa: "${LOCK_REASON}"`);
+}
+
 (async () => {
   console.log(`[seed] Backend: ${API}\n`);
 
@@ -146,9 +218,19 @@ async function ensureFriendship(users, { from, to, then, note }) {
   console.log('\nQuan hệ bạn bè (FE-03)');
   for (const spec of FRIENDSHIPS) await ensureFriendship(users, spec);
 
+  console.log('\nSở thích hồ sơ (FE-02)');
+  for (const [key, tags] of Object.entries(PROFILE_PREFERENCES)) await ensurePreferences(users[key], tags);
+
+  console.log('\nAdmin + khóa tài khoản (FE-01)');
+  const isAdmin = ensureAdmin(users[ADMIN_KEY]);
+  if (isAdmin) await ensureLocked(users[ADMIN_KEY], users[LOCKED_KEY]);
+  else console.log(`  - bỏ qua khóa ${emailOf(LOCKED_KEY)} (cần admin)`);
+
   console.log(`\nMật khẩu chung: ${PASSWORD}`);
   console.log('Đăng nhập an.seed@example.com để thấy: 2 bạn bè, 1 lời mời đến, 1 lời mời đã gửi,');
   console.log('Hoa hiện "Không thể kết bạn", Giang chưa có quan hệ (thử gửi lời mời mới).');
+  console.log('Hồ sơ: An có sở thích (cà phê, ăn uống: thích · xem phim: tránh), Chi chưa chọn sở thích.');
+  if (isAdmin) console.log(`${emailOf(ADMIN_KEY)} là admin · ${emailOf(LOCKED_KEY)} bị khóa (đăng nhập → báo bị khóa).`);
 })().catch((err) => {
   console.error(`\n[seed] Lỗi: ${err.message}`);
   process.exit(1);
