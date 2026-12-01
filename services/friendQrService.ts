@@ -11,27 +11,31 @@ import type {
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 
 /**
- * FE-29 ↔ BE-34 — QR kết bạn (docs/12_huong_dan_tich_hop_api_fe1.md STT 22–28).
+ * FE-29 ↔ BE-34 — QR kết bạn (khớp `friends.controller.ts` của BE).
  *
- * Mã cố định (public handle):
- *   GET    /friends/public-handle                  → PublicHandleResponse (null = chưa bật)
- *   POST   /friends/public-handle                  → PublicHandleResponse (tạo mới / đổi mã — mã cũ hết hiệu lực)
+ * Mã cố định (public handle — chuỗi 43 ký tự [A-Za-z0-9_-]):
+ *   GET    /friends/public-handle                  → PublicHandleResponse (null = chưa bật / đã tắt)
+ *   POST   /friends/public-handle/rotate           → PublicHandleResponse (bật mới / đổi mã — mã cũ hết hiệu lực)
  *   DELETE /friends/public-handle                  → 204 (tắt mã)
- *   GET    /friends/public-handle/:handle          → PublicQrProfileResponse (xem trước khi gửi lời mời)
- * QR tạm (có hạn):
+ *   GET    /friends/qr-profiles/:publicHandle      → PublicQrProfileResponse (xem trước khi gửi lời mời)
+ * QR tạm (có hạn, BE mặc định 300s):
  *   POST   /friends/qr-sessions                    → CreateFriendQrSessionResponse
+ *          (qrUrl = <PUBLIC_APP_BASE_URL>/friends/qr-sessions/<token>)
  *   DELETE /friends/qr-sessions/:sessionId         → 204 (thu hồi)
- *   GET    /friends/qr-sessions/:token/profile     → TemporaryQrProfileResponse
+ *   GET    /friends/qr-sessions/:token             → TemporaryQrProfileResponse
  * Gửi lời mời: POST /friends/requests { recipientPublicHandle } | { qrSessionToken } → QrFriendRequestResponse
  *   (đúng luồng lời mời kết bạn hiện có — KHÔNG tự kết bạn, người kia vẫn phải chấp nhận).
- * TODO BE-34: tài liệu chỉ ghi `/friends/qr-*`, `/friends/public-handle*` → xác nhận path chi tiết.
+ *
+ * Lỗi BE: mã/phiên hết hiệu lực → 404 `FRIEND_USER_NOT_FOUND`; quá giới hạn → 429 `RATE_LIMITED`;
+ * tự kết bạn → 400 `SELF_FRIENDSHIP` (BE chỉ báo lúc gửi; xem trước mã của chính mình vẫn trả 200).
  */
 export const FRIEND_QR_PATHS = {
   publicHandle: '/friends/public-handle',
-  publicProfile: (handle: string) => `/friends/public-handle/${encodeURIComponent(handle)}`,
+  rotateHandle: '/friends/public-handle/rotate',
+  publicProfile: (handle: string) => `/friends/qr-profiles/${encodeURIComponent(handle)}`,
   sessions: '/friends/qr-sessions',
   session: (sessionId: string) => `/friends/qr-sessions/${encodeURIComponent(sessionId)}`,
-  sessionProfile: (token: string) => `/friends/qr-sessions/${encodeURIComponent(token)}/profile`,
+  sessionProfile: (token: string) => `/friends/qr-sessions/${encodeURIComponent(token)}`,
   sendRequest: '/friends/requests',
 } as const;
 
@@ -43,6 +47,7 @@ export function getQrErrorKind(err: unknown): QrErrorKind {
   const error = normalizeApiError(err);
   switch (error.serverCode) {
     case 'FRIEND_QR_NOT_FOUND':
+    case 'FRIEND_USER_NOT_FOUND':
       return 'qr_invalid';
     case 'SELF_FRIENDSHIP':
       return 'self';
@@ -81,7 +86,7 @@ export const friendQrService = {
   },
 
   rotateMyHandle(): Promise<string | null> {
-    return call(async () => (await apiClient.post<PublicHandleResponse>(FRIEND_QR_PATHS.publicHandle)).data.publicHandle);
+    return call(async () => (await apiClient.post<PublicHandleResponse>(FRIEND_QR_PATHS.rotateHandle)).data.publicHandle);
   },
 
   disableMyHandle(): Promise<void> {

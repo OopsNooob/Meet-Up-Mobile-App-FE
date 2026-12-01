@@ -6,7 +6,8 @@
  *   npm run seed:dev
  *   SEED_API_URL=http://localhost:3001/api/v1 node scripts/seed-dev.js
  *
- * Phạm vi: FE-01 (admin, tài khoản bị khóa), FE-02 (sở thích hồ sơ), FE-03 (đủ trạng thái bạn bè).
+ * Phạm vi: FE-01 (admin, tài khoản bị khóa), FE-02 (sở thích hồ sơ), FE-03 (đủ trạng thái bạn bè),
+ *         FE-29 (mã QR kết bạn cố định cho vài tài khoản).
  *
  * Ngoại lệ duy nhất ghi thẳng DB: BE không có API cấp quyền admin → `UPDATE user_accounts SET role='admin'`
  * qua `docker exec` vào container Postgres local (SEED_PG_CONTAINER). Không có docker thì bỏ qua bước này.
@@ -71,6 +72,16 @@ const FRIENDSHIPS = [
   { from: 'hoa', to: 'an', then: 'reject', note: 'Hoa → An bị từ chối: "Không thể kết bạn"' },
   // Giang: không có quan hệ với ai → dùng để test gửi lời mời mới
 ];
+
+/**
+ * FE-29: tài khoản mới chưa có mã QR cố định (GET /friends/public-handle → null) → bật sẵn cho:
+ *   giang: chưa có quan hệ với An → An quét mã của Giang để gửi lời mời qua QR
+ *   an:    để người khác quét mã của An, và test "đổi mã" / "tắt mã"
+ *   binh:  đã là bạn của An → quét mã thấy "Đã là bạn"
+ * Chi cố ý không bật → test trạng thái "chưa bật mã QR". QR tạm (qr-sessions) hết hạn sau vài phút nên không seed.
+ */
+const QR_HANDLE_USERS = ['giang', 'an', 'binh'];
+const APP_SCHEME = 'mobile'; // app.json → expo.scheme
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -171,6 +182,20 @@ async function ensurePreferences(user, tags) {
   console.log(`  ✓ ${user.name}: ${summary}`);
 }
 
+/** Giữ mã đang có (chạy lại không làm hỏng QR đã in/chụp); chưa có thì bật bằng rotate */
+async function ensurePublicHandle(user) {
+  const current = await api('GET', '/friends/public-handle', { token: user.token });
+  if (current.status >= 300) fail(`Mã QR ${user.key}`, current);
+  let handle = current.data.publicHandle;
+  const created = !handle;
+  if (created) {
+    const res = await api('POST', '/friends/public-handle/rotate', { token: user.token });
+    if (res.status >= 300) fail(`Bật mã QR ${user.key}`, res);
+    handle = res.data.publicHandle;
+  }
+  console.log(`  ${created ? '+' : '='} ${user.name}: ${APP_SCHEME}://friend/add?handle=${handle}`);
+}
+
 /**
  * BE không có API cấp quyền admin → UPDATE thẳng vào Postgres local qua docker (chỉ dữ liệu, không đụng code BE).
  * Trả true nếu tài khoản đã là admin. Role được BE đọc lại từ DB ở mỗi request → token đang có dùng được ngay.
@@ -221,6 +246,15 @@ async function ensureLocked(admin, target) {
   console.log('\nSở thích hồ sơ (FE-02)');
   for (const [key, tags] of Object.entries(PROFILE_PREFERENCES)) await ensurePreferences(users[key], tags);
 
+  console.log('\nMã QR kết bạn cố định (FE-29)');
+  for (const key of QR_HANDLE_USERS) await ensurePublicHandle(users[key]);
+  // BE giữ 1 bản ghi/cặp và không có API xóa → nếu đã test tay An ↔ Giang thì không gửi lời mời qua QR được nữa
+  const anGiang = await findFriendship(users.an, users.giang);
+  if (anGiang) {
+    console.log(`  ! An ↔ Giang đã là "${anGiang.status}" → quét mã Giang sẽ không gửi được lời mời.`);
+    console.log('    Muốn test lại: reset DB local, hoặc đổi `giang` trong USERS sang key mới (vd. giang2).');
+  }
+
   console.log('\nAdmin + khóa tài khoản (FE-01)');
   const isAdmin = ensureAdmin(users[ADMIN_KEY]);
   if (isAdmin) await ensureLocked(users[ADMIN_KEY], users[LOCKED_KEY]);
@@ -230,6 +264,7 @@ async function ensureLocked(admin, target) {
   console.log('Đăng nhập an.seed@example.com để thấy: 2 bạn bè, 1 lời mời đến, 1 lời mời đã gửi,');
   console.log('Hoa hiện "Không thể kết bạn", Giang chưa có quan hệ (thử gửi lời mời mới).');
   console.log('Hồ sơ: An có sở thích (cà phê, ăn uống: thích · xem phim: tránh), Chi chưa chọn sở thích.');
+  console.log('QR: An quét mã của Giang → gửi lời mời; quét mã của Bình → "Đã là bạn"; Chi chưa bật mã QR.');
   if (isAdmin) console.log(`${emailOf(ADMIN_KEY)} là admin · ${emailOf(LOCKED_KEY)} bị khóa (đăng nhập → báo bị khóa).`);
 })().catch((err) => {
   console.error(`\n[seed] Lỗi: ${err.message}`);

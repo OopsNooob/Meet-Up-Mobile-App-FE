@@ -212,9 +212,6 @@ export default function FriendQrScreen() {
           {handle.status === 'ready' && handle.handle !== null && (
             <>
               <QrCodeView value={deepLinks.friendAdd({ handle: handle.handle })} testID="friend-qr-handle" />
-              <Text style={[styles.handle, { color: colors.text }]} selectable>
-                @{handle.handle}
-              </Text>
               <Text style={[styles.text, { color: colors.subtext }]}>{t('friend_qr.handle_hint')}</Text>
               <View style={styles.actions}>
                 <Button
@@ -253,7 +250,6 @@ const styles = StyleSheet.create({
   card: { gap: spacing.md, alignItems: 'stretch' },
   countdown: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
   countdownText: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, fontVariant: ['tabular-nums'] },
-  handle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, textAlign: 'center' },
   text: { fontSize: fontSize.sm, textAlign: 'center', lineHeight: fontSize.sm * 1.4 },
   actions: { flexDirection: 'row', gap: spacing.sm },
   flex: { flex: 1 },

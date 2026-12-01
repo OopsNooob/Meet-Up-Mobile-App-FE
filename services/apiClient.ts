@@ -1,4 +1,5 @@
 import axios, { create, getAdapter, isAxiosError, type AxiosAdapter } from 'axios';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { toAppError, type AppError, type AppErrorCode } from '@/types/async';
 import type { LogoutReason } from '@/types/auth';
@@ -12,12 +13,28 @@ import { networkStatus } from './networkStatus';
  * - Lỗi luôn được chuẩn hóa thành `ApiError` (AppError + status) → dùng thẳng với ErrorState/AsyncView
  */
 
+const LOCAL_API_HOST = /^(https?:\/\/)(localhost|127\.0\.0\.1|10\.0\.2\.2)(?=[:/]|$)/;
+const PRIVATE_IPV4 = /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+
+/**
+ * Dev trên máy thật: `localhost`/`10.0.2.2` trong .env không trỏ tới máy tính → thay bằng IP LAN mà app
+ * đang dùng để tải bundle từ Metro (`hostUri`, vd. "192.168.1.77:8081"). Emulator cũng gọi được IP LAN.
+ * Bỏ qua khi build production, khi chạy tunnel (hostUri không phải IP LAN) hoặc khi .env đã ghi IP/domain thật.
+ */
+function resolveDevHost(url: string): string {
+  if (!__DEV__ || Platform.OS === 'web' || !LOCAL_API_HOST.test(url)) return url;
+  const metroHost = Constants.expoConfig?.hostUri?.split(':')[0];
+  return metroHost && PRIVATE_IPV4.test(metroHost) ? url.replace(LOCAL_API_HOST, `$1${metroHost}`) : url;
+}
+
 // Web chạy trong trình duyệt: không gọi được 10.0.2.2 (chỉ có trong Android emulator) và cần CORS
 // → dùng EXPO_PUBLIC_WEB_API_URL (proxy `npm run proxy:web`) nếu có
-export const API_BASE_URL =
+export const API_BASE_URL = resolveDevHost(
   (Platform.OS === 'web' ? process.env.EXPO_PUBLIC_WEB_API_URL : undefined) ??
-  process.env.EXPO_PUBLIC_API_URL ??
-  'http://10.0.2.2:3000/api/v1';
+    process.env.EXPO_PUBLIC_API_URL ??
+    'http://10.0.2.2:3000/api/v1',
+);
+if (__DEV__) console.log(`[api] ${API_BASE_URL}`);
 
 // TODO BE-01: đặt EXPO_PUBLIC_USE_MOCK_API=false khi backend auth sẵn sàng
 export const USE_MOCK_API = process.env.EXPO_PUBLIC_USE_MOCK_API !== 'false';

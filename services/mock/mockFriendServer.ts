@@ -100,11 +100,15 @@ const QR_SESSION_TTL_MS = 3 * 60_000;
 const QR_RATE_LIMIT = 5;
 const QR_RATE_WINDOW_MS = 60_000;
 
-/** userId → public handle (null/thiếu = đang tắt). Lan & Minh có sẵn mã để test: mobile://friend/add?handle=lan.tran */
+/** Handle/token của BE luôn là 43 ký tự [A-Za-z0-9_-] → mock giữ đúng định dạng để bắt lỗi validate sớm */
+const QR_ID_LENGTH = 43;
+const demoHandle = (name: string) => `demo-${name}-`.padEnd(QR_ID_LENGTH, '0');
+
+/** userId → public handle (thiếu = đang tắt). Lan có sẵn mã để test: mobile://friend/add?handle=demo-lan-000… (43 ký tự) */
 const publicHandles = new Map<string, string>([
-  ['u-lan', 'lan.tran'],
-  ['u-minh', 'minh.le'],
-  ['u-khoa', 'khoa.nguyen'],
+  ['u-lan', demoHandle('lan')],
+  ['u-minh', demoHandle('minh')],
+  ['u-khoa', demoHandle('khoa')],
 ]);
 type QrSession = { sessionId: string; token: string; userId: string; expiresAt: number; revoked: boolean };
 const qrSessions = new Map<string, QrSession>();
@@ -113,11 +117,18 @@ const qrHits = new Map<string, number[]>();
 function checkQrRate(userId: string, fail: Fail) {
   const now = Date.now();
   const hits = (qrHits.get(userId) ?? []).filter((at) => now - at < QR_RATE_WINDOW_MS);
-  if (hits.length >= QR_RATE_LIMIT) throw fail(429, 'FRIEND_QR_RATE_LIMITED');
+  if (hits.length >= QR_RATE_LIMIT) throw fail(429, 'RATE_LIMITED');
   qrHits.set(userId, [...hits, now]);
 }
 
 const randomPart = () => Math.random().toString(36).slice(2, 10);
+const randomQrId = () => {
+  let id = '';
+  while (id.length < QR_ID_LENGTH) id += randomPart();
+  return id.slice(0, QR_ID_LENGTH);
+};
+/** BE trả 404 FRIEND_USER_NOT_FOUND cho mọi trường hợp mã/phiên không dùng được (không lộ lý do) */
+const QR_UNAVAILABLE = 'FRIEND_USER_NOT_FOUND';
 
 function userIdByHandle(handle: string) {
   return [...publicHandles].find(([, h]) => h === handle)?.[0];
@@ -176,26 +187,27 @@ export function handleFriendRequest(
 
   if (path === '/friends/public-handle') {
     if (method === 'get') return { status: 200, data: { publicHandle: publicHandles.get(me.id) ?? null } };
-    if (method === 'post') {
-      checkQrRate(me.id, fail);
-      const handle = `${normalize(me.displayName).replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || 'user'}.${randomPart().slice(0, 4)}`;
-      publicHandles.set(me.id, handle);
-      return { status: 200, data: { publicHandle: handle } };
-    }
     if (method === 'delete') {
       publicHandles.delete(me.id);
       return { status: 204, data: undefined };
     }
   }
 
-  const handleMatch = /^\/friends\/public-handle\/([^/]+)$/.exec(path);
+  if (path === '/friends/public-handle/rotate' && method === 'post') {
+    checkQrRate(me.id, fail);
+    const handle = randomQrId();
+    publicHandles.set(me.id, handle);
+    return { status: 200, data: { publicHandle: handle } };
+  }
+
+  // Giống BE: xem trước mã của chính mình vẫn trả 200 (friendship null) — chỉ báo SELF_FRIENDSHIP lúc gửi
+  const handleMatch = /^\/friends\/qr-profiles\/([^/]+)$/.exec(path);
   if (handleMatch && method === 'get') {
     checkQrRate(me.id, fail);
     const handle = decodeURIComponent(handleMatch[1]);
     const ownerId = userIdByHandle(handle);
     const owner = ownerId ? entryOf(ownerId) : undefined;
-    if (!owner || owner.locked) throw fail(404, 'FRIEND_QR_NOT_FOUND');
-    if (owner.user.id === me.id) throw fail(400, 'SELF_FRIENDSHIP');
+    if (!owner || owner.locked) throw fail(404, QR_UNAVAILABLE);
     return {
       status: 200,
       data: { publicHandle: handle, displayName: owner.user.displayName, avatarUrl: owner.user.avatarUrl, friendship: relationOf(owner.user.id) },
@@ -206,7 +218,7 @@ export function handleFriendRequest(
     checkQrRate(me.id, fail);
     const session: QrSession = {
       sessionId: `qs-${randomPart()}`,
-      token: `qr_${randomPart()}${randomPart()}`,
+      token: randomQrId(),
       userId: me.id,
       expiresAt: Date.now() + QR_SESSION_TTL_MS,
       revoked: false,
@@ -214,24 +226,23 @@ export function handleFriendRequest(
     qrSessions.set(session.token, session);
     return {
       status: 201,
-      data: { sessionId: session.sessionId, qrUrl: `https://api.meetup.dev/friends/qr/${session.token}`, expiresAt: new Date(session.expiresAt).toISOString() },
+      data: { sessionId: session.sessionId, qrUrl: `https://app.example.com/friends/qr-sessions/${session.token}`, expiresAt: new Date(session.expiresAt).toISOString() },
     };
   }
 
-  const sessionProfileMatch = /^\/friends\/qr-sessions\/([^/]+)\/profile$/.exec(path);
-  if (sessionProfileMatch && method === 'get') {
+  // Cùng path: GET dùng token (xem trước), DELETE dùng sessionId (thu hồi)
+  const sessionMatch = /^\/friends\/qr-sessions\/([^/]+)$/.exec(path);
+  if (sessionMatch && method === 'get') {
     checkQrRate(me.id, fail);
-    const session = liveSession(decodeURIComponent(sessionProfileMatch[1]));
+    const session = liveSession(decodeURIComponent(sessionMatch[1]));
     const owner = session ? entryOf(session.userId) : undefined;
-    if (!session || !owner || owner.locked) throw fail(404, 'FRIEND_QR_NOT_FOUND');
-    if (session.userId === me.id) throw fail(400, 'SELF_FRIENDSHIP');
+    if (!session || !owner || owner.locked) throw fail(404, QR_UNAVAILABLE);
     return { status: 200, data: { displayName: owner.user.displayName, avatarUrl: owner.user.avatarUrl, friendship: relationOf(owner.user.id) } };
   }
 
-  const sessionMatch = /^\/friends\/qr-sessions\/([^/]+)$/.exec(path);
   if (sessionMatch && method === 'delete') {
     const session = [...qrSessions.values()].find((q) => q.sessionId === decodeURIComponent(sessionMatch[1]) && q.userId === me.id);
-    if (!session) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    if (!session) throw fail(404, QR_UNAVAILABLE);
     session.revoked = true;
     return { status: 204, data: undefined };
   }
@@ -242,15 +253,15 @@ export function handleFriendRequest(
     const targetId = body.recipientPublicHandle
       ? userIdByHandle(String(body.recipientPublicHandle))
       : liveSession(String(body.qrSessionToken))?.userId;
-    if (!targetId) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    if (!targetId) throw fail(404, QR_UNAVAILABLE);
     if (targetId === me.id) throw fail(400, 'SELF_FRIENDSHIP');
     const target = entryOf(targetId);
-    if (!target || target.locked) throw fail(404, 'FRIEND_QR_NOT_FOUND');
+    if (!target || target.locked) throw fail(404, QR_UNAVAILABLE);
     const row = findRow(me.id, targetId);
-    if (row && row.status !== 'rejected') throw fail(409, 'FRIENDSHIP_ALREADY_EXISTS');
+    // Giống BE: 1 bản ghi/cặp, kể cả rejected → không gửi lại được
+    if (row) throw fail(409, 'FRIENDSHIP_ALREADY_EXISTS');
     const now = new Date().toISOString();
-    if (row) Object.assign(row, { id: nextId(), requestedBy: me.id, status: 'pending', requestedAt: now, respondedAt: undefined });
-    else rows.push({ id: nextId(), ...seedPair(me.id, targetId), requestedBy: me.id, status: 'pending', requestedAt: now });
+    rows.push({ id: nextId(), ...seedPair(me.id, targetId), requestedBy: me.id, status: 'pending', requestedAt: now });
     return { status: 201, data: { status: 'pending', requestedAt: now } };
   }
 
