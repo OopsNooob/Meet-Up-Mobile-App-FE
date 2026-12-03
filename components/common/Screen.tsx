@@ -1,7 +1,6 @@
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -9,6 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { HeaderHeightContext } from 'expo-router/react-navigation';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import { spacing } from '@/theme';
@@ -38,6 +38,8 @@ export function Screen({
 }: ScreenProps) {
   const { colors } = useTheme();
   const padding = padded ? styles.padded : undefined;
+  // Màn nằm dưới header của Stack → bù chiều cao header (gồm status bar) để phần đẩy lên vừa khít bàn phím
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
 
   const body = scroll ? (
     <ScrollView
@@ -54,8 +56,9 @@ export function Screen({
 
   return (
     <SafeAreaView testID={testID} edges={edges} style={[styles.flex, { backgroundColor: colors.background }]}>
+      {/* Android edge-to-edge (SDK 57) không tự co cửa sổ khi mở bàn phím → cần behavior trên cả 2 nền tảng */}
       {keyboardAvoiding ? (
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={headerHeight}>
           {body}
           {footer && <View style={[styles.footer, { borderTopColor: colors.divider }]}>{footer}</View>}
         </KeyboardAvoidingView>

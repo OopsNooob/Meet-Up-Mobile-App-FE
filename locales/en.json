@@ -118,7 +118,9 @@
     },
     "action": {
       "edit": "Edit",
-      "cancel": "Cancel meetup"
+      "cancel": "Cancel meetup",
+      "leave": "Leave meetup",
+      "finish": "Finish meetup"
     },
     "cancel_confirm": {
       "title": "Cancel meetup?",
@@ -134,7 +136,9 @@
     "toast": {
       "created": "Meetup created and invitations sent",
       "updated": "Changes saved",
-      "cancelled": "Meetup cancelled"
+      "cancelled": "Meetup cancelled",
+      "left": "You left \"{{title}}\"",
+      "finished": "Meetup finished"
     },
     "list": {
       "empty_description": "Create a meetup and invite friends to pick a place together.",
@@ -159,7 +163,11 @@
       "invitee_not_friend": "Someone you invited is no longer your friend.",
       "partial_saved": "Some changes were saved, the rest failed:",
       "invitation_closed": "This meetup has changed (cancelled, finalized or past the response deadline), so you can no longer respond. The latest details have been reloaded.",
-      "vote_closed": "Voting has closed or the meetup was just finalized/cancelled. Reloaded the latest info."
+      "vote_closed": "Voting has closed or the meetup was just finalized/cancelled. Reloaded the latest info.",
+      "leave_unavailable": "You cannot leave right now: the meetup is finalized, cancelled or finished, or you are no longer in it. Reloaded the latest info.",
+      "finish_unavailable": "Only a finalized meetup whose scheduled time has passed can be finished. Reloaded the latest info.",
+      "draft_expired": "The AI draft expired or your preferences just changed. Please start again.",
+      "draft_unavailable": "The AI draft can’t be confirmed right now. You can still choose and save manually."
     },
     "invitation": {
       "accept": "Accept",
@@ -232,7 +240,41 @@
       "discard_title": "Discard changes?",
       "discard_message": "The preferences you picked haven't been saved to this meetup.",
       "discard_confirm": "Discard",
-      "keep_editing": "Keep editing"
+      "keep_editing": "Keep editing",
+      "budget": {
+        "title": "Your budget",
+        "placeholder": "e.g. 150,000",
+        "hint": "The most you want to spend yourself (VND). Leave empty for no limit.",
+        "too_large": "This amount is too large.",
+        "none": "No budget set.",
+        "value": "Up to {{amount}} ₫"
+      },
+      "ai": {
+        "title": "Let AI fill it in",
+        "description": "Describe where you want to go and how much to spend. AI only fills the form — review it and tap Save yourself.",
+        "start": "Start with AI",
+        "placeholder": "e.g. a quiet coffee place, no movies, up to 100k",
+        "send": "Send",
+        "skip_budget": "Skip budget",
+        "restart": "Start over",
+        "error_title": "AI couldn’t reply",
+        "expired": "The AI session expired or your preferences changed. Tap \"Start with AI\" to try again.",
+        "proposal_title": "Filled in the form below",
+        "proposal_message": "Review your preferences and budget, edit if needed, then tap Save. You can keep chatting to refine it.",
+        "save_draft_lost": "The AI draft is no longer valid. Your form is unchanged — tap Save again to save it.",
+        "fallback": {
+          "disabled_title": "The AI assistant is turned off",
+          "disabled_message": "Please choose your preferences and budget manually below.",
+          "rate_limited_title": "You’ve used AI too often",
+          "rate_limited_message": "Try again in a few minutes, or choose manually below.",
+          "turn_limit_title": "No more turns in this session",
+          "turn_limit_message": "Choose manually below, or tap Start over.",
+          "unsupported_constraint_title": "AI can’t handle that request yet",
+          "unsupported_constraint_message": "Please pick from the available preferences below.",
+          "unavailable_title": "AI is unavailable right now",
+          "unavailable_message": "Choose manually below, or try Start over later."
+        }
+      }
     },
     "vote": {
       "no_run_title": "No recommendations to vote on yet",
@@ -282,7 +324,20 @@
         "not_open_message": "This meetup is not in the place-choosing stage yet."
       },
       "badge_tied": "Tied"
-    }
+    },
+    "leave_confirm": {
+      "title": "Leave meetup?",
+      "message": "You will leave \"{{title}}\" and can no longer see it. To rejoin, the organizer has to invite you again.",
+      "confirm": "Leave",
+      "keep": "Stay"
+    },
+    "finish_confirm": {
+      "title": "Finish meetup?",
+      "message": "\"{{title}}\" will be marked as done and moved to History. This cannot be undone.",
+      "confirm": "Finish",
+      "keep": "Not yet"
+    },
+    "finish_hint": "You can finish after the scheduled time ({{time}})."
   },
   "fe2": {
     "common": {
@@ -1406,7 +1461,7 @@
     "expired_title": "Invite link expired",
     "expired_message": "Create a new link if you still want to invite more people.",
     "too_late_title": "Can't create an invite link",
-    "too_late_message": "It's too close to the meetup time to create more invite links.",
+    "too_late_message": "The invitation deadline has passed, so no more invite links can be created.",
     "loading": "Checking invite link...",
     "preview_kicker": "You're invited to",
     "link_valid_until": "Link valid until {{time}}",
@@ -1487,6 +1542,7 @@
       "open_reports": "Open reports"
     },
     "health": {
+      "title": "System status",
       "ready": "Services healthy",
       "not_ready": "Services not ready",
       "unreachable": "Couldn't check"
@@ -1505,11 +1561,19 @@
       "lock_message": "The user is signed out immediately and cannot sign in again until unlocked.",
       "unlock_title": "Unlock {{name}}?",
       "unlock_message": "The user can sign in and use the app normally again.",
-      "reason_label": "Reason for locking (shown to the user)",
-      "reason_placeholder": "e.g. Spamming friend requests",
-      "reason_hint": "At least {{min}} characters · {{count}}/{{max}}",
+      "reason_label": "Reason for locking (optional)",
+      "reason_hint": "Optional, leave empty to use the default reason · {{count}}/{{max}}",
+      "reason_default": "Violated the MeetUp terms of use",
       "toast_locked": "Locked {{name}}",
-      "toast_unlocked": "Unlocked {{name}}"
+      "toast_unlocked": "Unlocked {{name}}",
+      "search_only_title": "Only active accounts are listed",
+      "search_only_message": "Locked accounts are not shown here. Accounts you lock are listed under \"Locked on this device\" below so you can unlock them.",
+      "locked_here_title": "Locked on this device ({{count}})",
+      "locked_here_empty": "You haven't locked any accounts from this device.",
+      "unlock_by_id_title": "Unlock by ID",
+      "unlock_by_id_label": "Account ID",
+      "unlock_by_id_hint": "For accounts locked from another device or by another admin.",
+      "unlock_by_id_invalid": "Invalid ID format"
     },
     "reports": {
       "filter_label": "Filter reports",

@@ -67,6 +67,14 @@ export const MEETUP_ERROR_CODES = [
   'not_member',
   'invitation_closed',
   'vote_closed',
+  /** FE-07: rời meetup bị từ chối — meetup đã chốt/hủy/kết thúc, hoặc mình không còn là thành viên đã tham gia */
+  'leave_unavailable',
+  /** FE-07: kết thúc meetup bị từ chối — chưa chốt địa điểm hoặc chưa đến giờ hẹn */
+  'finish_unavailable',
+  /** FE-09: bản nháp AI hết hạn / đã dùng / sở thích vừa đổi ở nơi khác → bắt đầu bản nháp mới */
+  'draft_expired',
+  /** FE-09: BE tạm không xác nhận được bản nháp AI (503) → vẫn lưu thủ công được */
+  'draft_unavailable',
 ] as const;
 export type MeetupErrorCode = (typeof MEETUP_ERROR_CODES)[number];
 

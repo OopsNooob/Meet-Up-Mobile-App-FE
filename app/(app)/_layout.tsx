@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ConnectivityBanner } from '@/components/common';
 import { useTheme } from '@/hooks/useTheme';
+import { ADMIN_DIRECTORY_API_ENABLED } from '@/services/adminService';
 import { selectIsAdmin, useAuthStore } from '@/store/useAuthStore';
 import { fontWeight } from '@/theme';
 
@@ -61,7 +62,10 @@ export default function AppLayout() {
 
         <Stack.Protected guard={isAdmin}>
           <Stack.Screen name="admin/users" options={{ title: t('screens.admin_users') }} />
-          <Stack.Screen name="admin/reports" options={{ title: t('screens.admin_reports') }} />
+          {/* BE chưa có /admin/reports → chỉ mở màn Báo cáo khi dùng mock. TODO BE-19 */}
+          <Stack.Protected guard={ADMIN_DIRECTORY_API_ENABLED}>
+            <Stack.Screen name="admin/reports" options={{ title: t('screens.admin_reports') }} />
+          </Stack.Protected>
         </Stack.Protected>
 
         <Stack.Screen name="dev/components" options={{ title: t('screens.dev_components') }} />

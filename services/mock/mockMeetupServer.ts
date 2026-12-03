@@ -96,6 +96,8 @@ let rows: Row[] = [
   // FE-12: vote xong thì người tạo vừa chốt (409) để test refetch + khóa
   seedMeetup('m-vote-race', 'u-lan', 'Lẩu tối #voterace', 'choosing', 44, [['u1', 'accepted'], ['u-minh', 'accepted']]),
   seedMeetup('m-pref-locked', 'u-lan', 'Đi dạo hồ (đã chốt)', 'selected', 20, [['u1', 'accepted'], ['u-minh', 'accepted']]),
+  // FE-07: mình tạo, đã chốt và đã qua giờ hẹn → nút "Kết thúc meetup" bấm được
+  seedMeetup('m-finish', 'u1', 'Ăn sáng (đã tới giờ)', 'selected', -1, [['u-lan', 'accepted']]),
 ];
 
 // ─── FE-09: sở thích tạm thời theo meetup (meetup_participant_preferences) ─────────
@@ -139,6 +141,159 @@ function preferenceTags(userId: string, meetupId: string): { explicit: boolean; 
   };
 }
 
+// ─── FE-09: AI draft (POST .../preferences/suggest) — đoán theo từ khóa thay cho Gemini ─────────
+// "#aioff" trong tên meetup → giả lập BE tắt AI (manual_fallback / disabled).
+
+type MockDraft = {
+  id: string;
+  userId: string;
+  meetupId: string;
+  revision: number;
+  turns: number;
+  preferences: { activityTagId: number; level: PreferenceLevel }[];
+  budgetVnd: number | null;
+  budgetAction: 'keep' | 'set' | 'clear';
+  budgetAsked: boolean;
+  changed: boolean;
+  consumed: boolean;
+  expiresAt: number;
+};
+const mockDrafts = new Map<string, MockDraft>();
+const DRAFT_TTL_MS = 15 * 60 * 1000;
+const AVOID_WORDS = /(không|ko|tránh|ghét|né)\s*(muốn\s*)?(đi\s*)?$/i;
+
+function parseMockBudget(message: string): number | null {
+  const match = /(\d+(?:[.,]\d+)?)\s*(k|nghìn|ngàn|tr|triệu|đ|vnd)?/i.exec(message);
+  if (!match) return null;
+  const amount = Number(match[1].replace(',', '.'));
+  const unit = (match[2] ?? '').toLowerCase();
+  if (unit === 'k' || unit === 'nghìn' || unit === 'ngàn') return Math.round(amount * 1000);
+  if (unit === 'tr' || unit === 'triệu') return Math.round(amount * 1_000_000);
+  return Math.round(amount < 1000 ? amount * 1000 : amount);
+}
+
+function renderMockDraft(draft: MockDraft, mode: 'clarification' | 'proposal' | 'manual_fallback', clarification: string, reason?: string) {
+  const replies: Record<string, string> = {
+    none: 'Bạn xem lại sở thích và ngân sách bên dưới, chỉnh sửa nếu cần rồi xác nhận nhé.',
+    activity: 'Bạn muốn ăn uống, cà phê, xem phim hay một hoạt động khác?',
+    budget: 'Bạn muốn chi tối đa bao nhiêu VND cho riêng mình? Bạn cũng có thể bỏ qua ngân sách.',
+  };
+  return {
+    schemaVersion: 2 as const,
+    suggestionId: draft.id,
+    revision: draft.revision,
+    expiresAt: new Date(draft.expiresAt).toISOString(),
+    mode,
+    readyToConfirm: mode === 'proposal',
+    saved: false as const,
+    replyText:
+      mode === 'manual_fallback' ? 'Bạn có thể tiếp tục bằng cách chọn sở thích và ngân sách thủ công.' : (replies[clarification] ?? replies.none),
+    preferences: draft.preferences,
+    effectivePreferences: draft.preferences,
+    budgetVnd: draft.budgetVnd,
+    budgetAction: draft.budgetAction,
+    clarification,
+    ...(reason ? { fallbackReason: reason } : {}),
+    availableTags: getMockActivityTags().map(({ id, code, displayName }) => ({ activityTagId: id, tagCode: code, displayName })),
+    ...(mode === 'proposal'
+      ? {
+          confirmation: {
+            preferences: draft.preferences,
+            ...(draft.budgetAction !== 'keep' ? { budgetVnd: draft.budgetVnd } : {}),
+            aiSuggestionId: draft.id,
+            aiSuggestionRevision: draft.revision,
+          },
+        }
+      : {}),
+  };
+}
+
+function handleMockSuggest(
+  row: Row,
+  me: UserDto,
+  body: Record<string, unknown>,
+  fail: Fail,
+) {
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
+  const suggestionId = typeof body.suggestionId === 'string' ? body.suggestionId : undefined;
+  const revision = typeof body.revision === 'number' ? body.revision : undefined;
+  if ((suggestionId === undefined) !== (revision === undefined) || (body.skipBudget && (message || !suggestionId))) {
+    throw fail(400, 'INVALID_INPUT');
+  }
+  if (!['inviting', 'choosing'].includes(row.status)) throw fail(409, 'MEETUP_NOT_EDITABLE');
+
+  const current = preferenceTags(me.id, row.id);
+  const fresh = (): MockDraft => ({
+    id: generateUuidV4(),
+    userId: me.id,
+    meetupId: row.id,
+    revision: 0,
+    turns: 0,
+    preferences: current.explicit ? current.tags.map(({ activityTagId, level }) => ({ activityTagId, level })) : [],
+    budgetVnd: current.budgetVnd,
+    budgetAction: 'keep',
+    budgetAsked: false,
+    changed: false,
+    consumed: false,
+    expiresAt: Date.now() + DRAFT_TTL_MS,
+  });
+
+  if (row.title.includes('#aioff')) return renderMockDraft(fresh(), 'manual_fallback', 'activity', 'disabled');
+
+  if (!suggestionId) {
+    const draft = fresh();
+    mockDrafts.set(draft.id, draft);
+    return renderMockDraft(draft, 'clarification', 'activity');
+  }
+  const draft = mockDrafts.get(suggestionId);
+  if (!draft || draft.userId !== me.id || draft.meetupId !== row.id || draft.expiresAt <= Date.now()) {
+    throw fail(404, 'PREFERENCE_DRAFT_NOT_FOUND');
+  }
+  if (draft.revision !== revision || draft.consumed) throw fail(409, 'PREFERENCE_DRAFT_CONFLICT');
+
+  if (draft.turns >= 5) {
+    draft.revision++;
+    return renderMockDraft(draft, 'manual_fallback', 'activity', 'turn_limit');
+  }
+  if (body.skipBudget) {
+    draft.revision++;
+    draft.budgetVnd = current.budgetVnd;
+    draft.budgetAction = 'keep';
+    draft.budgetAsked = true;
+    return draft.changed ? renderMockDraft(draft, 'proposal', 'none') : renderMockDraft(draft, 'clarification', 'activity');
+  }
+  if (!message) return renderMockDraft(draft, draft.changed ? 'proposal' : 'clarification', draft.changed ? 'none' : 'activity');
+
+  draft.turns++;
+  draft.revision++;
+  const lower = message.toLowerCase();
+  const byTag = new Map(draft.preferences.map((p) => [p.activityTagId, p.level]));
+  for (const tag of getMockActivityTags()) {
+    const words = [tag.code, tag.displayName].filter(Boolean).map((w) => String(w).toLowerCase());
+    const index = words.map((w) => lower.indexOf(w)).find((i) => i >= 0);
+    if (index === undefined) continue;
+    byTag.set(tag.id, AVOID_WORDS.test(lower.slice(Math.max(0, index - 16), index)) ? 'avoid' : 'high');
+    draft.changed = true;
+  }
+  draft.preferences = [...byTag].map(([activityTagId, level]) => ({ activityTagId, level }));
+  const budget = parseMockBudget(lower);
+  if (budget !== null) {
+    draft.budgetVnd = budget;
+    draft.budgetAction = 'set';
+    draft.budgetAsked = true;
+    draft.changed = true;
+  } else if (/không giới hạn|bỏ qua/.test(lower)) {
+    draft.budgetAsked = true;
+  }
+
+  if (draft.preferences.length === 0) return renderMockDraft(draft, 'clarification', 'activity');
+  if (!draft.budgetAsked) {
+    draft.budgetAsked = true;
+    return renderMockDraft(draft, 'clarification', 'budget');
+  }
+  return renderMockDraft(draft, 'proposal', 'none');
+}
+
 function isValidMeetupPreferenceBody(body: Record<string, unknown>): body is SetMeetupPreferencesRequest & Record<string, unknown> {
   const catalogIds = new Set(getMockActivityTags().map((t) => t.id));
   return (
@@ -164,7 +319,7 @@ export const isMockMeetupPath = (path: string) =>
   /^\/meetups\/[^/]+\/invite-links(\/[^/]+)?$/.test(path) ||
   /^\/meetup-invites\/[^/]+\/(preview|accept)$/.test(path) ||
   /^\/favorites\/places(\/[^/]+)?$/.test(path) ||
-  /^\/meetups\/[^/]+(\/cancel|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?|\/preferences(\/summary)?)?$/.test(path) ||
+  /^\/meetups\/[^/]+(\/cancel|\/leave|\/finish|\/participants(\/[^/]+)?|\/invitations(\/(accept|reject))?|\/preferences(\/summary)?)?$/.test(path) ||
   /^\/meetups\/[^/]+\/(recommendations\/candidates|recommendation-runs(\/[^/]+(\/(vote|finalize|impressions|feedback-events|ai-explanations))?)?)$/.test(path);
 
 // ─── FE-12: run gợi ý + vote + chốt (mock tối thiểu, đủ cho màn Gợi ý FE2 và màn Vote) ─────────
@@ -392,7 +547,7 @@ function handleInviteLinkRequest(
   if (!linkId && method === 'post') {
     const req = body as unknown as CreateMeetupInviteLinkRequest;
     const expires = new Date(req.expiresAt ?? '').getTime();
-    if (!Number.isFinite(expires) || expires <= Date.now() || expires > new Date(row.scheduledAt).getTime()) {
+    if (!Number.isFinite(expires) || expires <= Date.now() || expires > new Date(row.invitationDeadlineAt).getTime()) {
       throw fail(400, 'MEETUP_INVITE_LINK_INVALID_EXPIRY');
     }
     if (req.revokePrevious) {
@@ -521,7 +676,7 @@ export function handleMeetupRequest(
   config: InternalAxiosRequestConfig,
   fail: Fail,
 ): { status: number; data: unknown } | null {
-  const isMember = (row: Row) => row.participants.some((p) => p.userId === me.id && p.status !== 'removed');
+  const isMember = (row: Row) => row.participants.some((p) => p.userId === me.id && p.status !== 'removed' && p.status !== 'left');
   const touch = (row: Row) => (row.updatedAt = new Date().toISOString());
 
   if (path.startsWith('/favorites/')) return handleFavoriteRequest(method, path, body, me, fail);
@@ -669,6 +824,8 @@ export function handleMeetupRequest(
       return { status: 200, data };
     }
 
+    if (targetUserId === 'suggest' && method === 'post') return { status: 200, data: handleMockSuggest(row, me, body, fail) };
+
     if (targetUserId) return null;
     const respond = (): MeetupMemberPreferenceResponse => {
       const { explicit, tags, budgetVnd } = preferenceTags(me.id, row.id);
@@ -686,15 +843,35 @@ export function handleMeetupRequest(
       if (row.status === 'cancelled') throw fail(409, 'MEETUP_CANCELLED');
       if (!EDITABLE.includes(row.status)) throw fail(409, 'MEETUP_FINALIZED');
       if (!isValidMeetupPreferenceBody(body)) throw fail(400, 'VALIDATION_ERROR');
+      if (body.aiSuggestionId !== undefined) {
+        const draft = mockDrafts.get(String(body.aiSuggestionId));
+        if (!draft || draft.consumed || draft.revision !== body.aiSuggestionRevision || draft.expiresAt <= Date.now()) {
+          throw fail(409, 'PREFERENCE_DRAFT_CONFLICT');
+        }
+        draft.consumed = true;
+      }
       const byTag = new Map(body.preferences.map((p) => [p.activityTagId, p.level]));
+      // Giống BE: không gửi budgetVnd = giữ nguyên, null = xóa
+      const previousBudget = meetupPreferences.get(preferenceKey(row.id, me.id))?.budgetVnd ?? null;
       meetupPreferences.set(preferenceKey(row.id, me.id), {
         tags: [...byTag].map(([activityTagId, level]) => ({ activityTagId, level })),
-        budgetVnd: typeof body.budgetVnd === 'number' ? body.budgetVnd : null,
+        budgetVnd: body.budgetVnd === undefined ? previousBudget : body.budgetVnd,
         updatedAt: new Date().toISOString(),
       });
       return { status: 200, data: respond() };
     }
     return null;
+  }
+
+  // FE-07: giống BE — người tạo phải hủy thay vì rời, chỉ accepted rời được, chỉ khi meetup còn inviting/choosing
+  if (sub === 'leave' && method === 'post') {
+    if (row.organizerId === me.id) throw fail(403, 'MEETUP_FORBIDDEN');
+    if (!EDITABLE.includes(row.status)) throw fail(409, 'MEETUP_NOT_EDITABLE');
+    const mine = row.participants.find((p) => p.userId === me.id);
+    if (!mine || mine.status !== 'accepted') throw fail(409, 'MEETUP_MEMBER_CONFLICT');
+    Object.assign(mine, { status: 'left', leftAt: new Date().toISOString() });
+    touch(row);
+    return { status: 200, data: row };
   }
 
   if (row.organizerId !== me.id) {
@@ -707,6 +884,17 @@ export function handleMeetupRequest(
     if (!CANCELLABLE.includes(row.status)) throw fail(409, 'MEETUP_NOT_EDITABLE');
     row.status = 'cancelled';
     row.cancelledAt = new Date().toISOString();
+    touch(row);
+    return { status: 200, data: row };
+  }
+
+  // FE-07: chỉ meetup đã chốt và đã tới giờ hẹn
+  if (sub === 'finish' && method === 'post') {
+    if (row.status !== 'selected' || new Date(row.scheduledAt).getTime() > Date.now()) {
+      throw fail(409, 'MEETUP_INVALID_TRANSITION');
+    }
+    row.status = 'finished';
+    row.finishedAt = new Date().toISOString();
     touch(row);
     return { status: 200, data: row };
   }

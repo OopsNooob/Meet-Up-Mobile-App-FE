@@ -7,6 +7,7 @@ import { AsyncView, Avatar, Button, Card, ConfirmDialog, Screen } from '@/compon
 import { PreferenceSummary } from '@/components/profile/PreferenceSummary';
 import { routes } from '@/constants/routes';
 import { useTheme } from '@/hooks/useTheme';
+import { ADMIN_DIRECTORY_API_ENABLED } from '@/services/adminService';
 import { useAppStore } from '@/store/useAppStore';
 import { selectIsAdmin, useAuthStore } from '@/store/useAuthStore';
 import { useProfileStore } from '@/store/useProfileStore';
@@ -39,7 +40,8 @@ export default function ProfileTab() {
   ];
   const adminLinks: MenuLink[] = [
     { label: t('screens.admin_users'), href: routes.adminUsers },
-    { label: t('screens.admin_reports'), href: routes.adminReports },
+    // BE chưa có /admin/reports → ẩn khi dùng BE thật. TODO BE-19
+    ...(ADMIN_DIRECTORY_API_ENABLED ? [{ label: t('screens.admin_reports'), href: routes.adminReports }] : []),
   ];
   const devLinks: MenuLink[] = [
     { label: t('screens.dev_components'), href: routes.devComponents },
