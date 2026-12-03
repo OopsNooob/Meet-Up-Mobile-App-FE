@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Ban, Flag, Info, Lock, RotateCcw, Save, ShieldCheck, Sparkles, UserRound, type LucideIcon } from 'lucide-react-native';
+import { Ban, Flag, Info, Lock, RotateCcw, Save, ShieldCheck, Sparkles, UserRound, Wallet, type LucideIcon } from 'lucide-react-native';
 import {
   Button,
   Card,
@@ -13,9 +13,11 @@ import {
   Screen,
   StatusLabel,
   TagLevelPicker,
+  TextField,
   useToast,
 } from '@/components/common';
 import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
+import { PreferenceAiAssistant } from '@/components/meetup/PreferenceAiAssistant';
 import { PreferenceSummary } from '@/components/profile/PreferenceSummary';
 import { getPreferenceLockReason, getMyMember, type PreferenceLockReason } from '@/constants/meetup';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
@@ -23,18 +25,30 @@ import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { useMeetupRealtime } from '@/hooks/useMeetupRealtime';
 import { loadProfilePrefill, useMyMeetupPreference, type MyMeetupPreferenceData } from '@/hooks/useMyMeetupPreference';
 import { useTheme } from '@/hooks/useTheme';
-import { meetupPreferenceService, toPreferenceError } from '@/services/meetupPreferenceService';
+import { MAX_BUDGET_VND, meetupPreferenceService, toPreferenceError } from '@/services/meetupPreferenceService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { MeetupDetail, MeetupError, MeetupStatus } from '@/types/meetup';
-import type { ActivityTag, PreferenceSelection } from '@/types/preference';
+import type { ActivityTag, PreferenceDraft, PreferenceDraftLink, PreferenceSelection } from '@/types/preference';
 import { getMeetupErrorMessage } from '@/utils/meetup';
-import { fromSelection, isSameSelection, toMeetupPreferenceInputs, toSelection } from '@/utils/preferences';
+import {
+  draftToSelection,
+  formatBudgetVnd,
+  fromSelection,
+  isSameSelection,
+  parseBudgetInput,
+  toMeetupPreferenceInputs,
+  toSelection,
+} from '@/utils/preferences';
+
+/** Đủ chữ số cho MAX_BUDGET_VND (10 số) — chặn nhập dài hơn để Number() không mất chính xác */
+const MAX_BUDGET_DIGITS = String(MAX_BUDGET_VND).length;
 
 /**
- * FE-09 — sở thích tạm thời của mình cho MỘT meetup.
+ * FE-09 — sở thích tạm thời + ngân sách của mình cho MỘT meetup.
  * Lưu vào MeetupMemberPreference (`PUT /meetups/:id/preferences`), không bao giờ gọi API sửa hồ sơ.
  * State form nằm trong màn này (useState), tách hẳn khỏi `useProfileStore`.
+ * Trợ lý AI (`PreferenceAiAssistant`) chỉ điền vào form; người dùng tự bấm Lưu.
  */
 export default function MeetupPreferencesScreen() {
   const { meetupId } = useLocalSearchParams<MeetupRouteParams>();
@@ -140,6 +154,11 @@ function PreferenceForm({
   const [hasExplicit, setHasExplicit] = useState(data.preference.hasExplicitMeetupPreference);
   /** Đang hiển thị bản điền sẵn từ hồ sơ (chưa lưu vào meetup) */
   const [fromProfile, setFromProfile] = useState(data.origin === 'profile_prefill');
+  /** Ngân sách đã lưu trên server — mốc so sánh như `baseline` */
+  const [baselineBudget, setBaselineBudget] = useState<number | null>(data.preference.budgetVnd);
+  const [budgetText, setBudgetText] = useState(() => formatBudgetVnd(data.preference.budgetVnd));
+  /** Form đang mang bản nháp AI → gửi kèm khi lưu */
+  const [draftLink, setDraftLink] = useState<PreferenceDraftLink | null>(null);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -149,10 +168,12 @@ function PreferenceForm({
   const allowLeaveRef = useRef(false);
   const leaveRef = useRef<(() => void) | null>(null);
 
-  const changed = !isSameSelection(selection, baseline);
+  const budget = parseBudgetInput(budgetText);
+  const budgetError = budget !== null && budget > MAX_BUDGET_VND ? t('meetup.preferences.budget.too_large') : null;
+  const changed = !isSameSelection(selection, baseline) || budget !== baselineBudget;
   // Bị khóa thì không còn gì "chưa lưu" để cảnh báo
   const dirty = editable && changed;
-  const canSave = editable && !saving && !resetting && (changed || !hasExplicit);
+  const canSave = editable && !saving && !resetting && !budgetError && (changed || !hasExplicit);
 
   useEffect(
     () =>
@@ -175,8 +196,33 @@ function PreferenceForm({
     setSubmitError(null);
   };
 
+  const updateBudget = (text: string) => {
+    const digits = text.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, MAX_BUDGET_DIGITS);
+    setBudgetText(digits === '' ? '' : formatBudgetVnd(Number(digits)));
+    setSubmitError(null);
+  };
+
+  /** AI đã đủ thông tin → điền vào form (chưa lưu). `preferences: []` = giữ mặc định hồ sơ → không đụng phần tag. */
+  const applyDraft = (draft: PreferenceDraft) => {
+    const merged = [...tags];
+    for (const tag of draft.availableTags) {
+      const existing = merged.findIndex((item) => item.code === tag.code);
+      if (existing === -1) merged.push(tag);
+      else if (merged[existing].id === undefined) merged[existing] = { ...merged[existing], id: tag.id };
+    }
+    setTags(merged);
+    if (draft.preferences.length > 0) {
+      updateSelection(draftToSelection(draft.preferences, merged));
+      setFromProfile(false);
+    }
+    if (draft.budgetAction === 'set') setBudgetText(formatBudgetVnd(draft.budgetVnd));
+    if (draft.budgetAction === 'clear') setBudgetText('');
+    setDraftLink({ suggestionId: draft.suggestionId, revision: draft.revision });
+    setSubmitError(null);
+  };
+
   const save = async () => {
-    if (savingRef.current || !editable) return;
+    if (savingRef.current || !editable || budgetError) return;
     const { inputs, missing } = toMeetupPreferenceInputs(selection, tags);
     if (missing.length > 0) {
       setSubmitError(t('meetup.preferences.tags_unavailable'));
@@ -186,8 +232,11 @@ function PreferenceForm({
     setSaving(true);
     setSubmitError(null);
     try {
-      const result = await meetupPreferenceService.saveMine(meetup.id, inputs, data.preference.budgetVnd);
+      const result = await meetupPreferenceService.saveMine(meetup.id, inputs, budget, draftLink);
       const savedSelection = toSelection(result.tags);
+      setBaselineBudget(result.budgetVnd);
+      setBudgetText(formatBudgetVnd(result.budgetVnd));
+      setDraftLink(null);
       setTags((prev) => {
         const known = new Set(prev.map((tag) => tag.code));
         return [
@@ -206,6 +255,12 @@ function PreferenceForm({
       setSaved(true);
     } catch (err) {
       const error = toPreferenceError(err);
+      if (error.meetupCode === 'draft_expired' || error.meetupCode === 'draft_unavailable') {
+        // Bản nháp AI không còn dùng được — form vẫn giữ nguyên, lưu lại sẽ là lưu thủ công
+        setDraftLink(null);
+        setSubmitError(t('meetup.preferences.ai.save_draft_lost'));
+        return;
+      }
       const message = getMeetupErrorMessage(t, error);
       toast.show(message, { tone: 'danger' });
       if (error.meetupCode === 'not_editable' || error.meetupCode === 'not_member' || error.meetupCode === 'meetup_not_found') {
@@ -250,6 +305,7 @@ function PreferenceForm({
   return (
     <Screen
       scroll
+      keyboardAvoiding
       footer={
         editable ? (
           <Button
@@ -303,6 +359,16 @@ function PreferenceForm({
         <InlineAlert tone="warning" icon={Sparkles} title={t('meetup.preferences.not_set_title')} message={t('meetup.preferences.not_set_message')} />
       )}
 
+      {editable && (
+        <PreferenceAiAssistant
+          meetupId={meetup.id}
+          disabled={saving || resetting}
+          onProposal={applyDraft}
+          onSessionReset={() => setDraftLink(null)}
+          onStaleState={onStaleState}
+        />
+      )}
+
       <Card style={styles.card}>
         <View style={styles.sourceRow}>
           {hasExplicit ? (
@@ -324,6 +390,33 @@ function PreferenceForm({
         )}
 
         <Text style={[styles.hint, { color: colors.subtext }]}>{t('meetup.preferences.separate_hint')}</Text>
+      </Card>
+
+      <Card style={styles.card}>
+        <View style={styles.sourceRow}>
+          <Wallet size={iconSize.sm} color={colors.subtext} />
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('meetup.preferences.budget.title')}</Text>
+        </View>
+        {editable ? (
+          <TextField
+            value={budgetText}
+            onChangeText={updateBudget}
+            placeholder={t('meetup.preferences.budget.placeholder')}
+            keyboardType="number-pad"
+            inputMode="numeric"
+            editable={!saving && !resetting}
+            accessibilityLabel={t('meetup.preferences.budget.title')}
+            error={budgetError}
+            hint={t('meetup.preferences.budget.hint')}
+            testID="meetup-preference-budget"
+          />
+        ) : (
+          <Text style={[styles.hint, { color: colors.subtext }]}>
+            {baselineBudget === null
+              ? t('meetup.preferences.budget.none')
+              : t('meetup.preferences.budget.value', { amount: formatBudgetVnd(baselineBudget) })}
+          </Text>
+        )}
       </Card>
 
       {editable && (
@@ -367,5 +460,6 @@ const styles = StyleSheet.create({
   title: { fontSize: fontSize.xl, fontWeight: fontWeight.bold },
   card: { gap: spacing.md },
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   hint: { fontSize: fontSize.sm, lineHeight: fontSize.sm * 1.4, flexShrink: 1 },
 });

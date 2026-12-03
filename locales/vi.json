@@ -118,7 +118,9 @@
     },
     "action": {
       "edit": "Sửa",
-      "cancel": "Hủy meetup"
+      "cancel": "Hủy meetup",
+      "leave": "Rời meetup",
+      "finish": "Kết thúc meetup"
     },
     "cancel_confirm": {
       "title": "Hủy meetup?",
@@ -134,7 +136,9 @@
     "toast": {
       "created": "Đã tạo meetup và gửi lời mời",
       "updated": "Đã lưu thay đổi",
-      "cancelled": "Đã hủy meetup"
+      "cancelled": "Đã hủy meetup",
+      "left": "Đã rời \"{{title}}\"",
+      "finished": "Đã kết thúc meetup"
     },
     "list": {
       "empty_description": "Tạo meetup và mời bạn bè cùng chọn chỗ gặp.",
@@ -159,7 +163,11 @@
       "invitee_not_friend": "Có người được mời không còn là bạn bè của bạn.",
       "partial_saved": "Một số thay đổi đã được lưu, phần còn lại chưa lưu được:",
       "invitation_closed": "Meetup đã đổi trạng thái (đã hủy, đã chốt hoặc hết hạn phản hồi) nên không thể phản hồi nữa. Đã tải lại thông tin mới nhất.",
-      "vote_closed": "Đã hết hạn vote hoặc meetup vừa được chốt/hủy. Đã tải lại thông tin mới nhất."
+      "vote_closed": "Đã hết hạn vote hoặc meetup vừa được chốt/hủy. Đã tải lại thông tin mới nhất.",
+      "leave_unavailable": "Không thể rời meetup lúc này: meetup đã chốt, đã hủy hoặc đã kết thúc, hoặc bạn không còn trong meetup. Đã tải lại thông tin mới nhất.",
+      "finish_unavailable": "Chỉ kết thúc được meetup đã chốt địa điểm và đã tới giờ hẹn. Đã tải lại thông tin mới nhất.",
+      "draft_expired": "Bản gợi ý AI đã hết hạn hoặc sở thích của bạn vừa thay đổi. Hãy bắt đầu lại.",
+      "draft_unavailable": "Tạm thời không xác nhận được bản gợi ý AI. Bạn vẫn có thể chọn và lưu thủ công."
     },
     "invitation": {
       "accept": "Chấp nhận",
@@ -232,7 +240,41 @@
       "discard_title": "Bỏ thay đổi?",
       "discard_message": "Sở thích bạn vừa chọn chưa được lưu vào meetup.",
       "discard_confirm": "Bỏ thay đổi",
-      "keep_editing": "Tiếp tục chỉnh"
+      "keep_editing": "Tiếp tục chỉnh",
+      "budget": {
+        "title": "Ngân sách của bạn",
+        "placeholder": "Ví dụ: 150.000",
+        "hint": "Mức chi tối đa cho riêng bạn (VND). Để trống nếu không giới hạn.",
+        "too_large": "Số tiền quá lớn.",
+        "none": "Không đặt ngân sách.",
+        "value": "Tối đa {{amount}} ₫"
+      },
+      "ai": {
+        "title": "Nhờ AI điền giúp",
+        "description": "Kể bằng lời bạn muốn đi đâu, chi bao nhiêu. AI chỉ điền vào form, bạn xem lại rồi tự bấm Lưu.",
+        "start": "Bắt đầu với AI",
+        "placeholder": "Ví dụ: muốn đi cà phê yên tĩnh, tránh xem phim, tối đa 100k",
+        "send": "Gửi",
+        "skip_budget": "Bỏ qua ngân sách",
+        "restart": "Bắt đầu lại",
+        "error_title": "AI chưa trả lời được",
+        "expired": "Phiên AI đã hết hạn hoặc sở thích vừa thay đổi. Bấm \"Bắt đầu với AI\" để làm lại.",
+        "proposal_title": "Đã điền vào form bên dưới",
+        "proposal_message": "Xem lại sở thích và ngân sách, sửa nếu cần rồi bấm Lưu. Bạn vẫn có thể nhắn thêm để AI chỉnh.",
+        "save_draft_lost": "Bản gợi ý AI không còn hiệu lực. Form vẫn giữ nguyên — bấm Lưu lần nữa để lưu.",
+        "fallback": {
+          "disabled_title": "Trợ lý AI chưa được bật",
+          "disabled_message": "Bạn chọn sở thích và ngân sách thủ công bên dưới nhé.",
+          "rate_limited_title": "Bạn đã dùng AI quá nhiều lần",
+          "rate_limited_message": "Thử lại sau ít phút, hoặc chọn thủ công bên dưới.",
+          "turn_limit_title": "Đã hết lượt hỏi trong phiên này",
+          "turn_limit_message": "Chọn thủ công bên dưới, hoặc bấm Bắt đầu lại.",
+          "unsupported_constraint_title": "AI chưa hỗ trợ yêu cầu này",
+          "unsupported_constraint_message": "Bạn chọn các sở thích có sẵn bên dưới nhé.",
+          "unavailable_title": "AI tạm thời không dùng được",
+          "unavailable_message": "Bạn chọn thủ công bên dưới, hoặc thử Bắt đầu lại sau."
+        }
+      }
     },
     "vote": {
       "no_run_title": "Chưa có kết quả gợi ý để vote",
@@ -282,7 +324,20 @@
         "not_open_message": "Meetup chưa ở giai đoạn chọn địa điểm."
       },
       "badge_tied": "Đang hòa"
-    }
+    },
+    "leave_confirm": {
+      "title": "Rời meetup?",
+      "message": "Bạn sẽ rời \"{{title}}\" và không xem được meetup này nữa. Muốn tham gia lại, người tạo phải mời lại bạn.",
+      "confirm": "Rời meetup",
+      "keep": "Ở lại"
+    },
+    "finish_confirm": {
+      "title": "Kết thúc meetup?",
+      "message": "\"{{title}}\" sẽ được đánh dấu đã diễn ra và chuyển vào Lịch sử. Không thể hoàn tác.",
+      "confirm": "Kết thúc",
+      "keep": "Chưa"
+    },
+    "finish_hint": "Có thể kết thúc sau giờ hẹn ({{time}})."
   },
   "fe2": {
     "common": {
@@ -1406,7 +1461,7 @@
     "expired_title": "Link mời đã hết hạn",
     "expired_message": "Tạo link mới nếu bạn vẫn muốn mời thêm người.",
     "too_late_title": "Không thể tạo link mời",
-    "too_late_message": "Đã quá sát giờ hẹn nên không tạo thêm link mời.",
+    "too_late_message": "Đã qua hạn nhận lời mời nên không tạo thêm link mời được.",
     "loading": "Đang kiểm tra link mời...",
     "preview_kicker": "Bạn được mời tham gia",
     "link_valid_until": "Link còn hiệu lực tới {{time}}",

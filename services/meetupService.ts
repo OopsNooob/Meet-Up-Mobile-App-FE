@@ -31,6 +31,10 @@ export const MEETUP_PATHS = {
   history: '/meetups/history',
   meetup: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}`,
   cancel: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/cancel`,
+  /** FE-07: thành viên (không phải người tạo) rời meetup */
+  leave: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/leave`,
+  /** FE-07: người tạo kết thúc meetup đã chốt, sau giờ hẹn */
+  finish: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/finish`,
   invitations: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/invitations`,
   respondInvitation: (meetupId: string, response: InvitationResponse) =>
     `/meetups/${encodeURIComponent(meetupId)}/invitations/${response}`,
@@ -53,6 +57,10 @@ const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   INVALID_SCHEDULED_AT: 'invalid_schedule',
   SCHEDULED_AT_IN_PAST: 'invalid_schedule',
   INVITEE_NOT_FRIEND: 'invitee_not_friend',
+  PREFERENCE_DRAFT_NOT_FOUND: 'draft_expired',
+  PREFERENCE_DRAFT_CONFLICT: 'draft_expired',
+  PREFERENCE_DRAFT_STALE: 'draft_expired',
+  PREFERENCE_DRAFT_UNAVAILABLE: 'draft_unavailable',
 };
 
 const STATUS_FALLBACK: Partial<Record<number, MeetupErrorCode>> = {
@@ -86,7 +94,19 @@ export function toInvitationError(err: unknown): MeetupError {
   return error;
 }
 
-export const isMeetupGoneError = (error: MeetupError) =>
+/**
+ * FE-07 — lỗi BE khi rời/kết thúc:
+ *   leave:  409 MEETUP_NOT_EDITABLE (đã chốt/hủy/kết thúc) · 409 MEETUP_MEMBER_CONFLICT (không còn là accepted)
+ *           403 MEETUP_FORBIDDEN (người tạo phải hủy) · 404 MEETUP_NOT_FOUND
+ *   finish: 409 MEETUP_INVALID_TRANSITION (chưa chốt / chưa tới giờ hẹn / đã đóng) · 403 MEETUP_FORBIDDEN · 404
+ */
+function toLifecycleError(err: unknown, conflictCode: MeetupErrorCode): MeetupError {
+  const error = toMeetupError(err);
+  if (error.status === 409 || error.meetupCode === 'not_editable') return { ...error, meetupCode: conflictCode };
+  return error;
+}
+
+export const isMeetupGoneError =(error: MeetupError) =>
   error.meetupCode === 'meetup_not_found' ||
   error.meetupCode === 'not_member' ||
   error.status === 404 ||
@@ -225,6 +245,26 @@ export const meetupService = {
     return call(async () => {
       await apiClient.post(MEETUP_PATHS.cancel(meetupId));
     });
+  },
+
+  /** FE-07 — POST /meetups/:id/leave → MeetupDetail (mình ở trạng thái `left`; sau đó GET trả 404 với mình) */
+  async leave(meetupId: string): Promise<MeetupDetail> {
+    try {
+      const { data } = await apiClient.post<MeetupDetailResponse>(MEETUP_PATHS.leave(meetupId));
+      return toDetail(data);
+    } catch (err) {
+      throw toLifecycleError(err, 'leave_unavailable');
+    }
+  },
+
+  /** FE-07 — POST /meetups/:id/finish → MeetupDetail (status `finished`, có finishedAt) */
+  async finish(meetupId: string): Promise<MeetupDetail> {
+    try {
+      const { data } = await apiClient.post<MeetupDetailResponse>(MEETUP_PATHS.finish(meetupId));
+      return toDetail(data);
+    } catch (err) {
+      throw toLifecycleError(err, 'finish_unavailable');
+    }
   },
 
   async listInvitedMeetupDetails(myId: string): Promise<MeetupDetail[]> {

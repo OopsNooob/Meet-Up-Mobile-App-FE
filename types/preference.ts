@@ -44,7 +44,7 @@ export type MyMeetupPreference = {
   participantId: string;
   userId: string;
   hasExplicitMeetupPreference: boolean;
-  /** FE-09 chưa có UI ngân sách — gửi lại nguyên giá trị khi lưu để không làm mất */
+  /** Mức chi tối đa của riêng mình (VND). null = không đặt */
   budgetVnd: number | null;
   tags: MeetupMemberPreference[];
 };
@@ -65,3 +65,33 @@ export type MeetupPreferenceOverview = {
 
 /** Trạng thái chọn trong UI: tagCode → mức. Tag không có key = chưa chọn. */
 export type PreferenceSelection = Readonly<Record<string, PreferenceLevel>>;
+
+/**
+ * FE-09 — bản nháp AI (`POST /meetups/:id/preferences/suggest`, schemaVersion 2).
+ * Server giữ phiên (suggestionId + revision, hết hạn sau ~15 phút); app không gửi lịch sử hội thoại.
+ * - `clarification`: AI hỏi thêm (`replyText`) → người dùng trả lời tiếp trong cùng phiên.
+ * - `proposal`: đã đủ thông tin → điền vào form, người dùng xem/sửa rồi tự bấm Lưu (không tự lưu).
+ * - `manual_fallback`: AI tắt / lỗi / quá lượt → phiên kết thúc, chọn thủ công.
+ */
+export type PreferenceDraftMode = 'clarification' | 'proposal' | 'manual_fallback';
+export type PreferenceDraftClarification = 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
+
+export type PreferenceDraft = {
+  suggestionId: string;
+  revision: number;
+  mode: PreferenceDraftMode;
+  replyText: string;
+  clarification: PreferenceDraftClarification;
+  /** Lựa chọn đầy đủ sẽ lưu. [] = giữ mặc định từ hồ sơ */
+  preferences: { activityTagId: number; level: PreferenceLevel }[];
+  budgetVnd: number | null;
+  /** keep = không đổi ngân sách đang có */
+  budgetAction: 'keep' | 'set' | 'clear';
+  /** Có khi `mode = 'manual_fallback'`: disabled, rate_limited, turn_limit, unsupported_constraint, … */
+  fallbackReason?: string;
+  /** Catalog tag server dùng cho bản nháp — để đổi activityTagId → tagCode */
+  availableTags: ActivityTag[];
+};
+
+/** Liên kết bản nháp AI gửi kèm PUT khi lưu (BE dùng để kiểm tra bản nháp còn hợp lệ + đo lường) */
+export type PreferenceDraftLink = { suggestionId: string; revision: number };

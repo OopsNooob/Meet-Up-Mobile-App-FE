@@ -46,6 +46,22 @@ export const canEditMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, us
 export const canCancelMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
   isMeetupOrganizer(meetup, userId) && CANCELLABLE_MEETUP_STATUSES.includes(meetup.status);
 
+/** FE-07: BE chỉ cho rời khi meetup còn inviting/choosing; người tạo phải hủy thay vì rời */
+export const LEAVABLE_MEETUP_STATUSES: readonly MeetupStatus[] = ['inviting', 'choosing'];
+
+export const canLeaveMeetup = (meetup: MeetupDetail, userId: string | null | undefined) =>
+  !!userId &&
+  !isMeetupOrganizer(meetup, userId) &&
+  LEAVABLE_MEETUP_STATUSES.includes(meetup.status) &&
+  meetup.members.some((m) => m.userId === userId && m.status === 'accepted');
+
+/** FE-07: chỉ người tạo kết thúc, sau khi đã chốt địa điểm. Giờ hẹn kiểm riêng bằng isFinishTimeReached */
+export const canFinishMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
+  isMeetupOrganizer(meetup, userId) && meetup.status === 'selected';
+
+export const isFinishTimeReached = (meetup: Pick<Meetup, 'scheduledAt'>, now: number = Date.now()) =>
+  new Date(meetup.scheduledAt).getTime() <= now;
+
 export const isMeetupActive = (status: MeetupStatus) => status !== 'cancelled' && status !== 'finished';
 
 export const isActiveMember = (member: Pick<MeetupMember, 'status'>) =>

@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Ban, Mail, Pencil, XCircle } from 'lucide-react-native';
+import { Ban, CheckCircle2, LogOut, Mail, Pencil, XCircle } from 'lucide-react-native';
 import { Button, Card, ConfirmDialog, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
 import { ChosenPlaceCard } from '@/components/meetup/ChosenPlaceCard';
 import { InvitationResponseActions } from '@/components/meetup/InvitationResponseActions';
@@ -15,9 +15,12 @@ import { MeetupPreferenceSection } from '@/components/meetup/MeetupPreferenceSec
 import {
   canCancelMeetup,
   canEditMeetup,
+  canFinishMeetup,
+  canLeaveMeetup,
   getMyMember,
   isMeetupActive,
   isMeetupOrganizer,
+  isFinishTimeReached,
   isPendingInvitation,
 } from '@/constants/meetup';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
@@ -27,19 +30,23 @@ import { useMeetupRealtime } from '@/hooks/useMeetupRealtime';
 import { useTheme } from '@/hooks/useTheme';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
 import { formatMeetupDateTime, getMeetupErrorMessage } from '@/utils/meetup';
 
+type ConfirmAction = 'cancel' | 'leave' | 'finish';
+
 export default function MeetupDetailScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();
   const { meetupId } = useLocalSearchParams<MeetupRouteParams>();
   const myId = useAuthStore((s) => s.user?.id ?? null);
   const { state, reload, refresh } = useMeetupDetail(meetupId);
   const [refreshing, setRefreshing] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
+  // FE-07: hộp xác nhận đang mở (hủy / rời / kết thúc)
+  const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
 
   const meetup = state.status === 'success' ? state.data : null;
   const { members, organizer } = useMeetupMembers(meetup);
@@ -70,9 +77,41 @@ export default function MeetupDetailScreen() {
       if (error.meetupCode === 'not_editable') void refresh();
       throw { code: 'unknown', message: getMeetupErrorMessage(t, error) };
     }
-    setConfirmCancel(false);
+    setConfirm(null);
     toast.show(t('meetup.toast.cancelled'), { tone: 'success' });
     void refresh();
+  };
+
+  /** FE-07: rời xong BE không cho mình xem meetup nữa (GET → 404) → thoát màn rồi mới xóa khỏi store */
+  const handleLeave = async () => {
+    if (!meetup) return;
+    try {
+      await meetupService.leave(meetup.id);
+    } catch (err) {
+      const error = toMeetupError(err);
+      if (error.meetupCode === 'leave_unavailable') void refresh();
+      throw { code: 'unknown', message: getMeetupErrorMessage(t, error) };
+    }
+    setConfirm(null);
+    toast.show(t('meetup.toast.left', { title: meetup.title }), { tone: 'success' });
+    if (router.canGoBack()) router.back();
+    else router.replace(routes.tabMeetups);
+    useMeetupStore.getState().removeMeetup(meetup.id);
+  };
+
+  const handleFinish = async () => {
+    if (!meetup) return;
+    let detail: MeetupDetail;
+    try {
+      detail = await meetupService.finish(meetup.id);
+    } catch (err) {
+      const error = toMeetupError(err);
+      if (error.meetupCode === 'finish_unavailable') void refresh();
+      throw { code: 'unknown', message: getMeetupErrorMessage(t, error) };
+    }
+    useMeetupStore.getState().setDetail(detail);
+    setConfirm(null);
+    toast.show(t('meetup.toast.finished'), { tone: 'success' });
   };
 
   if (state.status === 'loading') {
@@ -93,6 +132,10 @@ export default function MeetupDetailScreen() {
   const isOrganizer = isMeetupOrganizer(meetup, myId);
   const canEdit = canEditMeetup(meetup, myId);
   const canCancel = canCancelMeetup(meetup, myId);
+  const canLeave = canLeaveMeetup(meetup, myId);
+  const canFinish = canFinishMeetup(meetup, myId);
+  // BE từ chối kết thúc trước giờ hẹn → khóa nút + giải thích (kéo để làm mới khi đã tới giờ)
+  const finishReady = canFinish && isFinishTimeReached(meetup);
   const active = isMeetupActive(meetup.status);
   const myStatus = getMyMember(meetup, myId)?.status;
   const invitedPending = isPendingInvitation(meetup, myId);
@@ -109,8 +152,34 @@ export default function MeetupDetailScreen() {
       scroll
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       footer={
-        canEdit || canCancel ? (
-          <View style={styles.footer}>
+        canEdit || canCancel || canLeave || canFinish ? (
+          <View style={styles.footerColumn}>
+            {canFinish && !finishReady && (
+              <Text style={[styles.footerHint, { color: colors.subtext }]} testID="meetup-finish-hint">
+                {t('meetup.finish_hint', { time: formatMeetupDateTime(meetup.scheduledAt, i18n.language) })}
+              </Text>
+            )}
+            <View style={styles.footer}>
+            {canFinish && (
+              <Button
+                label={t('meetup.action.finish')}
+                icon={CheckCircle2}
+                style={styles.flex}
+                disabled={!finishReady}
+                onPress={() => setConfirm('finish')}
+                testID="meetup-finish"
+              />
+            )}
+            {canLeave && (
+              <Button
+                label={t('meetup.action.leave')}
+                icon={LogOut}
+                variant="danger"
+                style={styles.flex}
+                onPress={() => setConfirm('leave')}
+                testID="meetup-leave"
+              />
+            )}
             {canEdit && (
               <Button
                 label={t('meetup.action.edit')}
@@ -127,10 +196,11 @@ export default function MeetupDetailScreen() {
                 icon={Ban}
                 variant="danger"
                 style={styles.flex}
-                onPress={() => setConfirmCancel(true)}
+                onPress={() => setConfirm('cancel')}
                 testID="meetup-cancel"
               />
             )}
+            </View>
           </View>
         ) : undefined
       }
@@ -155,14 +225,33 @@ export default function MeetupDetailScreen() {
       {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} />}
 
       <ConfirmDialog
-        visible={confirmCancel}
+        visible={confirm === 'cancel'}
         title={t('meetup.cancel_confirm.title')}
         message={t('meetup.cancel_confirm.message', { title: meetup.title })}
         confirmLabel={t('meetup.cancel_confirm.confirm')}
         cancelLabel={t('meetup.cancel_confirm.keep')}
         tone="danger"
-        onCancel={() => setConfirmCancel(false)}
+        onCancel={() => setConfirm(null)}
         onConfirm={handleCancel}
+      />
+      <ConfirmDialog
+        visible={confirm === 'leave'}
+        title={t('meetup.leave_confirm.title')}
+        message={t('meetup.leave_confirm.message', { title: meetup.title })}
+        confirmLabel={t('meetup.leave_confirm.confirm')}
+        cancelLabel={t('meetup.leave_confirm.keep')}
+        tone="danger"
+        onCancel={() => setConfirm(null)}
+        onConfirm={handleLeave}
+      />
+      <ConfirmDialog
+        visible={confirm === 'finish'}
+        title={t('meetup.finish_confirm.title')}
+        message={t('meetup.finish_confirm.message', { title: meetup.title })}
+        confirmLabel={t('meetup.finish_confirm.confirm')}
+        cancelLabel={t('meetup.finish_confirm.keep')}
+        onCancel={() => setConfirm(null)}
+        onConfirm={handleFinish}
       />
     </Screen>
   );
@@ -219,6 +308,8 @@ function StatusBanner({ meetup, isOrganizer }: { meetup: MeetupDetail; isOrganiz
 }
 
 const styles = StyleSheet.create({
+  footerColumn: { gap: spacing.sm },
+  footerHint: { fontSize: fontSize.sm, textAlign: 'center' },
   footer: { flexDirection: 'row', gap: spacing.sm },
   flex: { flex: 1 },
   invitation: { gap: spacing.sm },

@@ -196,11 +196,6 @@ export function useFCM() {
         return;
       }
 
-      const tokenData = await Notifications.getExpoPushTokenAsync();
-      const pushToken = tokenData.data;
-      cachedExpoPushToken = pushToken;
-      setExpoPushToken(pushToken);
-
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync('default', {
           name: 'MeetUp Notifications',
@@ -209,10 +204,21 @@ export function useFCM() {
         });
       }
 
+      let pushToken: string;
+      try {
+        pushToken = (await Notifications.getExpoPushTokenAsync()).data;
+      } catch (err) {
+        // Build Android thiếu google-services.json → Firebase chưa khởi tạo. App vẫn chạy, chỉ không có thông báo đẩy.
+        console.warn('[FCM] Push chưa cấu hình Firebase (thiếu google-services.json) — bỏ qua đăng ký thông báo đẩy.', err);
+        return;
+      }
+      cachedExpoPushToken = pushToken;
+      setExpoPushToken(pushToken);
+
       if (token) {
         await registerTokenWithBackend(pushToken);
       }
-    })();
+    })().catch((err) => console.warn('[FCM] Khởi tạo thông báo đẩy thất bại:', err));
 
     // 2. Foreground notification
     notifListener.current = Notifications.addNotificationReceivedListener((notification) => {

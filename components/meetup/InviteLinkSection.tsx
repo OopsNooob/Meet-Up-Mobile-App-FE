@@ -20,8 +20,8 @@ import { formatMeetupDateTime } from '@/utils/meetup';
 import { extractInviteToken } from '@/utils/qrPayload';
 
 const HOUR_MS = 3_600_000;
-/** Link phải hết hạn trước giờ hẹn ít nhất chừng này */
-const EXPIRY_MARGIN_MS = 5 * 60_000;
+/** Chừa chút thời gian cho request tới BE, để hạn link chắc chắn còn ở tương lai */
+const MIN_REMAINING_MS = 60_000;
 
 type Duration = (typeof INVITE_LINK_DURATIONS_H)[number];
 
@@ -47,9 +47,9 @@ export function InviteLinkSection({ meetup }: { meetup: Meetup }) {
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
 
-  const scheduledMs = new Date(meetup.scheduledAt).getTime();
-  const latestExpiry = scheduledMs - EXPIRY_MARGIN_MS;
-  const canCreate = latestExpiry > now;
+  // BE: hạn link phải ở tương lai và ≤ hạn nhận lời mời (invitationDeadlineAt), không phải giờ hẹn
+  const latestExpiry = new Date(meetup.invitationDeadlineAt).getTime();
+  const canCreate = latestExpiry - MIN_REMAINING_MS > now;
   const linkExpired = !!link && new Date(link.expiresAt).getTime() <= now;
 
   const create = async () => {
@@ -60,7 +60,7 @@ export function InviteLinkSection({ meetup }: { meetup: Meetup }) {
     setError(null);
     const current = Date.now();
     setNow(current);
-    const expiresAt = Math.min(current + duration * HOUR_MS, scheduledMs - EXPIRY_MARGIN_MS);
+    const expiresAt = Math.min(current + duration * HOUR_MS, latestExpiry);
     try {
       const created = await meetupInviteService.create(meetup.id, {
         expiresAt: new Date(expiresAt).toISOString(),

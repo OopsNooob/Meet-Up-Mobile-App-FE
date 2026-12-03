@@ -7,7 +7,8 @@
  *   SEED_API_URL=http://localhost:3001/api/v1 node scripts/seed-dev.js
  *
  * Phạm vi: FE-01 (admin, tài khoản bị khóa), FE-02 (sở thích hồ sơ), FE-03 (đủ trạng thái bạn bè),
- *         FE-29 (mã QR kết bạn cố định cho vài tài khoản), FE-18 (tài khoản để admin khóa/mở khóa).
+ *         FE-29 (mã QR kết bạn cố định cho vài tài khoản), FE-18 (tài khoản để admin khóa/mở khóa),
+ *         FE-07 (meetup để test rời meetup), FE-09 (meetup có sẵn sở thích + ngân sách của thành viên).
  *
  * Ngoại lệ dùng DB (qua `docker exec` vào container Postgres local SEED_PG_CONTAINER; không có docker thì bỏ qua):
  *   - BE không có API cấp quyền admin → `UPDATE user_accounts SET role='admin'`
@@ -85,6 +86,55 @@ const FRIENDSHIPS = [
  * Chi cố ý không bật → test trạng thái "chưa bật mã QR". QR tạm (qr-sessions) hết hạn sau vài phút nên không seed.
  */
 const QR_HANDLE_USERS = ['giang', 'an', 'binh'];
+
+/**
+ * FE-07: meetup để test rời / kết thúc. Tạo qua API (người mời phải là bạn bè của người tạo).
+ * `accept` = ai chấp nhận lời mời (chỉ accepted mới rời được). Chạy lại: ai đã rời/từ chối thì được mời lại rồi chấp nhận.
+ * Meetup hết hạn nhận lời mời, đã chốt/hủy/kết thúc thì tạo cái mới cùng tên.
+ *
+ * Không seed được meetup "đã chốt + đã qua giờ hẹn" để test Kết thúc: chốt cần chạy gợi ý (Google Maps key + vị trí thành viên),
+ * và BE không cho tạo meetup có giờ hẹn trong quá khứ. Sửa thẳng DB thì /meetups/history sẽ lỗi 500 vì thiếu snapshot địa điểm.
+ */
+const MEETUPS = [
+  {
+    organizer: 'chi',
+    title: 'Seed FE-07: Cà phê (An rời được)',
+    invitees: ['an', 'binh'],
+    accept: ['an', 'binh'],
+    note: 'Chi tạo, An + Bình đã tham gia → đăng nhập An: nút "Rời meetup"',
+  },
+  {
+    organizer: 'an',
+    title: 'Seed FE-07: Ăn tối (An là người tạo)',
+    invitees: ['chi', 'binh'],
+    accept: ['chi'],
+    note: 'An tạo, Chi đã tham gia → An chỉ thấy Sửa/Hủy (không có Rời); đăng nhập Chi để rời',
+  },
+];
+/**
+ * FE-09: meetup riêng để test sở thích + ngân sách + AI draft (tách khỏi FE-07 vì meetup đó sẽ bị "Rời").
+ * Mỗi lần seed: An được reset về "chưa chọn riêng" (dùng mặc định hồ sơ, không ngân sách) để test lần lưu đầu;
+ * Bình có sở thích riêng + ngân sách → tóm tắt nhóm hiện "1/3 thành viên đã chọn riêng".
+ */
+const PREFERENCE_MEETUP = {
+  organizer: 'chi',
+  title: 'Seed FE-09: Sở thích nhóm',
+  invitees: ['an', 'binh'],
+  accept: ['an', 'binh'],
+  note: 'Chi tạo, An + Bình đã tham gia → đăng nhập An: Chọn sở thích (ngân sách, nhờ AI điền)',
+};
+const MEETUP_PREFERENCES = {
+  an: { tags: [], budgetVnd: null },
+  binh: {
+    tags: [
+      { tagCode: 'mall', level: 'high' },
+      { tagCode: 'coffee', level: 'normal' },
+    ],
+    budgetVnd: 200000,
+  },
+};
+const MEETUP_DAYS_AHEAD = 7;
+const OPEN_MEETUP_STATUSES = ['inviting', 'choosing'];
 const APP_SCHEME = 'mobile'; // app.json → expo.scheme
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -200,6 +250,114 @@ async function ensurePublicHandle(user) {
   console.log(`  ${created ? '+' : '='} ${user.name}: ${APP_SCHEME}://friend/add?handle=${handle}`);
 }
 
+/** Meetup còn dùng được để test: cùng tên, người tạo đúng, còn mở và còn hạn nhận lời mời (để mời lại được) */
+async function findOpenMeetup(organizer, title) {
+  const res = await api('GET', '/meetups?offset=0&limit=100', { token: organizer.token });
+  if (res.status >= 300) fail(`Danh sách meetup của ${organizer.key}`, res);
+  const now = Date.now();
+  return (
+    res.data.items.find(
+      (m) =>
+        m.title === title &&
+        m.organizerId.toLowerCase() === organizer.id.toLowerCase() &&
+        OPEN_MEETUP_STATUSES.includes(m.status) &&
+        new Date(m.invitationDeadlineAt).getTime() > now,
+    ) ?? null
+  );
+}
+
+async function createMeetup(organizer, title, inviteeIds) {
+  const scheduledAt = new Date(Date.now() + MEETUP_DAYS_AHEAD * 24 * 3600 * 1000);
+  scheduledAt.setMinutes(0, 0, 0);
+  const res = await api('POST', '/meetups', {
+    token: organizer.token,
+    body: {
+      title,
+      scheduledAt: scheduledAt.toISOString(),
+      invitationDeadlineAt: new Date(scheduledAt.getTime() - 30 * 60 * 1000).toISOString(),
+      searchRadiusM: 2000,
+      placeType: 'cafe',
+      inviteeIds,
+    },
+  });
+  if (res.status >= 300) fail(`Tạo meetup "${title}"`, res);
+  return res.data.id;
+}
+
+async function ensureMeetup(users, spec) {
+  const organizer = users[spec.organizer];
+  // BE chỉ cho mời bạn bè đang accepted; quan hệ có thể đã đổi do test tay (vd. hủy kết bạn) → bỏ qua người đó
+  const invitees = [];
+  for (const key of spec.invitees) {
+    const friendship = await findFriendship(organizer, users[key]);
+    if (friendship?.status === 'accepted') invitees.push(users[key]);
+    else console.log(`  ! ${organizer.key} ↔ ${key} không còn là bạn bè ("${friendship?.status ?? 'chưa có'}") → không mời ${key}`);
+  }
+  if (invitees.length === 0) {
+    console.log(`  - bỏ qua "${spec.title}" (không còn ai để mời)`);
+    return null;
+  }
+  let created = false;
+  let meetupId = (await findOpenMeetup(organizer, spec.title))?.id;
+  if (!meetupId) {
+    meetupId = await createMeetup(organizer, spec.title, invitees.map((u) => u.id));
+    created = true;
+  }
+
+  const detail = await api('GET', `/meetups/${meetupId}`, { token: organizer.token });
+  if (detail.status >= 300) fail(`Meetup "${spec.title}"`, detail);
+  const statusOf = (user) =>
+    detail.data.participants.find((p) => p.userId.toLowerCase() === user.id.toLowerCase())?.status ?? null;
+
+  // Ai đã rời / từ chối / bị gỡ (hoặc chưa có trong meetup) → người tạo mời lại
+  const reinvite = invitees.filter((u) => !['invited', 'accepted'].includes(statusOf(u)));
+  if (reinvite.length > 0) {
+    const res = await api('POST', `/meetups/${meetupId}/invitations`, {
+      token: organizer.token,
+      body: { inviteeIds: reinvite.map((u) => u.id) },
+    });
+    if (res.status >= 300) fail(`Mời lại ${reinvite.map((u) => u.key).join(', ')}`, res);
+  }
+
+  for (const user of invitees.filter((u) => spec.accept.includes(u.key))) {
+    const key = user.key;
+    if (statusOf(user) === 'accepted') continue;
+    const res = await api('POST', `/meetups/${meetupId}/invitations/accept`, { token: user.token });
+    if (res.status >= 300) fail(`${key} chấp nhận "${spec.title}"`, res);
+  }
+
+  const again = reinvite.length > 0 ? ` (mời lại: ${reinvite.map((u) => u.key).join(', ')})` : '';
+  console.log(`  ${created ? '+' : '='} ${spec.note}${again}`);
+  return meetupId;
+}
+
+/**
+ * FE-09: sở thích riêng trong meetup (PUT thay toàn bộ). `tags: []` = xóa lựa chọn riêng → quay về mặc định hồ sơ.
+ * BE nhận activityTagId → tra id từ GET /auth/activity-tags theo tagCode.
+ */
+async function ensureMeetupPreferences(users, meetupId) {
+  const tagsRes = await api('GET', '/auth/activity-tags');
+  if (tagsRes.status >= 300) fail('Danh sách activity tag', tagsRes);
+  const idByCode = new Map(tagsRes.data.filter((t) => t.isActive !== false).map((t) => [t.code, t.id]));
+
+  for (const [key, spec] of Object.entries(MEETUP_PREFERENCES)) {
+    const user = users[key];
+    const preferences = spec.tags.flatMap(({ tagCode, level }) => {
+      const activityTagId = idByCode.get(tagCode);
+      if (activityTagId === undefined) console.log(`  ! tag "${tagCode}" không có/không bật ở BE → bỏ qua cho ${key}`);
+      return activityTagId === undefined ? [] : [{ activityTagId, level }];
+    });
+    const res = await api('PUT', `/meetups/${meetupId}/preferences`, {
+      token: user.token,
+      body: { preferences, budgetVnd: spec.budgetVnd },
+    });
+    if (res.status >= 300) fail(`Sở thích meetup của ${key}`, res);
+    const tags = spec.tags.length ? spec.tags.map((t) => `${t.tagCode}:${t.level}`).join(', ') : 'mặc định hồ sơ';
+    const budget = spec.budgetVnd === null ? 'không ngân sách' : `ngân sách ${spec.budgetVnd.toLocaleString('vi-VN')}đ`;
+    console.log(`  ✓ ${user.name}: ${tags} · ${budget}`);
+  }
+}
+
 /** Chạy SQL trên Postgres local qua docker. Trả các dòng kết quả (psql -At), lỗi thì ném. */
 function pgQuery(sql) {
   const { execFileSync } = require('node:child_process');
@@ -292,6 +450,13 @@ async function ensureUnlocked(admin, target) {
     console.log('    Muốn test lại: reset DB local, hoặc đổi `giang` trong USERS sang key mới (vd. giang2).');
   }
 
+  console.log('\nMeetup rời / kết thúc (FE-07)');
+  for (const spec of MEETUPS) await ensureMeetup(users, spec);
+
+  console.log('\nSở thích + ngân sách trong meetup (FE-09)');
+  const preferenceMeetupId = await ensureMeetup(users, PREFERENCE_MEETUP);
+  if (preferenceMeetupId) await ensureMeetupPreferences(users, preferenceMeetupId);
+
   console.log('\nAdmin + khóa tài khoản (FE-01)');
   const isAdmin = ensureAdmin(users[ADMIN_KEY]);
   if (isAdmin) await ensureLocked(users[ADMIN_KEY], users[LOCKED_KEY]);
@@ -307,6 +472,10 @@ async function ensureUnlocked(admin, target) {
   console.log('Hoa hiện "Không thể kết bạn", Giang chưa có quan hệ (thử gửi lời mời mới).');
   console.log('Hồ sơ: An có sở thích (cà phê, ăn uống: thích · xem phim: tránh), Chi chưa chọn sở thích.');
   console.log('QR: An quét mã của Giang → gửi lời mời; quét mã của Bình → "Đã là bạn"; Chi chưa bật mã QR.');
+  console.log('Meetup (FE-07): mở "Seed FE-07: Cà phê" → Rời meetup → meetup biến khỏi danh sách (chạy lại seed để vào lại).');
+  console.log('  Kết thúc meetup: tự tạo meetup giờ hẹn gần, chạy gợi ý + chốt (cần Google Maps key ở BE), qua giờ hẹn thì bấm Kết thúc.');
+  console.log('Sở thích (FE-09): mở "Seed FE-09: Sở thích nhóm" → Chọn sở thích → nhập ngân sách / "Bắt đầu với AI" → Lưu.');
+  console.log('  AI chỉ chạy khi BE bật MEETUP_PREFERENCE_AI_ENABLED=true + có GEMINI_API_KEY; tắt thì app báo "Trợ lý AI chưa được bật".');
   if (isAdmin) {
     console.log(`${emailOf(ADMIN_KEY)} là admin · ${emailOf(LOCKED_KEY)} bị khóa (đăng nhập → báo bị khóa).`);
     console.log(`Admin (FE-18): Hồ sơ → Quản lý tài khoản → tìm "Vi Phạm" → Khóa → đăng nhập ${emailOf(LOCK_TARGET_KEY)} bị chặn → Mở khóa.`);

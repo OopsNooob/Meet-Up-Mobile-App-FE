@@ -81,3 +81,29 @@ export function toMeetupPreferenceInputs(
 export function tagLabel(t: TFunction, tag: ActivityTag): string {
   return t(`tags.${tag.code}`, { defaultValue: tag.displayName ?? tag.code });
 }
+
+/** FE-09 — chuỗi trong ô ngân sách → số VND. Rỗng = null (không đặt). Bỏ mọi ký tự không phải số (dấu chấm/phẩy, "đ"). */
+export function parseBudgetInput(text: string): number | null {
+  const digits = text.replace(/\D/g, '');
+  return digits === '' ? null : Number(digits);
+}
+
+/** FE-09 — số VND → "150.000" để hiện trong ô nhập / tóm tắt */
+export function formatBudgetVnd(value: number | null): string {
+  if (value === null) return '';
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/** FE-09 — đổi lựa chọn trong bản nháp AI (theo activityTagId) sang selection của form (theo tagCode) */
+export function draftToSelection(
+  preferences: readonly { activityTagId: number; level: PreferenceLevel }[],
+  tags: readonly ActivityTag[],
+): PreferenceSelection {
+  const codeById = new Map(tags.filter((tag) => tag.id !== undefined).map((tag) => [tag.id, tag.code]));
+  const selection: Record<string, PreferenceLevel> = {};
+  for (const { activityTagId, level } of preferences) {
+    const code = codeById.get(activityTagId);
+    if (code) selection[code] = level;
+  }
+  return selection;
+}
