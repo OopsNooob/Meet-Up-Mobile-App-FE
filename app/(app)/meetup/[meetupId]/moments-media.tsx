@@ -26,13 +26,21 @@ import {
   Sliders,
   X,
 } from 'lucide-react-native';
-import { Button, Card, EmptyState, InlineAlert, useToast } from '@/components/common';
+import {
+  Button,
+  Card,
+  EmptyState,
+  InlineAlert,
+  PaginationFooter,
+  useToast,
+} from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MediaUploadProgressList } from '@/components/moments/MediaUploadProgressList';
 import { MixedMediaPicker } from '@/components/moments/MixedMediaPicker';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
 import type { MeetupRouteParams } from '@/constants/routes';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -88,6 +96,19 @@ export default function MeetupMomentsMediaScreen() {
     media: MomentMediaItem;
   } | null>(null);
 
+  const {
+    visibleItems: visiblePosts,
+    hasMore: hasMorePosts,
+    isLoadingMore: isLoadingMorePosts,
+    loadMore: loadMorePosts,
+    reset: resetPostsPagination,
+  } = useClientPagination(posts, {
+    initialCount: 3,
+    pageSize: 2,
+    delayMs: 250,
+    resetKey: meetupId,
+  });
+
   useEffect(() => {
     ensureFeedLoaded(meetupId);
     const timer = setTimeout(() => setIsInitialLoading(false), 320);
@@ -97,6 +118,7 @@ export default function MeetupMomentsMediaScreen() {
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
     await refreshFeed(meetupId);
+    resetPostsPagination();
     setIsRefreshing(false);
   }, 600);
 
@@ -345,7 +367,7 @@ export default function MeetupMomentsMediaScreen() {
         </View>
       ) : (
         <FlatList
-          data={posts}
+          data={visiblePosts}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={renderHeader}
           renderItem={({ item }) => (
@@ -358,6 +380,26 @@ export default function MeetupMomentsMediaScreen() {
               onOpenMedia={handleOpenMedia}
             />
           )}
+          onEndReached={loadMorePosts}
+          onEndReachedThreshold={0.35}
+          ListFooterComponent={
+            <PaginationFooter
+              mode="infinite"
+              hasMore={hasMorePosts}
+              isLoadingMore={isLoadingMorePosts}
+              onLoadMore={loadMorePosts}
+              itemCount={visiblePosts.length}
+              totalCount={posts.length}
+              loadingLabel={t('moments.feed.loading_more')}
+              endLabel={t('moments.feed.all_loaded', { count: posts.length })}
+              loadingSkeleton={
+                <View style={[styles.skeletonCard, { backgroundColor: colors.surface, marginTop: spacing.xs }]}>
+                  <SkeletonBox width={130} height={14} borderRadius={6} />
+                  <SkeletonBox width="100%" height={140} borderRadius={14} />
+                </View>
+              }
+            />
+          }
           ListEmptyComponent={
             <EmptyState
               icon={Clapperboard}

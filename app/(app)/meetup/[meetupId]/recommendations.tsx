@@ -31,6 +31,7 @@ import { apiClient } from '@/services/apiClient';
 import { computeInvitationDeadline } from '@/constants/meetup';
 import { formatMeetupDateTime, formatMeetupTime } from '@/utils/meetup';
 import { useFriends } from '@/hooks/useFriends';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
@@ -42,6 +43,7 @@ import { ScheduleStatusHeader } from '@/components/meetup/ScheduleStatusHeader';
 import { RescheduleSheet } from '@/components/meetup/RescheduleSheet';
 import { Button } from '@/components/common/Button';
 import { InlineAlert } from '@/components/common/InlineAlert';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { ErrorState } from '@/components/common/StateViews';
 import { PlaceCardSkeleton } from '@/components/common/Skeleton';
 import { useToast } from '@/components/common/Toast';
@@ -157,8 +159,19 @@ export default function RecommendationScreen() {
   const [isFilterShimming, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isLoading = !hasCompletedInitialLoad || isFilterShimming || isApiLoading;
-  const [visibleCount, setVisibleCount] = useState(INITIAL_PAGE_SIZE);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const filterSkeletonTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const {
+    visibleItems: paginatedPlaces,
+    hasMore: hasMorePlaces,
+    isLoadingMore,
+    loadMore: loadMorePlaces,
+    reset: resetPlacesPagination,
+  } = useClientPagination(processedPlaces, {
+    initialCount: INITIAL_PAGE_SIZE,
+    pageSize: LOAD_MORE_STEP,
+    delayMs: 250,
+    resetKey: `${meetupId}:${sortBy}:${openingFilter}:${weatherPolicy}`,
+  });
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [travelModalVisible, setTravelModalVisible] = useState(false);
@@ -326,14 +339,22 @@ export default function RecommendationScreen() {
     t,
   ]);
 
+  useEffect(() => {
+    return () => {
+      if (filterSkeletonTimerRef.current) clearTimeout(filterSkeletonTimerRef.current);
+    };
+  }, []);
+
   // Trigger brief Skeleton shimmer when filter, sort, or travel mode changes
   const triggerFilterSkeleton = useCallback(() => {
-    setVisibleCount(INITIAL_PAGE_SIZE);
+    resetPlacesPagination();
     setIsLoading(true);
-    setTimeout(() => {
+    if (filterSkeletonTimerRef.current) clearTimeout(filterSkeletonTimerRef.current);
+    filterSkeletonTimerRef.current = setTimeout(() => {
+      filterSkeletonTimerRef.current = null;
       setIsLoading(false);
     }, 420);
-  }, []);
+  }, [resetPlacesPagination]);
 
   const handleSelectSortBy = useCallback(
     (nextSort: SortOption) => {
@@ -479,7 +500,7 @@ export default function RecommendationScreen() {
       return;
     }
 
-    setVisibleCount(INITIAL_PAGE_SIZE);
+    resetPlacesPagination();
     toast.show(t('scheduling.toast.recommendations_updated'), { tone: 'success' });
   }, [
     meetupId,
@@ -488,6 +509,7 @@ export default function RecommendationScreen() {
     refreshRecommendationRun,
     rerunForUpdatedContext,
     simulateRerunError,
+    resetPlacesPagination,
     toast,
     t,
   ]);
@@ -550,22 +572,10 @@ export default function RecommendationScreen() {
     triggerFilterSkeleton();
   }, [resetAllFiltersAndScenarios, triggerFilterSkeleton]);
 
-  // Slice places for Lazy Loading
-  const paginatedPlaces = useMemo(
-    () => processedPlaces.slice(0, visibleCount),
-    [processedPlaces, visibleCount]
-  );
-
-  const hasMorePlaces = visibleCount < processedPlaces.length;
-
   const handleLoadMore = useCallback(() => {
-    if (isLoading || isRefreshing || isLoadingMore || !hasMorePlaces) return;
-    setIsLoadingMore(true);
-    setTimeout(() => {
-      setVisibleCount((prev) => Math.min(prev + LOAD_MORE_STEP, processedPlaces.length));
-      setIsLoadingMore(false);
-    }, 550);
-  }, [hasMorePlaces, isLoading, isLoadingMore, isRefreshing, processedPlaces.length]);
+    if (isLoading || isRefreshing || !hasMorePlaces) return;
+    loadMorePlaces();
+  }, [hasMorePlaces, isLoading, isRefreshing, loadMorePlaces]);
 
   // FE-22: Tự động ghi nhận RecommendationShown đúng 1 lần cho mỗi runId khi kết quả thực sự hiển thị
   useEffect(() => {
@@ -617,7 +627,7 @@ export default function RecommendationScreen() {
   // Pull-to-Refresh
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
-    setVisibleCount(INITIAL_PAGE_SIZE);
+    resetPlacesPagination();
     await refreshRecommendationRun(meetupId);
     setIsRefreshing(false);
   }, 800);
@@ -964,20 +974,19 @@ export default function RecommendationScreen() {
               />
             }
             ListFooterComponent={
-              processedPlaces.length === 0 ? null : isLoadingMore ? (
-                <View style={styles.lazyFooter}>
-                  <Text style={[styles.lazyFooterText, { color: colors.primary }]}>
-                    {t('fe2.recommendation.loading_more_places')}
-                  </Text>
-                  <PlaceCardSkeleton />
-                </View>
-              ) : !hasMorePlaces ? (
-                <Text style={styles.allLoadedText}>
-                  {t('fe2.recommendation.all_places_loaded', {
-                    count: processedPlaces.length,
-                  })}
-                </Text>
-              ) : null
+              <PaginationFooter
+                mode="infinite"
+                hasMore={hasMorePlaces}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={handleLoadMore}
+                itemCount={paginatedPlaces.length}
+                totalCount={processedPlaces.length}
+                loadingLabel={t('fe2.recommendation.loading_more_places')}
+                endLabel={t('fe2.recommendation.all_places_loaded', {
+                  count: processedPlaces.length,
+                })}
+                loadingSkeleton={<PlaceCardSkeleton />}
+              />
             }
             ListEmptyComponent={
               <View style={styles.emptyState}>
@@ -1300,23 +1309,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     },
     resultCount: { fontSize: 12, color: c.placeholder },
     list: { paddingHorizontal: 16, paddingBottom: 24 },
-    lazyFooter: {
-      paddingTop: 4,
-      paddingBottom: 12,
-      gap: 8,
-    },
-    lazyFooterText: {
-      fontSize: 12,
-      fontWeight: '600',
-      textAlign: 'center',
-    },
-    allLoadedText: {
-      textAlign: 'center',
-      fontSize: 12,
-      color: c.placeholder,
-      paddingVertical: 14,
-      fontStyle: 'italic',
-    },
     emptyState: { paddingVertical: 48, alignItems: 'center' },
     emptyText: {
       textAlign: 'center',
