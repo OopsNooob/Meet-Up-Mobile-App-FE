@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   View,
@@ -10,10 +10,12 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Radar, X, Coffee, ShieldCheck } from 'lucide-react-native';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Avatar } from '@/components/common/Avatar';
 import { Button } from '@/components/common/Button';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { FriendRowSkeleton } from '@/components/common/Skeleton';
 import { radius, spacing } from '@/theme';
 
@@ -31,7 +33,8 @@ interface NearbyDetectedModalProps {
   onInviteMeetup: (friendId: string) => void;
 }
 
-const INITIAL_NEARBY_PAGE = 3;
+const INITIAL_NEARBY_PAGE = 4;
+const LOAD_MORE_NEARBY_STEP = 4;
 
 export function NearbyDetectedModal({
   visible,
@@ -41,32 +44,36 @@ export function NearbyDetectedModal({
 }: NearbyDetectedModalProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const [visibleCount, setVisibleCount] = useState(INITIAL_NEARBY_PAGE);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const paginatedFriends = useMemo(
-    () => friends.slice(0, visibleCount),
-    [friends, visibleCount]
-  );
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, [visible]);
 
-  const hasMore = visibleCount < friends.length;
-
-  const handleLoadMore = useCallback(() => {
-    if (isLoadingMore || isRefreshing || !hasMore) return;
-    setIsLoadingMore(true);
-    setTimeout(() => {
-      setVisibleCount((prev) => Math.min(prev + 2, friends.length));
-      setIsLoadingMore(false);
-    }, 500);
-  }, [friends.length, hasMore, isLoadingMore, isRefreshing]);
+  const {
+    visibleItems: paginatedFriends,
+    hasMore,
+    isLoadingMore,
+    loadMore: handleLoadMore,
+    reset: resetPagination,
+  } = useClientPagination(friends, {
+    initialCount: INITIAL_NEARBY_PAGE,
+    pageSize: LOAD_MORE_NEARBY_STEP,
+    delayMs: 250,
+    resetKey: visible,
+  });
 
   const handleRefresh = useSinglePress(() => {
     setIsRefreshing(true);
-    setTimeout(() => {
-      setVisibleCount(INITIAL_NEARBY_PAGE);
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      resetPagination();
       setIsRefreshing(false);
-    }, 600);
+    }, 350);
   }, 700);
 
   const handleInvite = useSinglePress((id: string) => {
@@ -141,23 +148,6 @@ export function NearbyDetectedModal({
           fontWeight: '600',
           color: colors.purple,
           marginTop: 2,
-        },
-        lazyFooter: {
-          paddingVertical: 8,
-        },
-        lazyFooterText: {
-          fontSize: 12,
-          color: colors.purple,
-          fontWeight: '600',
-          textAlign: 'center',
-          marginBottom: 4,
-        },
-        allLoadedText: {
-          fontSize: 11,
-          color: colors.placeholder,
-          textAlign: 'center',
-          paddingVertical: 6,
-          fontStyle: 'italic',
         },
         privacyBox: {
           flexDirection: 'row',
@@ -235,16 +225,17 @@ export function NearbyDetectedModal({
               </View>
             )}
             ListFooterComponent={
-              friends.length === 0 ? null : isLoadingMore ? (
-                <View style={styles.lazyFooter}>
-                  <Text style={styles.lazyFooterText}>
-                    {t('fe2.nearby.loading_more_nearby')}
-                  </Text>
-                  <FriendRowSkeleton />
-                </View>
-              ) : !hasMore ? (
-                <Text style={styles.allLoadedText}>{t('fe2.nearby.all_nearby_loaded')}</Text>
-              ) : null
+              <PaginationFooter
+                mode="infinite"
+                hasMore={hasMore}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={handleLoadMore}
+                itemCount={paginatedFriends.length}
+                totalCount={friends.length}
+                loadingLabel={t('fe2.nearby.loading_more_nearby')}
+                endLabel={t('fe2.nearby.all_nearby_loaded')}
+                loadingSkeleton={<FriendRowSkeleton />}
+              />
             }
           />
 

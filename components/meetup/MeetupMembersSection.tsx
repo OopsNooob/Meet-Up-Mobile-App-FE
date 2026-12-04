@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Link2, LogOut, Users, X } from 'lucide-react-native';
-import { Badge, Button, EmptyState, InlineAlert, StatusLabel } from '@/components/common';
+import { Badge, EmptyState, InlineAlert, PaginationFooter, StatusLabel } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { FriendRow } from '@/components/friend/FriendRow';
-import { useSinglePress } from '@/hooks/useSinglePress';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
 import type { MeetupMemberStatus, MeetupMemberView, MeetupStatus } from '@/types/meetup';
 import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
 
-const INITIAL_VISIBLE = 20;
+const JOINED_PAGE_SIZE = 8;
+const DIRECT_PAGE_SIZE = 8;
+const LEFT_PAGE_SIZE = 6;
 
 const STATUS_ORDER: Record<MeetupMemberStatus, number> = {
   accepted: 0,
@@ -40,9 +42,6 @@ export function MeetupMembersSection({
 }: MeetupMembersSectionProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const [expanded, setExpanded] = useState(false);
-
-  const toggleExpand = useSinglePress(() => setExpanded((v) => !v), 250);
 
   const sortGroup = (items: MeetupMemberView[]) =>
     [...items].sort(
@@ -76,10 +75,21 @@ export function MeetupMembersSection({
 
   const linkJoinedSet = useMemo(() => new Set(linkJoinedUserIds), [linkJoinedUserIds]);
 
-  const visibleJoined = expanded ? grouped.joined : grouped.joined.slice(0, INITIAL_VISIBLE);
-  const visibleDirect = expanded
-    ? grouped.directInvitedOrDeclined
-    : grouped.directInvitedOrDeclined.slice(0, Math.max(0, INITIAL_VISIBLE - visibleJoined.length));
+  const joinedPage = useClientPagination(grouped.joined, {
+    initialCount: JOINED_PAGE_SIZE,
+    pageSize: JOINED_PAGE_SIZE,
+    delayMs: 0,
+  });
+  const directPage = useClientPagination(grouped.directInvitedOrDeclined, {
+    initialCount: DIRECT_PAGE_SIZE,
+    pageSize: DIRECT_PAGE_SIZE,
+    delayMs: 0,
+  });
+  const leftPage = useClientPagination(grouped.leftOrRemoved, {
+    initialCount: LEFT_PAGE_SIZE,
+    pageSize: LEFT_PAGE_SIZE,
+    delayMs: 0,
+  });
   const totalCount = members.length;
 
   if (loading) {
@@ -161,33 +171,45 @@ export function MeetupMembersSection({
                 count: grouped.joined.length,
               })}
             </Text>
-            {visibleJoined.length === 0 ? (
+            {joinedPage.visibleItems.length === 0 ? (
               <Text style={[styles.groupHint, { color: colors.placeholder }]}>
                 {t('meetup.members_extended.joined_empty')}
               </Text>
             ) : (
-              visibleJoined.map(({ member, user, isMe, isOrganizer }) => {
-                const viaLink = linkJoinedSet.has(member.userId);
-                const roleSub = isOrganizer
-                  ? t('meetup.detail.role_organizer')
-                  : isMe
-                    ? t('meetup.detail.role_me')
-                    : undefined;
-                const subtitle = viaLink
-                  ? roleSub
-                    ? `${roleSub} · ${t('meetup.members_extended.joined_via_link')}`
-                    : t('meetup.members_extended.joined_via_link')
-                  : roleSub;
+              <>
+                {joinedPage.visibleItems.map(({ member, user, isMe, isOrganizer }) => {
+                  const viaLink = linkJoinedSet.has(member.userId);
+                  const roleSub = isOrganizer
+                    ? t('meetup.detail.role_organizer')
+                    : isMe
+                      ? t('meetup.detail.role_me')
+                      : undefined;
+                  const subtitle = viaLink
+                    ? roleSub
+                      ? `${roleSub} · ${t('meetup.members_extended.joined_via_link')}`
+                      : t('meetup.members_extended.joined_via_link')
+                    : roleSub;
 
-                return (
-                  <FriendRow
-                    key={member.participantId}
-                    user={user}
-                    subtitle={subtitle}
-                    actions={<StatusLabel kind={`member_${member.status}`} />}
-                  />
-                );
-              })
+                  return (
+                    <FriendRow
+                      key={member.participantId}
+                      user={user}
+                      subtitle={subtitle}
+                      actions={<StatusLabel kind={`member_${member.status}`} />}
+                    />
+                  );
+                })}
+                <PaginationFooter
+                  mode="button"
+                  compact
+                  hasMore={joinedPage.hasMore}
+                  isLoadingMore={false}
+                  onLoadMore={joinedPage.loadMore}
+                  itemCount={joinedPage.visibleItems.length}
+                  totalCount={joinedPage.totalCount}
+                  showEndLabel={false}
+                />
+              </>
             )}
           </View>
 
@@ -206,7 +228,7 @@ export function MeetupMembersSection({
                 </Text>
               </View>
 
-              {visibleDirect.map(({ member, user, isMe }) => (
+              {directPage.visibleItems.map(({ member, user, isMe }) => (
                 <FriendRow
                   key={member.participantId}
                   user={user}
@@ -214,6 +236,16 @@ export function MeetupMembersSection({
                   actions={<StatusLabel kind={`member_${member.status}`} />}
                 />
               ))}
+              <PaginationFooter
+                mode="button"
+                compact
+                hasMore={directPage.hasMore}
+                isLoadingMore={false}
+                onLoadMore={directPage.loadMore}
+                itemCount={directPage.visibleItems.length}
+                totalCount={directPage.totalCount}
+                showEndLabel={false}
+              />
             </View>
           )}
 
@@ -225,7 +257,7 @@ export function MeetupMembersSection({
                   count: grouped.leftOrRemoved.length,
                 })}
               </Text>
-              {grouped.leftOrRemoved.map(({ member, user, isMe }) => (
+              {leftPage.visibleItems.map(({ member, user, isMe }) => (
                 <FriendRow
                   key={member.participantId}
                   user={user}
@@ -233,21 +265,19 @@ export function MeetupMembersSection({
                   actions={<StatusLabel kind={`member_${member.status}`} />}
                 />
               ))}
+              <PaginationFooter
+                mode="button"
+                compact
+                hasMore={leftPage.hasMore}
+                isLoadingMore={false}
+                onLoadMore={leftPage.loadMore}
+                itemCount={leftPage.visibleItems.length}
+                totalCount={leftPage.totalCount}
+                showEndLabel={false}
+              />
             </View>
           )}
         </>
-      )}
-
-      {grouped.joined.length + grouped.directInvitedOrDeclined.length > INITIAL_VISIBLE && (
-        <Button
-          label={
-            expanded
-              ? t('meetup.detail.members_collapse')
-              : t('meetup.detail.members_show_all', { count: totalCount })
-          }
-          variant="ghost"
-          onPress={toggleExpand}
-        />
       )}
 
       {grouped.directInvitedOrDeclined.length === 0 && totalCount > 0 && (

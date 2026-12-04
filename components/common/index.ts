@@ -18,3 +18,5 @@ export * from './TagLevelPicker';
 export * from './TextField';
 export * from './Toast';
 export * from './InAppNotificationBanner';
+export * from './PaginationFooter';
+export * from './PaginationHeader';

@@ -457,7 +457,8 @@
       "qol_perm_undetermined": "Not asked",
       "qol_low_accuracy_toggle": "Preview weak location signal warning",
       "loading_more_friends": "Loading more friends...",
-      "all_friends_loaded": "Showing all {{count}} friends"
+      "all_friends_loaded": "Showing all {{count}} friends",
+      "selection_limit_reached": "You can select up to {{max}} friends."
     },
     "map": {
       "screen_title": "Friend Map",
@@ -1763,7 +1764,10 @@
   "moments": {
     "sample": {
       "post_1_caption": "Right on schedule, the rooftop corner feels amazing! ☕✨",
-      "post_2_caption": "Video clip is currently processing on the server after our meetup 🎬"
+      "post_2_caption": "Video clip is currently processing on the server after our meetup 🎬",
+      "post_3_caption": "Everyone arrived right on time — love the atmosphere here!",
+      "post_4_caption": "Quick group snapshot before heading to the next stop.",
+      "post_5_caption": "Wrapped up an awesome meetup — see everyone next week!"
     },
     "header": {
       "banner_title": "Moments with Video & Mixed Media",
@@ -1820,7 +1824,9 @@
     "feed": {
       "title": "Moments Feed ({{count}})",
       "empty_title": "No moments yet",
-      "empty_desc": "Select photos or videos above to capture memories from this meetup."
+      "empty_desc": "Select photos or videos above to capture memories from this meetup.",
+      "loading_more": "Loading more moments...",
+      "all_loaded": "Showing all {{count}} moments"
     },
     "toast": {
       "published": "Mixed photo/video moment shared",
@@ -1842,5 +1848,16 @@
       "trigger_playback_error_btn": "Test playback error",
       "clear_playback_error_btn": "Restore playback"
     }
+  },
+  "pagination": {
+    "load_more": "Load more",
+    "load_more_remaining": "Load more ({{count}} remaining)",
+    "loading_more": "Loading more...",
+    "all_loaded": "All {{count}} items loaded",
+    "load_older": "Load older",
+    "loading_older": "Loading older...",
+    "all_older_loaded": "All older history loaded",
+    "retry": "Retry",
+    "load_more_error": "Could not load more items. Please try again."
   }
 }

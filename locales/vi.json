@@ -457,7 +457,8 @@
       "qol_perm_undetermined": "Chưa hỏi",
       "qol_low_accuracy_toggle": "Xem thử cảnh báo khi tín hiệu định vị yếu",
       "loading_more_friends": "Đang tải thêm danh sách bạn bè...",
-      "all_friends_loaded": "Đã hiển thị tất cả {{count}} bạn bè"
+      "all_friends_loaded": "Đã hiển thị tất cả {{count}} bạn bè",
+      "selection_limit_reached": "Chỉ chọn được tối đa {{max}} bạn bè."
     },
     "map": {
       "screen_title": "Bản đồ bạn bè",
@@ -1763,7 +1764,10 @@
   "moments": {
     "sample": {
       "post_1_caption": "Quán đúng giờ hẹn luôn, góc sân thượng mát rượi! ☕✨",
-      "post_2_caption": "Video đang được máy chủ xử lý hoàn tất sau buổi hẹn 🎬"
+      "post_2_caption": "Video đang được máy chủ xử lý hoàn tất sau buổi hẹn 🎬",
+      "post_3_caption": "Mọi người tụ tập đầy đủ đúng giờ, view quán quá đẹp!",
+      "post_4_caption": "Một tấm ảnh nhóm kỷ niệm trước khi chuyển sang tăng hai.",
+      "post_5_caption": "Kết thúc buổi hẹn thật vui, hẹn kèo tuần sau nhé cả nhà!"
     },
     "header": {
       "banner_title": "Khoảnh khắc hỗ trợ Video & Ảnh hỗn hợp",
@@ -1820,7 +1824,9 @@
     "feed": {
       "title": "Dòng khoảnh khắc ({{count}})",
       "empty_title": "Chưa có khoảnh khắc nào",
-      "empty_desc": "Hãy chọn ảnh hoặc video ở khung phía trên để lưu giữ kỷ niệm buổi gặp."
+      "empty_desc": "Hãy chọn ảnh hoặc video ở khung phía trên để lưu giữ kỷ niệm buổi gặp.",
+      "loading_more": "Đang tải thêm khoảnh khắc...",
+      "all_loaded": "Đã hiển thị tất cả {{count}} khoảnh khắc"
     },
     "toast": {
       "published": "Đã đăng khoảnh khắc hỗn hợp ảnh/video",
@@ -1842,5 +1848,16 @@
       "trigger_playback_error_btn": "Thử lỗi phát video",
       "clear_playback_error_btn": "Khôi phục phát video"
     }
+  },
+  "pagination": {
+    "load_more": "Xem thêm",
+    "load_more_remaining": "Xem thêm ({{count}} còn lại)",
+    "loading_more": "Đang tải thêm...",
+    "all_loaded": "Đã hiển thị tất cả ({{count}} mục)",
+    "load_older": "Tải nội dung cũ hơn",
+    "loading_older": "Đang tải nội dung cũ hơn...",
+    "all_older_loaded": "Đã tải hết lịch sử cũ",
+    "retry": "Thử lại",
+    "load_more_error": "Không thể tải thêm dữ liệu. Vui lòng thử lại."
   }
 }

@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -24,10 +24,12 @@ import {
   Globe,
   RefreshCw,
 } from 'lucide-react-native';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Badge } from '@/components/common/Badge';
 import { InlineAlert } from '@/components/common/InlineAlert';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { ErrorState } from '@/components/common/StateViews';
 import {
   PlaceDetailSkeleton,
@@ -116,10 +118,6 @@ export default function PlaceDetailScreen() {
   const [openedAt] = useState(() => Date.now());
   const [finalizeDialogVisible, setFinalizeDialogVisible] = useState(false);
 
-  // Lazy loading state for Community Reviews
-  const [visibleReviewsCount, setVisibleReviewsCount] = useState(2);
-  const [isLoadingMoreReviews, setIsLoadingMoreReviews] = useState(false);
-
   const allReviews = useMemo(
     () => [
       {
@@ -161,16 +159,18 @@ export default function PlaceDetailScreen() {
     [t]
   );
 
-  const hasMoreReviews = visibleReviewsCount < allReviews.length;
-
-  const handleLoadMoreReviews = useCallback(() => {
-    if (isLoading || isRefreshing || isLoadingMoreReviews || !hasMoreReviews) return;
-    setIsLoadingMoreReviews(true);
-    setTimeout(() => {
-      setVisibleReviewsCount((prev) => Math.min(prev + 2, allReviews.length));
-      setIsLoadingMoreReviews(false);
-    }, 550);
-  }, [allReviews.length, hasMoreReviews, isLoading, isLoadingMoreReviews, isRefreshing]);
+  const {
+    visibleItems: visibleReviews,
+    hasMore: hasMoreReviews,
+    isLoadingMore: isLoadingMoreReviews,
+    loadMore: handleLoadMoreReviews,
+    reset: resetReviews,
+  } = useClientPagination(allReviews, {
+    initialCount: 2,
+    pageSize: 2,
+    delayMs: 250,
+    resetKey: placeId,
+  });
 
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
@@ -180,7 +180,7 @@ export default function PlaceDetailScreen() {
         await loadPlaceDetailsForRun(activeMeetupId, undefined, true);
       }
     }
-    setVisibleReviewsCount(2);
+    resetReviews();
     setIsRefreshing(false);
   }, 800);
 
@@ -897,7 +897,7 @@ export default function PlaceDetailScreen() {
             <Text style={styles.sectionTitle}>
               {t('fe2.place_detail.community_reviews_section')}
             </Text>
-            {allReviews.slice(0, visibleReviewsCount).map((rev) => (
+            {visibleReviews.map((rev) => (
               <View
                 key={rev.id}
                 style={[styles.reviewCard, { backgroundColor: colors.surfaceAlt }]}
@@ -912,27 +912,19 @@ export default function PlaceDetailScreen() {
               </View>
             ))}
 
-            {isLoadingMoreReviews ? (
-              <View style={{ gap: 6, marginTop: 4 }}>
-                <Text style={[styles.subMeta, { color: colors.primary, fontWeight: '600' }]}>
-                  {t('fe2.place_detail.loading_more_reviews')}
-                </Text>
-                <ReviewItemSkeleton />
-              </View>
-            ) : hasMoreReviews ? (
-              <TouchableOpacity
-                style={[styles.loadMoreBtn, { borderColor: colors.border }]}
-                onPress={handleLoadMoreReviews}
-              >
-                <Text style={[styles.loadMoreText, { color: colors.primary }]}>
-                  {t('fe2.place_detail.load_more_reviews_btn')}
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <Text style={[styles.noDataHint, { textAlign: 'center', marginTop: 4 }]}>
-                {t('fe2.place_detail.all_reviews_loaded')}
-              </Text>
-            )}
+            <PaginationFooter
+              mode="button"
+              compact
+              hasMore={hasMoreReviews}
+              isLoadingMore={isLoadingMoreReviews}
+              onLoadMore={handleLoadMoreReviews}
+              itemCount={visibleReviews.length}
+              totalCount={allReviews.length}
+              loadMoreLabel={t('fe2.place_detail.load_more_reviews_btn')}
+              loadingLabel={t('fe2.place_detail.loading_more_reviews')}
+              endLabel={t('fe2.place_detail.all_reviews_loaded')}
+              loadingSkeleton={<ReviewItemSkeleton />}
+            />
           </View>
 
           {/* Stale Context Lock Notice */}
@@ -1209,14 +1201,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     reviewAuthor: { fontSize: 12, fontWeight: '700', color: c.text },
     reviewTime: { fontSize: 11, color: c.placeholder },
     reviewText: { fontSize: 12, color: c.subtext, lineHeight: 18 },
-    loadMoreBtn: {
-      borderWidth: 1,
-      borderRadius: 8,
-      paddingVertical: 8,
-      alignItems: 'center',
-      marginTop: 4,
-    },
-    loadMoreText: { fontSize: 12, fontWeight: '700' },
     etaSummary: { flexDirection: 'row', gap: 8, marginBottom: 4 },
     etaBox: {
       flex: 1,
