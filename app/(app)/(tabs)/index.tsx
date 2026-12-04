@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native'
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useTranslation } from 'react-i18next';
-import { LocateFixed, ShieldCheck, Radar, RefreshCw } from 'lucide-react-native';
+import { LocateFixed, ShieldCheck, Radar, RefreshCw, MapPinOff, Radio, X } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
@@ -14,6 +14,7 @@ import { FriendInfoModal } from '@/components/map/FriendInfoModal';
 import { Button, InlineAlert, useToast } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { useSocket } from '@/hooks/useSocket';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
 import { locationService } from '@/services/locationService';
 import type { ApiError } from '@/services/apiClient';
@@ -70,6 +71,16 @@ export default function FriendMapScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const { status: socketStatus, on, off } = useSocket();
   const { settings, fetchPrivacySettings, isEffectiveSharingActive } = usePrivacyStore();
+  const hiddenMapUserIds = useMeetupMembershipStore((s) => s.hiddenMapUserIds);
+  const activeMeetupSharingIds = useMeetupMembershipStore((s) => s.activeMeetupSharingIds);
+  const selfLeftMeetupIds = useMeetupMembershipStore((s) => s.selfLeftMeetupIds);
+  const sharingStoppedBannerDismissed = useMeetupMembershipStore(
+    (s) => s.sharingStoppedBannerDismissed
+  );
+  const dismissSharingStoppedBanner = useMeetupMembershipStore(
+    (s) => s.dismissSharingStoppedBanner
+  );
+  const applyMemberLeftRealtime = useMeetupMembershipStore((s) => s.applyMemberLeftRealtime);
   const { state: friendsState, friends: friendList, refresh: refreshFriends } = useFriends();
   const toast = useToast();
   const {
@@ -94,14 +105,15 @@ export default function FriendMapScreen() {
     return map;
   }, [friendList]);
 
-  const displayedFriends = useMemo(
-    () =>
-      friends.map((friend) => ({
+  const displayedFriends = useMemo(() => {
+    const hiddenSet = new Set(hiddenMapUserIds);
+    return friends
+      .filter((friend) => !hiddenSet.has(friend.userId))
+      .map((friend) => ({
         ...friend,
         name: friendMetaById.get(friend.userId) ?? friend.name,
-      })),
-    [friends, friendMetaById]
-  );
+      }));
+  }, [friends, friendMetaById, hiddenMapUserIds]);
 
   const activeSelectedFriend = useMemo(() => {
     if (!selectedFriend) return null;
@@ -258,6 +270,31 @@ export default function FriendMapScreen() {
         .catch(() => {});
     };
 
+    const handleMeetupMemberChanged = (payload: {
+      meetupId?: string;
+      userId?: string;
+      displayName?: string;
+      status?: string;
+      action?: string;
+      changeType?: string;
+    }) => {
+      if (
+        !payload?.userId ||
+        (payload.status !== 'left' && payload.action !== 'left' && payload.changeType !== 'left')
+      ) {
+        return;
+      }
+      const targetUserId = payload.userId;
+      const displayName =
+        payload.displayName ?? friendMetaById.get(targetUserId) ?? t('meetup.member_unknown');
+      setFriends((prev) => prev.filter((f) => f.userId !== targetUserId));
+      setSelectedFriend((prev) => (prev?.userId === targetUserId ? null : prev));
+      applyMemberLeftRealtime(payload.meetupId ?? 'meetup', targetUserId, displayName, true);
+      toast.show(t('fe2.map.member_left_removed_toast', { name: displayName }), {
+        tone: 'info',
+      });
+    };
+
     const registered: Parameters<typeof off>[0][] = [];
     const subscribe = <T,>(event: Parameters<typeof on<T>>[0], handler: (data: T) => void) => {
       registered.push(event);
@@ -269,11 +306,13 @@ export default function FriendMapScreen() {
     subscribe('location:updated', applyRealtimePayload);
     subscribe('LocationUpdated', applyRealtimePayload);
     subscribe('LocationUpdated.v1', applyRealtimePayload);
+    subscribe('MeetupMemberChanged', handleMeetupMemberChanged);
+    subscribe('MeetupMemberChanged.v1', handleMeetupMemberChanged);
 
     return () => {
       registered.forEach((event) => off(event));
     };
-  }, [on, off, socketStatus]);
+  }, [on, off, socketStatus, applyMemberLeftRealtime, friendMetaById, toast, t]);
 
   const handleFriendPress = useSinglePress((friend: Friend) => {
     setSelectedFriend(friend);
@@ -440,6 +479,42 @@ export default function FriendMapScreen() {
         </View>
       )}
 
+      {/* Meetup-scoped location sharing badge / stopped indicator (FE-33) */}
+      {activeMeetupSharingIds.length > 0 ? (
+        <View
+          style={[
+            styles.meetupSharingBar,
+            { backgroundColor: colors.infoLight, borderBottomColor: colors.info },
+          ]}
+        >
+          <Radio size={14} color={colors.info} />
+          <Text style={[styles.meetupSharingText, { color: colors.text }]} numberOfLines={1}>
+            {t('fe2.map.meetup_sharing_active', {
+              count: activeMeetupSharingIds.length,
+            })}
+          </Text>
+        </View>
+      ) : selfLeftMeetupIds.length > 0 && !sharingStoppedBannerDismissed ? (
+        <View
+          style={[
+            styles.meetupSharingBar,
+            { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
+          ]}
+        >
+          <MapPinOff size={14} color={colors.warning} />
+          <Text style={[styles.meetupSharingText, { color: colors.text }]} numberOfLines={2}>
+            {t('fe2.map.meetup_sharing_stopped')}
+          </Text>
+          <TouchableOpacity
+            onPress={dismissSharingStoppedBanner}
+            style={{ padding: 4 }}
+            accessibilityLabel={t('common.close')}
+          >
+            <X size={14} color={colors.subtext} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       {/* FE-19: lý do vị trí của tôi không được chia sẻ / không cập nhật */}
       {gpsBlockedOrDenied ? (
         <View style={styles.alertWrap}>
@@ -566,6 +641,15 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       borderBottomWidth: 1,
     },
     loadingBannerText: { fontSize: 12, fontWeight: '500' },
+    meetupSharingBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderBottomWidth: 1,
+    },
+    meetupSharingText: { flex: 1, fontSize: 12, fontWeight: '600' },
     statusBar: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -1,0 +1,612 @@
+import { useMemo, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import {
+  AlertTriangle,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Hourglass,
+  Info,
+  Lock,
+  Navigation,
+  RefreshCw,
+  Search,
+  Sliders,
+} from 'lucide-react-native';
+import { Badge, Button, Card, InlineAlert } from '@/components/common';
+import { useSinglePress } from '@/hooks/useSinglePress';
+import { useTheme } from '@/hooks/useTheme';
+import { fontSize, fontWeight, radius, spacing } from '@/theme';
+import type {
+  MeetupScheduleState,
+  ScheduleLifecycleState,
+  SchedulingPrototypeScenario,
+  SchedulingRoleOverride,
+} from '@/types/scheduling';
+import { formatMeetupDateTime } from '@/utils/meetup';
+
+export interface ScheduleStatusHeaderProps {
+  schedule: MeetupScheduleState;
+  lifecycleState: ScheduleLifecycleState;
+  isOrganizer: boolean;
+  onOpenReschedule: () => void;
+  onSearchPlaces: () => void;
+  onUpdateRecommendations: () => void;
+  onResolveVoteDeadline: (mode: 'clear' | 'adjust') => void;
+  onSwitchRole: (role: SchedulingRoleOverride) => void;
+  onSelectScenario: (scenario: SchedulingPrototypeScenario) => void;
+  onClearRunningPrev: () => void;
+  onOpenTravelMode: () => void;
+  simulateRerunError: boolean;
+  onToggleSimulateRerunError: (val: boolean) => void;
+}
+
+function getTimezoneLabel(): string {
+  try {
+    const offsetMin = -new Date().getTimezoneOffset();
+    const sign = offsetMin >= 0 ? '+' : '-';
+    const absHours = Math.floor(Math.abs(offsetMin) / 60);
+    const remMin = Math.abs(offsetMin) % 60;
+    const gmt =
+      remMin === 0
+        ? `GMT${sign}${absHours}`
+        : `GMT${sign}${absHours}:${String(remMin).padStart(2, '0')}`;
+    const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tzName ? `${tzName} (${gmt})` : gmt;
+  } catch {
+    return 'GMT+7';
+  }
+}
+
+export function ScheduleStatusHeader({
+  schedule,
+  lifecycleState,
+  isOrganizer,
+  onOpenReschedule,
+  onSearchPlaces,
+  onUpdateRecommendations,
+  onResolveVoteDeadline,
+  onSwitchRole,
+  onSelectScenario,
+  onClearRunningPrev,
+  onOpenTravelMode,
+  simulateRerunError,
+  onToggleSimulateRerunError,
+}: ScheduleStatusHeaderProps) {
+  const { t, i18n } = useTranslation();
+  const { colors } = useTheme();
+  const [devPanelOpen, setDevPanelOpen] = useState(false);
+
+  const handleOpenReschedule = useSinglePress(onOpenReschedule, 450);
+  const handleSearchPlaces = useSinglePress(onSearchPlaces, 500);
+  const handleUpdateRecs = useSinglePress(onUpdateRecommendations, 500);
+  const handleClearDeadline = useSinglePress(() => onResolveVoteDeadline('clear'), 450);
+  const handleAdjustDeadline = useSinglePress(() => onResolveVoteDeadline('adjust'), 450);
+  const handleOpenTravel = useSinglePress(onOpenTravelMode, 400);
+  const handleClearRunning = useSinglePress(onClearRunningPrev, 400);
+
+  const locale = i18n.language;
+  const tzLabel = useMemo(() => getTimezoneLabel(), []);
+
+  const currentScheduledLabel = useMemo(() => {
+    if (!schedule.scheduledAt) return t('scheduling.status.selecting_time_label');
+    return formatMeetupDateTime(schedule.scheduledAt, locale);
+  }, [schedule.scheduledAt, locale, t]);
+
+  const previousRunLabel = useMemo(() => {
+    if (!schedule.previousRunScheduledAt) return '';
+    return formatMeetupDateTime(schedule.previousRunScheduledAt, locale);
+  }, [schedule.previousRunScheduledAt, locale]);
+
+  const isStale = lifecycleState === 'run_stale' || lifecycleState === 'run_in_progress';
+  const canHostEditSchedule = isOrganizer && lifecycleState !== 'place_finalized';
+
+  const statusBadge = useMemo(() => {
+    switch (lifecycleState) {
+      case 'selecting_time':
+        return { label: t('scheduling.badge.selecting_time'), tone: 'info' as const, icon: Clock };
+      case 'time_set_no_run':
+        return { label: t('scheduling.badge.ready_to_search'), tone: 'primary' as const, icon: CalendarClock };
+      case 'run_stale':
+        return { label: t('scheduling.badge.stale_results'), tone: 'warning' as const, icon: AlertTriangle };
+      case 'run_in_progress':
+        return { label: t('scheduling.badge.previous_running'), tone: 'warning' as const, icon: Hourglass };
+      case 'place_finalized':
+        return { label: t('scheduling.badge.locked_finalized'), tone: 'success' as const, icon: Lock };
+      default:
+        return { label: t('scheduling.badge.synced'), tone: 'success' as const, icon: Clock };
+    }
+  }, [lifecycleState, t]);
+
+  const roleOptions: { key: SchedulingRoleOverride; label: string }[] = [
+    { key: 'auto', label: t('scheduling.tester.role_auto') },
+    { key: 'host', label: t('scheduling.tester.role_host') },
+    { key: 'member', label: t('scheduling.tester.role_member') },
+  ];
+
+  const scenarioOptions: { key: SchedulingPrototypeScenario; label: string }[] = [
+    { key: 'selecting_time', label: t('scheduling.tester.scenario_selecting') },
+    { key: 'no_run', label: t('scheduling.tester.scenario_no_run') },
+    { key: 'normal', label: t('scheduling.tester.scenario_current') },
+    { key: 'stale', label: t('scheduling.tester.scenario_stale') },
+    { key: 'running_prev', label: t('scheduling.tester.scenario_running') },
+    { key: 'finalized', label: t('scheduling.tester.scenario_finalized') },
+  ];
+
+  return (
+    <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
+      {/* Separate Appointment Time Card — distinct from Place section */}
+      <Card style={styles.scheduleCard} testID="schedule-status-card">
+        <View style={styles.topRow}>
+          <View style={styles.titleBlock}>
+            <Text style={[styles.sectionEyebrow, { color: colors.subtext }]}>
+              {t('scheduling.header.block_title')}
+            </Text>
+            <View style={styles.timeValueRow}>
+              <CalendarClock
+                size={18}
+                color={isStale ? colors.warning : colors.primary}
+              />
+              <Text style={[styles.timeValueText, { color: colors.text }]} numberOfLines={2}>
+                {currentScheduledLabel}
+              </Text>
+            </View>
+            <Text style={[styles.tzText, { color: colors.placeholder }]}>
+              {t('scheduling.header.timezone', { tz: tzLabel })}
+            </Text>
+          </View>
+
+          <Badge
+            label={statusBadge.label}
+            tone={statusBadge.tone}
+            icon={statusBadge.icon}
+          />
+        </View>
+
+        {/* Actions Row */}
+        <View style={styles.actionBar}>
+          {canHostEditSchedule && lifecycleState !== 'selecting_time' && (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={CalendarClock}
+              label={t('scheduling.actions.change_time')}
+              onPress={handleOpenReschedule}
+              disabled={schedule.isSavingTime || schedule.isUpdatingRecommendations}
+              style={styles.touchSafeBtn}
+              testID="schedule-change-time-btn"
+            />
+          )}
+
+          {lifecycleState === 'time_set_no_run' && isOrganizer && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={Search}
+              label={t('scheduling.actions.find_places')}
+              onPress={handleSearchPlaces}
+              loading={schedule.isUpdatingRecommendations}
+              style={styles.touchSafeBtn}
+              testID="schedule-find-places-btn"
+            />
+          )}
+
+          {lifecycleState === 'run_stale' && isOrganizer && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={RefreshCw}
+              label={t('scheduling.actions.update_recommendations')}
+              onPress={handleUpdateRecs}
+              loading={schedule.isUpdatingRecommendations}
+              style={styles.touchSafeBtn}
+              testID="schedule-update-recs-btn"
+            />
+          )}
+
+          <TouchableOpacity
+            style={[
+              styles.travelPill,
+              {
+                borderColor: colors.primary,
+                backgroundColor: colors.primaryLight,
+              },
+            ]}
+            onPress={handleOpenTravel}
+            accessibilityRole="button"
+          >
+            <Navigation size={13} color={colors.primary} />
+            <Text style={[styles.travelPillText, { color: colors.primary }]}>
+              {t('fe2.recommendation.travel_mode_btn')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Role / Lifecycle Guidance */}
+        {lifecycleState === 'selecting_time' && (
+          <InlineAlert
+            tone="info"
+            icon={Info}
+            title={t('scheduling.notices.selecting_time_title')}
+            message={t('scheduling.notices.selecting_time_desc')}
+          />
+        )}
+
+        {lifecycleState === 'time_set_no_run' && !isOrganizer && (
+          <InlineAlert
+            tone="info"
+            icon={Clock}
+            title={t('scheduling.notices.waiting_host_first_run_title')}
+            message={t('scheduling.notices.waiting_host_first_run_desc')}
+          />
+        )}
+
+        {lifecycleState === 'run_stale' && (
+          <InlineAlert
+            tone="warning"
+            icon={AlertTriangle}
+            title={t('scheduling.notices.stale_title')}
+            message={
+              isOrganizer
+                ? t('scheduling.notices.stale_desc_host', { oldTime: previousRunLabel })
+                : t('scheduling.notices.stale_desc_member', { oldTime: previousRunLabel })
+            }
+          />
+        )}
+
+        {lifecycleState === 'run_in_progress' && (
+          <View style={styles.alertStack}>
+            <InlineAlert
+              tone="warning"
+              icon={Hourglass}
+              title={t('scheduling.notices.in_progress_title')}
+              message={t('scheduling.notices.in_progress_desc', {
+                oldTime: previousRunLabel || currentScheduledLabel,
+              })}
+            />
+            {isOrganizer && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={RefreshCw}
+                label={t('scheduling.actions.update_recommendations')}
+                disabled
+                style={styles.touchSafeBtn}
+              />
+            )}
+          </View>
+        )}
+
+        {lifecycleState === 'place_finalized' && (
+          <InlineAlert
+            tone="success"
+            icon={Lock}
+            title={t('scheduling.notices.finalized_locked_title')}
+            message={t('scheduling.notices.finalized_locked_desc')}
+          />
+        )}
+
+        {/* Save-time Error (distinct from rerun error) */}
+        {schedule.saveError && (
+          <View style={styles.alertStack}>
+            <InlineAlert
+              tone="danger"
+              title={t('scheduling.errors.save_time_title')}
+              message={t(schedule.saveError)}
+            />
+            {isOrganizer && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={RefreshCw}
+                label={t('fe2.common.retry')}
+                onPress={handleOpenReschedule}
+                style={styles.touchSafeBtn}
+              />
+            )}
+          </View>
+        )}
+
+        {/* Rerun Error — keeps newly saved time intact and lets host retry */}
+        {schedule.rerunError && (
+          <View style={styles.alertStack}>
+            <InlineAlert
+              tone="danger"
+              title={t('scheduling.errors.rerun_title')}
+              message={t('scheduling.errors.rerun_desc_with_saved', {
+                savedTime: currentScheduledLabel,
+              })}
+            />
+            {isOrganizer && (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={RefreshCw}
+                label={t('fe2.common.retry')}
+                onPress={handleUpdateRecs}
+                loading={schedule.isUpdatingRecommendations}
+                style={styles.touchSafeBtn}
+              />
+            )}
+          </View>
+        )}
+
+        {/* Vote Deadline Conflict Prompt */}
+        {schedule.voteDeadlineConflict && isOrganizer && (
+          <View
+            style={[
+              styles.conflictBox,
+              { backgroundColor: colors.warningLight, borderColor: colors.warning },
+            ]}
+          >
+            <View style={styles.conflictHeader}>
+              <AlertTriangle size={16} color={colors.warning} />
+              <Text style={[styles.conflictTitle, { color: colors.text }]}>
+                {t('scheduling.deadline_conflict.title')}
+              </Text>
+            </View>
+            <Text style={[styles.conflictDesc, { color: colors.subtext }]}>
+              {t('scheduling.deadline_conflict.desc')}
+            </Text>
+            <View style={styles.conflictActions}>
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t('scheduling.deadline_conflict.clear_btn')}
+                onPress={handleClearDeadline}
+                style={styles.touchSafeBtn}
+              />
+              <Button
+                size="sm"
+                variant="primary"
+                label={t('scheduling.deadline_conflict.adjust_btn')}
+                onPress={handleAdjustDeadline}
+                style={styles.touchSafeBtn}
+              />
+            </View>
+          </View>
+        )}
+
+        {/* Collapsible Prototype State Switcher for QA / Demo */}
+        <TouchableOpacity
+          style={[styles.testerToggle, { borderTopColor: colors.divider }]}
+          onPress={() => setDevPanelOpen((v) => !v)}
+          accessibilityRole="button"
+        >
+          <View style={styles.testerToggleLeft}>
+            <Sliders size={13} color={colors.subtext} />
+            <Text style={[styles.testerToggleText, { color: colors.subtext }]}>
+              {t('scheduling.tester.toggle_label')}
+            </Text>
+          </View>
+          {devPanelOpen ? (
+            <ChevronUp size={15} color={colors.subtext} />
+          ) : (
+            <ChevronDown size={15} color={colors.subtext} />
+          )}
+        </TouchableOpacity>
+
+        {devPanelOpen && (
+          <View style={[styles.testerPanel, { backgroundColor: colors.surfaceAlt }]}>
+            <Text style={[styles.testerGroupLabel, { color: colors.subtext }]}>
+              {t('scheduling.tester.role_heading')}
+            </Text>
+            <View style={styles.chipRow}>
+              {roleOptions.map((opt) => {
+                const active = schedule.roleOverride === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[
+                      styles.chip,
+                      {
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.primaryLight : colors.surface,
+                      },
+                    ]}
+                    onPress={() => onSwitchRole(opt.key)}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: active ? colors.primary : colors.text },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.testerGroupLabel, { color: colors.subtext }]}>
+              {t('scheduling.tester.scenario_heading')}
+            </Text>
+            <View style={styles.chipRow}>
+              {scenarioOptions.map((sc) => (
+                <TouchableOpacity
+                  key={sc.key}
+                  style={[
+                    styles.chip,
+                    { borderColor: colors.border, backgroundColor: colors.surface },
+                  ]}
+                  onPress={() => onSelectScenario(sc.key)}
+                >
+                  <Text style={[styles.chipText, { color: colors.text }]}>{sc.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {lifecycleState === 'run_in_progress' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t('scheduling.tester.finish_prev_run_btn')}
+                onPress={handleClearRunning}
+                style={styles.touchSafeBtn}
+              />
+            )}
+
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                {
+                  borderColor: simulateRerunError ? colors.danger : colors.border,
+                  backgroundColor: simulateRerunError ? colors.dangerLight : colors.surface,
+                  alignSelf: 'flex-start',
+                },
+              ]}
+              onPress={() => onToggleSimulateRerunError(!simulateRerunError)}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  { color: simulateRerunError ? colors.danger : colors.text },
+                ]}
+              >
+                {simulateRerunError
+                  ? t('scheduling.tester.sim_rerun_error_on')
+                  : t('scheduling.tester.sim_rerun_error_off')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </Card>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
+  scheduleCard: {
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  topRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  titleBlock: {
+    flex: 1,
+    gap: spacing.xxs,
+  },
+  sectionEyebrow: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    textTransform: 'uppercase',
+  },
+  timeValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  timeValueText: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    flexShrink: 1,
+  },
+  tzText: {
+    fontSize: fontSize.xs,
+  },
+  actionBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  touchSafeBtn: {
+    minHeight: 44,
+  },
+  travelPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  travelPillText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.bold,
+  },
+  alertStack: {
+    gap: spacing.xs,
+  },
+  conflictBox: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  conflictHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  conflictTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold,
+  },
+  conflictDesc: {
+    fontSize: fontSize.sm,
+    lineHeight: fontSize.sm * 1.35,
+  },
+  conflictActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  testerToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.xs,
+    minHeight: 36,
+  },
+  testerToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  testerToggleText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+  },
+  testerPanel: {
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  testerGroupLabel: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  chip: {
+    minHeight: 36,
+    paddingHorizontal: spacing.sm,
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  chipText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+  },
+});
+

@@ -41,7 +41,11 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useToast } from '@/components/common/Toast';
 import { toVoteError } from '@/services/meetupVoteService';
 import { getApiErrorText } from '@/utils/apiError';
-import { getMeetupErrorMessage } from '@/utils/meetup';
+import {
+  formatMeetupDateTime,
+  formatMeetupTime,
+  getMeetupErrorMessage,
+} from '@/utils/meetup';
 import {
   formatOpeningPeriods,
   getBusinessStatusInfo,
@@ -50,12 +54,16 @@ import {
   toSafePhoneUri,
 } from '@/utils/placeDetails';
 import {
+  deriveScheduleLifecycleState,
+  useSchedulingStore,
+} from '@/store/useSchedulingStore';
+import {
   selectComputedRecommendations,
   useRecommendationStore,
 } from '@/store/useRecommendationStore';
 
 export default function PlaceDetailScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const toast = useToast();
   /** Chừa chỗ cho thanh điều hướng hệ thống (Android 3 nút / gesture bar, iPhone home indicator) */
   const insets = useSafeAreaInsets();
@@ -203,14 +211,28 @@ export default function PlaceDetailScreen() {
     }
   }, 600);
 
-  const isStale = contextStatus === 'STALE_CONTEXT';
+  const scheduleRecord = useSchedulingStore((s) =>
+    activeMeetupId ? s.byMeetupId[activeMeetupId] : undefined
+  );
+  const scheduleLifecycle = scheduleRecord ? deriveScheduleLifecycleState(scheduleRecord) : null;
+  const isStaleFromSchedule =
+    scheduleLifecycle === 'run_stale' || scheduleLifecycle === 'run_in_progress';
+  const isStale = contextStatus === 'STALE_CONTEXT' || isStaleFromSchedule;
   // FE-12: meetup đã chốt/hủy/kết thúc → khóa vote/chốt; chỉ người tạo được chốt (chế độ demo không có server giữ nguyên)
   const myUserId = useAuthStore((s) => s.user?.id ?? null);
   const meetupStatus = storeState.activeMeetupDetail?.status;
   const meetupLocked = !!meetupStatus && !VOTABLE_MEETUP_STATUSES.includes(meetupStatus);
-  const isOrganizer = !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
+  const isOrganizer =
+    scheduleRecord?.roleOverride === 'host'
+      ? true
+      : scheduleRecord?.roleOverride === 'member'
+        ? false
+        : !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
   const isAnyFinalized = finalizedCandidateKey !== null || meetupLocked;
-  const voteDeadline = storeState.activeMeetupDetail?.voteDeadlineAt;
+  const voteDeadline =
+    scheduleRecord?.voteDeadlineAt !== undefined
+      ? scheduleRecord.voteDeadlineAt
+      : storeState.activeMeetupDetail?.voteDeadlineAt;
   const voteDeadlinePassed = !!voteDeadline && new Date(voteDeadline).getTime() <= openedAt;
   const voteClosed = isStale || isAnyFinalized || voteDeadlinePassed;
 
@@ -304,15 +326,19 @@ export default function PlaceDetailScreen() {
   }, 800);
 
   const scheduledTimeLabel = useMemo(() => {
-    const rawScheduledAt = activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
+    const rawScheduledAt =
+      scheduleRecord?.scheduledAt ?? activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
     if (!rawScheduledAt) return '19:00';
     const parsed = new Date(rawScheduledAt);
     if (Number.isNaN(parsed.getTime())) return '19:00';
-    return parsed.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }, [activeMeetupDetail?.scheduledAt, scheduledAtSnapshot]);
+    return formatMeetupTime(parsed, i18n.language);
+  }, [scheduleRecord?.scheduledAt, activeMeetupDetail?.scheduledAt, scheduledAtSnapshot, i18n.language]);
+
+  const previousRunScheduledLabel = useMemo(() => {
+    const rawPrev = scheduleRecord?.previousRunScheduledAt ?? scheduledAtSnapshot;
+    if (!rawPrev) return '';
+    return formatMeetupDateTime(rawPrev, i18n.language);
+  }, [scheduleRecord?.previousRunScheduledAt, scheduledAtSnapshot, i18n.language]);
 
   const openingHoursKeys = place?.opening.hoursKeys;
   const openingHours = useMemo(
@@ -526,11 +552,7 @@ export default function PlaceDetailScreen() {
             <Text style={styles.subMeta}>
               {t('fe2.place_detail.scheduled_check_label')}{' '}
               <Text style={{ fontWeight: '700', color: colors.text }}>
-                {isStale
-                  ? t('fe2.recommendation.scheduled_time_stale_value')
-                  : hasServerData
-                    ? scheduledTimeLabel
-                    : t('fe2.recommendation.scheduled_time_value')}
+                {scheduledTimeLabel}
               </Text>
             </Text>
 
@@ -914,7 +936,22 @@ export default function PlaceDetailScreen() {
           </View>
 
           {/* Stale Context Lock Notice */}
-          {isStale && <InlineAlert tone="danger" icon={Lock} title={t('fe2.place_detail.stale_locked_hint')} />}
+          {isStale && (
+            <InlineAlert
+              tone="warning"
+              icon={Lock}
+              title={t('scheduling.notices.stale_title')}
+              message={
+                isOrganizer
+                  ? t('scheduling.notices.stale_desc_host', {
+                      oldTime: previousRunScheduledLabel || scheduledTimeLabel,
+                    })
+                  : t('scheduling.notices.stale_desc_member', {
+                      oldTime: previousRunScheduledLabel || scheduledTimeLabel,
+                    })
+              }
+            />
+          )}
 
           {/* FE-12: hết hạn vote (chưa chốt) */}
           {voteDeadlinePassed && !isAnyFinalized && !isStale && (

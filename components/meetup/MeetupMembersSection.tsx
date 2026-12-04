@@ -1,72 +1,261 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Users } from 'lucide-react-native';
-import { Button, EmptyState, StatusLabel } from '@/components/common';
+import { Link2, LogOut, Users, X } from 'lucide-react-native';
+import { Badge, Button, EmptyState, InlineAlert, StatusLabel } from '@/components/common';
+import { SkeletonBox } from '@/components/common/Skeleton';
 import { FriendRow } from '@/components/friend/FriendRow';
+import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
-import { fontSize, fontWeight, spacing } from '@/theme';
-import type { MeetupMemberStatus, MeetupMemberView } from '@/types/meetup';
+import { fontSize, fontWeight, radius, spacing } from '@/theme';
+import type { MeetupMemberStatus, MeetupMemberView, MeetupStatus } from '@/types/meetup';
+import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
 
 const INITIAL_VISIBLE = 20;
 
-const STATUS_ORDER: Record<MeetupMemberStatus, number> = { accepted: 0, invited: 1, declined: 2, left: 3, removed: 4 };
+const STATUS_ORDER: Record<MeetupMemberStatus, number> = {
+  accepted: 0,
+  invited: 1,
+  declined: 2,
+  left: 3,
+  removed: 4,
+};
 
 export interface MeetupMembersSectionProps {
   members: MeetupMemberView[];
+  meetupStatus?: MeetupStatus;
+  leaveNotices?: MeetupMemberLeaveEvent[];
+  linkJoinedUserIds?: readonly string[];
+  loading?: boolean;
+  onDismissLeaveNotice?: (eventId: string) => void;
 }
 
-export function MeetupMembersSection({ members }: MeetupMembersSectionProps) {
+export function MeetupMembersSection({
+  members,
+  meetupStatus,
+  leaveNotices = [],
+  linkJoinedUserIds = [],
+  loading = false,
+  onDismissLeaveNotice,
+}: MeetupMembersSectionProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const [expanded, setExpanded] = useState(false);
 
-  const sorted = useMemo(
-    () =>
-      [...members].sort(
-        (a, b) =>
-          Number(b.isOrganizer) - Number(a.isOrganizer) ||
-          STATUS_ORDER[a.member.status] - STATUS_ORDER[b.member.status] ||
-          a.user.name.localeCompare(b.user.name),
-      ),
-    [members],
-  );
+  const toggleExpand = useSinglePress(() => setExpanded((v) => !v), 250);
 
-  const counts = useMemo(() => {
-    const c: Record<MeetupMemberStatus, number> = { accepted: 0, invited: 0, declined: 0, left: 0, removed: 0 };
-    members.forEach((m) => (c[m.member.status] += 1));
-    return c;
+  const sortGroup = (items: MeetupMemberView[]) =>
+    [...items].sort(
+      (a, b) =>
+        Number(b.isOrganizer) - Number(a.isOrganizer) ||
+        STATUS_ORDER[a.member.status] - STATUS_ORDER[b.member.status] ||
+        a.user.name.localeCompare(b.user.name)
+    );
+
+  const grouped = useMemo(() => {
+    const joined: MeetupMemberView[] = [];
+    const directInvitedOrDeclined: MeetupMemberView[] = [];
+    const leftOrRemoved: MeetupMemberView[] = [];
+
+    for (const item of members) {
+      if (item.member.status === 'accepted') {
+        joined.push(item);
+      } else if (item.member.status === 'invited' || item.member.status === 'declined') {
+        directInvitedOrDeclined.push(item);
+      } else {
+        leftOrRemoved.push(item);
+      }
+    }
+
+    return {
+      joined: sortGroup(joined),
+      directInvitedOrDeclined: sortGroup(directInvitedOrDeclined),
+      leftOrRemoved: sortGroup(leftOrRemoved),
+    };
   }, [members]);
 
-  const visible = expanded ? sorted : sorted.slice(0, INITIAL_VISIBLE);
+  const linkJoinedSet = useMemo(() => new Set(linkJoinedUserIds), [linkJoinedUserIds]);
+
+  const visibleJoined = expanded ? grouped.joined : grouped.joined.slice(0, INITIAL_VISIBLE);
+  const visibleDirect = expanded
+    ? grouped.directInvitedOrDeclined
+    : grouped.directInvitedOrDeclined.slice(0, Math.max(0, INITIAL_VISIBLE - visibleJoined.length));
+  const totalCount = members.length;
+
+  if (loading) {
+    return (
+      <View style={styles.section}>
+        <SkeletonBox width={180} height={18} borderRadius={6} />
+        <SkeletonBox width={240} height={13} borderRadius={4} />
+        <SkeletonBox width="100%" height={54} borderRadius={12} />
+        <SkeletonBox width="100%" height={54} borderRadius={12} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.section}>
-      <Text style={[styles.heading, { color: colors.text }]} accessibilityRole="header">
-        {t('meetup.detail.members_title', { count: members.length })}
-      </Text>
+      <View style={styles.headerRow}>
+        <Text style={[styles.heading, { color: colors.text }]} accessibilityRole="header">
+          {t('meetup.detail.members_title', { count: grouped.joined.length })}
+        </Text>
+        <Badge
+          tone="success"
+          icon={Users}
+          label={t('meetup.members_extended.active_count_badge', {
+            count: grouped.joined.length,
+          })}
+        />
+      </View>
+
       <Text style={[styles.summary, { color: colors.subtext }]}>
-        {t('meetup.detail.members_summary', { accepted: counts.accepted, invited: counts.invited, declined: counts.declined })}
+        {t('meetup.members_extended.summary_line', {
+          accepted: grouped.joined.length,
+          pendingOrDeclined: grouped.directInvitedOrDeclined.length,
+          left: grouped.leftOrRemoved.length,
+        })}
       </Text>
 
-      {members.length === 0 ? (
+      {/* Post-finalize leave notices visible to host and remaining members */}
+      {leaveNotices.map((notice) => (
+        <View
+          key={notice.id}
+          style={[
+            styles.noticeBanner,
+            { backgroundColor: colors.warningLight, borderColor: colors.warning },
+          ]}
+        >
+          <LogOut size={16} color={colors.warning} />
+          <View style={styles.noticeBody}>
+            <Text style={[styles.noticeTitle, { color: colors.text }]}>
+              {t('meetup.leave_after_finalize.member_left_notice_title', {
+                name: notice.displayName,
+              })}
+            </Text>
+            <Text style={[styles.noticeDesc, { color: colors.subtext }]}>
+              {meetupStatus === 'selected'
+                ? t('meetup.leave_after_finalize.member_left_notice_place_kept')
+                : t('meetup.leave_after_finalize.member_left_notice_general')}
+            </Text>
+          </View>
+          {onDismissLeaveNotice && (
+            <TouchableOpacity
+              onPress={() => onDismissLeaveNotice(notice.id)}
+              style={styles.dismissBtn}
+              accessibilityLabel={t('common.close')}
+            >
+              <X size={15} color={colors.subtext} />
+            </TouchableOpacity>
+          )}
+        </View>
+      ))}
+
+      {totalCount === 0 ? (
         <EmptyState icon={Users} title={t('meetup.detail.members_empty')} />
       ) : (
-        visible.map(({ member, user, isMe, isOrganizer }) => (
-          <FriendRow
-            key={member.participantId}
-            user={user}
-            subtitle={isOrganizer ? t('meetup.detail.role_organizer') : isMe ? t('meetup.detail.role_me') : undefined}
-            actions={<StatusLabel kind={`member_${member.status}`} />}
-          />
-        ))
+        <>
+          {/* Group 1: Joined / Participating */}
+          <View style={styles.groupBlock}>
+            <Text style={[styles.groupTitle, { color: colors.text }]}>
+              {t('meetup.members_extended.joined_heading', {
+                count: grouped.joined.length,
+              })}
+            </Text>
+            {visibleJoined.length === 0 ? (
+              <Text style={[styles.groupHint, { color: colors.placeholder }]}>
+                {t('meetup.members_extended.joined_empty')}
+              </Text>
+            ) : (
+              visibleJoined.map(({ member, user, isMe, isOrganizer }) => {
+                const viaLink = linkJoinedSet.has(member.userId);
+                const roleSub = isOrganizer
+                  ? t('meetup.detail.role_organizer')
+                  : isMe
+                    ? t('meetup.detail.role_me')
+                    : undefined;
+                const subtitle = viaLink
+                  ? roleSub
+                    ? `${roleSub} · ${t('meetup.members_extended.joined_via_link')}`
+                    : t('meetup.members_extended.joined_via_link')
+                  : roleSub;
+
+                return (
+                  <FriendRow
+                    key={member.participantId}
+                    user={user}
+                    subtitle={subtitle}
+                    actions={<StatusLabel kind={`member_${member.status}`} />}
+                  />
+                );
+              })
+            )}
+          </View>
+
+          {/* Group 2: Unresponded / Declined — Explicitly applies ONLY to direct invitations */}
+          {grouped.directInvitedOrDeclined.length > 0 && (
+            <View style={[styles.groupBlock, { borderTopColor: colors.divider, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm }]}>
+              <Text style={[styles.groupTitle, { color: colors.text }]}>
+                {t('meetup.members_extended.direct_pending_heading', {
+                  count: grouped.directInvitedOrDeclined.length,
+                })}
+              </Text>
+              <View style={styles.directHintRow}>
+                <Link2 size={13} color={colors.placeholder} />
+                <Text style={[styles.groupHint, { color: colors.placeholder }]}>
+                  {t('meetup.members_extended.direct_only_hint')}
+                </Text>
+              </View>
+
+              {visibleDirect.map(({ member, user, isMe }) => (
+                <FriendRow
+                  key={member.participantId}
+                  user={user}
+                  subtitle={isMe ? t('meetup.detail.role_me') : undefined}
+                  actions={<StatusLabel kind={`member_${member.status}`} />}
+                />
+              ))}
+            </View>
+          )}
+
+          {/* Group 3: Left members (if any left before/after finalize) */}
+          {grouped.leftOrRemoved.length > 0 && (
+            <View style={[styles.groupBlock, { borderTopColor: colors.divider, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm }]}>
+              <Text style={[styles.groupTitle, { color: colors.subtext }]}>
+                {t('meetup.members_extended.left_heading', {
+                  count: grouped.leftOrRemoved.length,
+                })}
+              </Text>
+              {grouped.leftOrRemoved.map(({ member, user, isMe }) => (
+                <FriendRow
+                  key={member.participantId}
+                  user={user}
+                  subtitle={isMe ? t('meetup.detail.role_me') : undefined}
+                  actions={<StatusLabel kind={`member_${member.status}`} />}
+                />
+              ))}
+            </View>
+          )}
+        </>
       )}
 
-      {sorted.length > INITIAL_VISIBLE && (
+      {grouped.joined.length + grouped.directInvitedOrDeclined.length > INITIAL_VISIBLE && (
         <Button
-          label={expanded ? t('meetup.detail.members_collapse') : t('meetup.detail.members_show_all', { count: sorted.length })}
+          label={
+            expanded
+              ? t('meetup.detail.members_collapse')
+              : t('meetup.detail.members_show_all', { count: totalCount })
+          }
           variant="ghost"
-          onPress={() => setExpanded((v) => !v)}
+          onPress={toggleExpand}
+        />
+      )}
+
+      {grouped.directInvitedOrDeclined.length === 0 && totalCount > 0 && (
+        <InlineAlert
+          tone="info"
+          icon={Link2}
+          title={t('meetup.members_extended.link_rule_title')}
+          message={t('meetup.members_extended.link_rule_desc')}
         />
       )}
     </View>
@@ -75,6 +264,35 @@ export function MeetupMembersSection({ members }: MeetupMembersSectionProps) {
 
 const styles = StyleSheet.create({
   section: { gap: spacing.sm },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
   heading: { fontSize: fontSize.lg, fontWeight: fontWeight.bold },
   summary: { fontSize: fontSize.sm },
+  groupBlock: { gap: spacing.xs },
+  groupTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold },
+  directHintRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  groupHint: { fontSize: fontSize.xs, flex: 1 },
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  noticeBody: { flex: 1, gap: spacing.xxs },
+  noticeTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold },
+  noticeDesc: { fontSize: fontSize.xs, lineHeight: fontSize.xs * 1.4 },
+  dismissBtn: {
+    padding: spacing.xs,
+    minWidth: 32,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

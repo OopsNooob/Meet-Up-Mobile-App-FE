@@ -55,6 +55,13 @@ export const canLeaveMeetup = (meetup: MeetupDetail, userId: string | null | und
   LEAVABLE_MEETUP_STATUSES.includes(meetup.status) &&
   meetup.members.some((m) => m.userId === userId && m.status === 'accepted');
 
+/** Thành viên đã tham gia có thể báo không tham gia nữa sau khi meetup đã chốt địa điểm */
+export const canLeaveAfterFinalize = (meetup: MeetupDetail, userId: string | null | undefined) =>
+  !!userId &&
+  !isMeetupOrganizer(meetup, userId) &&
+  meetup.status === 'selected' &&
+  meetup.members.some((m) => m.userId === userId && m.status === 'accepted');
+
 /** FE-07: chỉ người tạo kết thúc, sau khi đã chốt địa điểm. Giờ hẹn kiểm riêng bằng isFinishTimeReached */
 export const canFinishMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
   isMeetupOrganizer(meetup, userId) && meetup.status === 'selected';

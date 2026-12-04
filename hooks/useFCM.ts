@@ -14,6 +14,13 @@ import type { ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { notificationService } from '@/services/notificationService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import {
+  registerOsReminderCancelHandler,
+  useSchedulingStore,
+} from '@/store/useSchedulingStore';
+import type { ReminderCancelReason } from '@/types/scheduling';
 import { routes } from '@/constants/routes';
 import i18n from '@/locales/i18n';
 
@@ -29,6 +36,10 @@ const Notifications: typeof import('expo-notifications') | null = isNotification
 
 if (!Notifications) {
   console.warn('[FCM] Notification bị tắt (web / Expo Go Android) — cần development build để test.');
+} else {
+  registerOsReminderCancelHandler(async (notificationId) => {
+    await Notifications.cancelScheduledNotificationAsync(notificationId).catch(() => undefined);
+  });
 }
 
 // ──── Cấu hình handler notification khi app ở foreground ──────────────────
@@ -47,6 +58,9 @@ export type NotifType =
   | 'meetup_invite'
   | 'meetup.invited'
   | 'meetup.updated'
+  | 'meetup.time_finalized'
+  | 'meetup.time_changed'
+  | 'meetup.reminder_30m'
   | 'meetup_finalized'
   | 'meetup.finalized'
   | 'meetup_reminder'
@@ -60,6 +74,9 @@ const NOTIFICATION_KEY_MAP: Record<NotifType, string> = {
   meetup_invite: 'meetup_invite',
   'meetup.invited': 'meetup_invite',
   'meetup.updated': 'meetup_updated',
+  'meetup.time_finalized': 'meetup_time_finalized',
+  'meetup.time_changed': 'meetup_time_changed',
+  'meetup.reminder_30m': 'meetup_reminder_30m',
   meetup_finalized: 'meetup_finalized',
   'meetup.finalized': 'meetup_finalized',
   meetup_reminder: 'meetup_reminder',
@@ -70,24 +87,132 @@ const NOTIFICATION_KEY_MAP: Record<NotifType, string> = {
   'nearby.friend': 'nearby_detected',
 };
 
+function sanitizeReminderStateIfStale(
+  meetupId: string,
+  payloadType: NotifType,
+  payloadScheduledAt?: string
+) {
+  const schedulingStore = useSchedulingStore.getState();
+  const membershipStore = useMeetupMembershipStore.getState();
+  const currentSchedule = schedulingStore.byMeetupId[meetupId];
+  const hasLeft = membershipStore.selfLeftMeetupIds.includes(meetupId);
+
+  if (
+    payloadType === 'meetup.cancelled' ||
+    payloadType === 'meetup_cancelled' ||
+    currentSchedule?.meetupStatus === 'cancelled'
+  ) {
+    schedulingStore.invalidateReminder(meetupId, 'cancelled');
+    return;
+  }
+
+  if (hasLeft) {
+    schedulingStore.invalidateReminder(meetupId, 'member_left');
+    return;
+  }
+
+  if (
+    payloadScheduledAt &&
+    currentSchedule?.scheduledAt &&
+    payloadScheduledAt !== currentSchedule.scheduledAt
+  ) {
+    schedulingStore.invalidateReminder(meetupId, 'stale');
+  }
+}
+
+export async function cancelMeetupReminder30m(
+  meetupId: string,
+  reason: ReminderCancelReason
+): Promise<void> {
+  useSchedulingStore.getState().invalidateReminder(meetupId, reason);
+}
+
+export async function scheduleMeetupReminder30m(
+  meetupId: string,
+  meetupTitle: string,
+  scheduledAtIso: string
+): Promise<string | null> {
+  const schedulingStore = useSchedulingStore.getState();
+  const membershipStore = useMeetupMembershipStore.getState();
+
+  if (membershipStore.selfLeftMeetupIds.includes(meetupId)) {
+    schedulingStore.invalidateReminder(meetupId, 'member_left');
+    return null;
+  }
+  if (schedulingStore.byMeetupId[meetupId]?.meetupStatus === 'cancelled') {
+    schedulingStore.invalidateReminder(meetupId, 'cancelled');
+    return null;
+  }
+
+  const targetMs = new Date(scheduledAtIso).getTime() - 30 * 60_000;
+  if (!Number.isFinite(targetMs)) return null;
+
+  let notificationId: string | null = `local_rem_${meetupId}_${Date.now()}`;
+  const secondsUntilTrigger = Math.max(3, Math.round((targetMs - Date.now()) / 1000));
+
+  if (Notifications) {
+    try {
+      notificationId = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: i18n.t('fe2.fcm.meetup_reminder_30m_title'),
+          body: i18n.t('fe2.fcm.meetup_reminder_30m_body_named', {
+            title: meetupTitle,
+          }),
+          data: {
+            type: 'meetup.reminder_30m',
+            meetupId,
+            scheduledAt: scheduledAtIso,
+          },
+          sound: true,
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: secondsUntilTrigger,
+        },
+      });
+    } catch {
+      // Fallback to prototype record ID if notification scheduling isn't supported
+    }
+  }
+
+  schedulingStore.recordReminder({
+    meetupId,
+    scheduledForIso: scheduledAtIso,
+    notificationId,
+    active: true,
+  });
+
+  return notificationId;
+}
+
 function navigateFromNotification(data: Record<string, unknown>) {
   const type = data?.type as NotifType | undefined;
   const meetupId = (data?.meetupId as string | undefined) ?? 'meetup-1';
   const placeId = data?.placeId as string | undefined;
   const friendId = typeof data?.friendId === 'string' ? data.friendId : undefined;
+  const payloadScheduledAt =
+    typeof data?.scheduledAt === 'string' ? data.scheduledAt : undefined;
 
   if (!type) return;
+
+  sanitizeReminderStateIfStale(meetupId, type, payloadScheduledAt);
 
   switch (type) {
     case 'meetup_invite':
     case 'meetup.invited':
     case 'meetup.updated':
+    case 'meetup.time_finalized':
+    case 'meetup.time_changed':
+    case 'meetup.reminder_30m':
     case 'meetup_cancelled':
     case 'meetup.cancelled':
+      // Always refresh latest meetup time & status before/as detail mounts, even on old pushes
+      void useMeetupStore.getState().refreshDetail(meetupId);
       router.push(routes.meetupDetail(meetupId));
       break;
     case 'meetup_finalized':
     case 'meetup.finalized':
+      void useMeetupStore.getState().refreshDetail(meetupId);
       if (placeId) {
         router.push(routes.placeDetail(placeId));
       } else {
@@ -95,6 +220,7 @@ function navigateFromNotification(data: Record<string, unknown>) {
       }
       break;
     case 'meetup_reminder':
+      void useMeetupStore.getState().refreshDetail(meetupId);
       router.push(routes.meetupChat(meetupId));
       break;
     case 'recommendation_ready':
@@ -111,6 +237,10 @@ function navigateFromNotification(data: Record<string, unknown>) {
     default:
       router.push(routes.tabMeetups);
   }
+}
+
+export function openSimulatedNotificationPayload(data: Record<string, unknown>) {
+  navigateFromNotification(data);
 }
 
 let cachedExpoPushToken: string | null = null;
@@ -223,6 +353,13 @@ export function useFCM() {
     // 2. Foreground notification
     notifListener.current = Notifications.addNotificationReceivedListener((notification) => {
       console.log('[FCM] Foreground notification received:', notification);
+      const data = notification.request.content.data as Record<string, unknown>;
+      const type = data?.type as NotifType | undefined;
+      const meetupId = typeof data?.meetupId === 'string' ? data.meetupId : undefined;
+      const scheduledAt = typeof data?.scheduledAt === 'string' ? data.scheduledAt : undefined;
+      if (type && meetupId) {
+        sanitizeReminderStateIfStale(meetupId, type, scheduledAt);
+      }
     });
 
     // 3. Background / killed state
@@ -258,7 +395,11 @@ export async function handleInitialNotification() {
 }
 
 // ──── Mock: tạo local notification để test UI ─────────────────────────────
-export async function scheduleMockNotification(type: NotifType, meetupId = 'meetup-1') {
+export async function scheduleMockNotification(
+  type: NotifType,
+  meetupId = 'meetup-1',
+  extraData?: Record<string, unknown>
+) {
   if (!Notifications) {
     return;
   }
@@ -267,7 +408,7 @@ export async function scheduleMockNotification(type: NotifType, meetupId = 'meet
     content: {
       title: i18n.t(`fe2.fcm.${normalizedType}_title` as any),
       body: i18n.t(`fe2.fcm.${normalizedType}_body` as any),
-      data: { type, meetupId },
+      data: { type, meetupId, ...extraData },
       sound: true,
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 2 },
