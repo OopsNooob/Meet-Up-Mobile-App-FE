@@ -1,8 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Ban, CheckCircle2, LogOut, Mail, Pencil, XCircle } from 'lucide-react-native';
+import { Ban, CheckCircle2, LogOut, Mail, MapPinOff, Pencil, XCircle } from 'lucide-react-native';
 import { Button, Card, ConfirmDialog, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
 import { ChosenPlaceCard } from '@/components/meetup/ChosenPlaceCard';
 import { InvitationResponseActions } from '@/components/meetup/InvitationResponseActions';
@@ -12,10 +12,12 @@ import { MeetupFeatureLinks } from '@/components/meetup/MeetupFeatureLinks';
 import { MeetupInfoCard } from '@/components/meetup/MeetupInfoCard';
 import { MeetupMembersSection } from '@/components/meetup/MeetupMembersSection';
 import { MeetupPreferenceSection } from '@/components/meetup/MeetupPreferenceSection';
+import { PostFinalizeLeaveModal } from '@/components/meetup/PostFinalizeLeaveModal';
 import {
   canCancelMeetup,
   canEditMeetup,
   canFinishMeetup,
+  canLeaveAfterFinalize,
   canLeaveMeetup,
   getMyMember,
   isMeetupActive,
@@ -27,15 +29,22 @@ import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { useMeetupMembers } from '@/hooks/useMeetupMembers';
 import { useMeetupRealtime } from '@/hooks/useMeetupRealtime';
+import { useSocket } from '@/hooks/useSocket';
+import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
+import { useSchedulingStore } from '@/store/useSchedulingStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
+import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
 import { formatMeetupDateTime, getMeetupErrorMessage } from '@/utils/meetup';
 
 type ConfirmAction = 'cancel' | 'leave' | 'finish';
+const EMPTY_STRING_ARRAY: string[] = [];
+const EMPTY_LEAVE_NOTICES: MeetupMemberLeaveEvent[] = [];
 
 export default function MeetupDetailScreen() {
   const { t, i18n } = useTranslation();
@@ -43,13 +52,108 @@ export default function MeetupDetailScreen() {
   const toast = useToast();
   const { meetupId } = useLocalSearchParams<MeetupRouteParams>();
   const myId = useAuthStore((s) => s.user?.id ?? null);
+  const myName = useAuthStore((s) => s.user?.name ?? null);
   const { state, reload, refresh } = useMeetupDetail(meetupId);
   const [refreshing, setRefreshing] = useState(false);
   // FE-07: hộp xác nhận đang mở (hủy / rời / kết thúc)
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
+  const [postFinalizeLeaveVisible, setPostFinalizeLeaveVisible] = useState(false);
 
-  const meetup = state.status === 'success' ? state.data : null;
+  const scheduleOverride = useSchedulingStore((s) => s.byMeetupId[meetupId]);
+  const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
+  const leftMemberIds = useMeetupMembershipStore(
+    (s) => s.leftMemberIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
+  );
+  const selfLeft = useMeetupMembershipStore((s) => s.selfLeftMeetupIds.includes(meetupId));
+  const leaveNotices = useMeetupMembershipStore(
+    (s) => s.leaveNoticesByMeetup[meetupId] ?? EMPTY_LEAVE_NOTICES
+  );
+  const linkJoinedUserIds = useMeetupMembershipStore(
+    (s) => s.linkJoinedUserIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
+  );
+  const markMeetupSharingActive = useMeetupMembershipStore((s) => s.markMeetupSharingActive);
+  const leaveAfterFinalize = useMeetupMembershipStore((s) => s.leaveAfterFinalize);
+  const dismissLeaveNotice = useMeetupMembershipStore((s) => s.dismissLeaveNotice);
+  const applyMemberLeftRealtime = useMeetupMembershipStore((s) => s.applyMemberLeftRealtime);
+
+  const { status: socketStatus, on, off } = useSocket();
+
+  useEffect(() => {
+    void hydrateSchedulingState();
+  }, [hydrateSchedulingState]);
+
+  const rawMeetup = state.status === 'success' ? state.data : null;
+
+  const meetup = useMemo(() => {
+    if (!rawMeetup) return null;
+    const overriddenStatus =
+      scheduleOverride?.meetupStatus === 'cancelled'
+        ? ('cancelled' as const)
+        : rawMeetup.status;
+    const overriddenScheduledAt =
+      scheduleOverride && scheduleOverride.rescheduleCount > 0 && scheduleOverride.scheduledAt
+        ? scheduleOverride.scheduledAt
+        : rawMeetup.scheduledAt;
+
+    if (
+      leftMemberIds.length === 0 &&
+      overriddenStatus === rawMeetup.status &&
+      overriddenScheduledAt === rawMeetup.scheduledAt
+    ) {
+      return rawMeetup;
+    }
+
+    const leftSet = new Set(leftMemberIds);
+    return {
+      ...rawMeetup,
+      status: overriddenStatus,
+      scheduledAt: overriddenScheduledAt,
+      members: rawMeetup.members.map((m) =>
+        leftSet.has(m.userId) ? { ...m, status: 'left' as const } : m
+      ),
+    };
+  }, [rawMeetup, scheduleOverride, leftMemberIds]);
+
   const { members, organizer } = useMeetupMembers(meetup);
+
+  useEffect(() => {
+    if (!meetup || meetup.status !== 'selected' || !myId) return;
+    const member = getMyMember(meetup, myId);
+    if ((isMeetupOrganizer(meetup, myId) || member?.status === 'accepted') && !selfLeft) {
+      markMeetupSharingActive(meetup.id);
+    }
+  }, [meetup, myId, selfLeft, markMeetupSharingActive]);
+
+  useEffect(() => {
+    if (!meetupId || socketStatus !== 'connected') return;
+    const handleMemberChanged = (payload: {
+      meetupId?: string;
+      userId?: string;
+      displayName?: string;
+      status?: string;
+      action?: string;
+      changeType?: string;
+    }) => {
+      if (payload?.meetupId && payload.meetupId !== meetupId) return;
+      if (
+        payload?.userId &&
+        (payload.status === 'left' || payload.action === 'left' || payload.changeType === 'left')
+      ) {
+        const displayName = payload.displayName ?? t('meetup.member_unknown');
+        applyMemberLeftRealtime(meetupId, payload.userId, displayName, true);
+        toast.show(t('meetup.leave_after_finalize.member_left_toast', { name: displayName }), {
+          tone: 'info',
+        });
+      }
+    };
+
+    on('MeetupMemberChanged', handleMemberChanged);
+    on('MeetupMemberChanged.v1', handleMemberChanged);
+    return () => {
+      off('MeetupMemberChanged');
+      off('MeetupMemberChanged.v1');
+    };
+  }, [meetupId, socketStatus, on, off, applyMemberLeftRealtime, toast, t]);
 
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -114,6 +218,31 @@ export default function MeetupDetailScreen() {
     toast.show(t('meetup.toast.finished'), { tone: 'success' });
   };
 
+  const handleOpenPostFinalizeLeave = useSinglePress(() => {
+    setPostFinalizeLeaveVisible(true);
+  }, 450);
+
+  const handleSubmitPostFinalizeLeave = useCallback(
+    async ({ simulateError }: { simulateError: boolean }) => {
+      if (!meetup || !myId) {
+        return { ok: false, errorMessageKey: 'meetup.leave_after_finalize.error_message' };
+      }
+      return leaveAfterFinalize(meetup.id, myId, myName ?? t('fe2.common.you'), {
+        simulateError,
+        tryServerLeave: () => meetupService.leave(meetup.id),
+      });
+    },
+    [meetup, myId, myName, leaveAfterFinalize, t]
+  );
+
+  const handleDismissLeaveNotice = useCallback(
+    (eventId: string) => {
+      if (!meetup) return;
+      dismissLeaveNotice(meetup.id, eventId);
+    },
+    [meetup, dismissLeaveNotice]
+  );
+
   if (state.status === 'loading') {
     return (
       <Screen>
@@ -133,6 +262,7 @@ export default function MeetupDetailScreen() {
   const canEdit = canEditMeetup(meetup, myId);
   const canCancel = canCancelMeetup(meetup, myId);
   const canLeave = canLeaveMeetup(meetup, myId);
+  const canLeavePostFinalize = canLeaveAfterFinalize(meetup, myId) && !selfLeft;
   const canFinish = canFinishMeetup(meetup, myId);
   // BE từ chối kết thúc trước giờ hẹn → khóa nút + giải thích (kéo để làm mới khi đã tới giờ)
   const finishReady = canFinish && isFinishTimeReached(meetup);
@@ -143,16 +273,17 @@ export default function MeetupDetailScreen() {
   const showFeatures = active && (isOrganizer || myStatus === 'accepted');
   // FE-28: chỉ người tạo, khi meetup còn nhận thành viên
   const showInviteLink = isOrganizer && (meetup.status === 'inviting' || meetup.status === 'choosing');
-  // FE-14: đã chốt/kết thúc → dẫn đường + lưu yêu thích (thành viên đã tham gia)
+  // FE-14: đã chốt/kết thúc → dẫn đường + lưu yêu thích (chú ý giữ địa điểm hiển thị ngay cả khi đã rời sau chốt)
   const showChosenPlace =
-    (meetup.status === 'selected' || meetup.status === 'finished') && (isOrganizer || myStatus === 'accepted');
+    (meetup.status === 'selected' || meetup.status === 'finished') &&
+    (isOrganizer || myStatus === 'accepted' || selfLeft);
 
   return (
     <Screen
       scroll
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       footer={
-        canEdit || canCancel || canLeave || canFinish ? (
+        canEdit || canCancel || canLeave || canLeavePostFinalize || canFinish ? (
           <View style={styles.footerColumn}>
             {canFinish && !finishReady && (
               <Text style={[styles.footerHint, { color: colors.subtext }]} testID="meetup-finish-hint">
@@ -178,6 +309,16 @@ export default function MeetupDetailScreen() {
                 style={styles.flex}
                 onPress={() => setConfirm('leave')}
                 testID="meetup-leave"
+              />
+            )}
+            {canLeavePostFinalize && (
+              <Button
+                label={t('meetup.leave_after_finalize.action_btn')}
+                icon={LogOut}
+                variant="danger"
+                style={styles.flex}
+                onPress={handleOpenPostFinalizeLeave}
+                testID="meetup-leave-after-finalize"
               />
             )}
             {canEdit && (
@@ -207,6 +348,15 @@ export default function MeetupDetailScreen() {
     >
       <StatusBanner meetup={meetup} isOrganizer={isOrganizer} />
 
+      {selfLeft && (
+        <InlineAlert
+          tone="info"
+          icon={MapPinOff}
+          title={t('meetup.leave_after_finalize.left_banner_title')}
+          message={t('meetup.leave_after_finalize.left_message')}
+        />
+      )}
+
       {invitedPending && <InvitationPanel meetup={meetup} organizerName={organizerName} />}
       {!isOrganizer && myStatus === 'declined' && (
         <InlineAlert tone="info" icon={XCircle} title={t('meetup.invitation.declined_title')} message={t('meetup.invitation.declined_message')} />
@@ -216,7 +366,13 @@ export default function MeetupDetailScreen() {
 
       <MeetupInfoCard meetup={meetup} organizer={organizer ?? { id: meetup.organizerId, name: organizerName }} isOrganizerMe={isOrganizer} />
 
-      <MeetupMembersSection members={members} />
+      <MeetupMembersSection
+        members={members}
+        meetupStatus={meetup.status}
+        leaveNotices={leaveNotices}
+        linkJoinedUserIds={linkJoinedUserIds}
+        onDismissLeaveNotice={handleDismissLeaveNotice}
+      />
 
       <MeetupPreferenceSection meetup={meetup} myId={myId} />
 
@@ -252,6 +408,13 @@ export default function MeetupDetailScreen() {
         cancelLabel={t('meetup.finish_confirm.keep')}
         onCancel={() => setConfirm(null)}
         onConfirm={handleFinish}
+      />
+      <PostFinalizeLeaveModal
+        visible={postFinalizeLeaveVisible}
+        meetupTitle={meetup.title}
+        onClose={() => setPostFinalizeLeaveVisible(false)}
+        onViewMap={() => router.replace(routes.tabMap)}
+        onSubmitLeave={handleSubmitPostFinalizeLeave}
       />
     </Screen>
   );

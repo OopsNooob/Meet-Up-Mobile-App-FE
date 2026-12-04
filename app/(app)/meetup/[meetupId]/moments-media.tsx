@@ -1,0 +1,569 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
+import {
+  ChevronDown,
+  ChevronUp,
+  Clapperboard,
+  Globe2,
+  Lock,
+  Send,
+  Sliders,
+  X,
+} from 'lucide-react-native';
+import { Button, Card, EmptyState, InlineAlert, useToast } from '@/components/common';
+import { SkeletonBox } from '@/components/common/Skeleton';
+import { MediaUploadProgressList } from '@/components/moments/MediaUploadProgressList';
+import { MixedMediaPicker } from '@/components/moments/MixedMediaPicker';
+import { MomentPostCard } from '@/components/moments/MomentPostCard';
+import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
+import type { MeetupRouteParams } from '@/constants/routes';
+import { useSinglePress } from '@/hooks/useSinglePress';
+import { useTheme } from '@/hooks/useTheme';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
+import { fontSize, fontWeight, radius, spacing } from '@/theme';
+import type { MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
+
+const EMPTY_POSTS: MomentPost[] = [];
+
+export default function MeetupMomentsMediaScreen() {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const { meetupId = 'meetup-1' } = useLocalSearchParams<MeetupRouteParams>();
+
+  const user = useAuthStore((s) => s.user);
+  const posts = useMomentsMediaStore(
+    (s) => s.postsByMeetupId[meetupId] ?? EMPTY_POSTS
+  );
+  const draftMedia = useMomentsMediaStore((s) => s.draftMedia);
+  const draftCaption = useMomentsMediaStore((s) => s.draftCaption);
+  const draftVisibility = useMomentsMediaStore((s) => s.draftVisibility);
+  const draftValidationErrorKey = useMomentsMediaStore(
+    (s) => s.draftValidationErrorKey
+  );
+  const isPublishing = useMomentsMediaStore((s) => s.isPublishing);
+  const simulationFlags = useMomentsMediaStore((s) => s.simulationFlags);
+
+  const ensureFeedLoaded = useMomentsMediaStore((s) => s.ensureFeedLoaded);
+  const refreshFeed = useMomentsMediaStore((s) => s.refreshFeed);
+  const addDraftAssets = useMomentsMediaStore((s) => s.addDraftAssets);
+  const addSampleMixedDraft = useMomentsMediaStore((s) => s.addSampleMixedDraft);
+  const removeDraftAsset = useMomentsMediaStore((s) => s.removeDraftAsset);
+  const clearDraftValidationError = useMomentsMediaStore(
+    (s) => s.clearDraftValidationError
+  );
+  const setDraftCaption = useMomentsMediaStore((s) => s.setDraftCaption);
+  const setDraftVisibility = useMomentsMediaStore((s) => s.setDraftVisibility);
+  const setSimulationFlag = useMomentsMediaStore((s) => s.setSimulationFlag);
+  const publishDraft = useMomentsMediaStore((s) => s.publishDraft);
+  const retryDraftMedia = useMomentsMediaStore((s) => s.retryDraftMedia);
+  const retryPostMedia = useMomentsMediaStore((s) => s.retryPostMedia);
+  const markPostMediaReady = useMomentsMediaStore((s) => s.markPostMediaReady);
+  const togglePlaybackError = useMomentsMediaStore((s) => s.togglePlaybackError);
+  const toggleLike = useMomentsMediaStore((s) => s.toggleLike);
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [simOpen, setSimOpen] = useState(false);
+  const [viewerTarget, setViewerTarget] = useState<{
+    postId: string;
+    media: MomentMediaItem;
+  } | null>(null);
+
+  useEffect(() => {
+    ensureFeedLoaded(meetupId);
+    const timer = setTimeout(() => setIsInitialLoading(false), 320);
+    return () => clearTimeout(timer);
+  }, [meetupId, ensureFeedLoaded]);
+
+  const handleRefresh = useSinglePress(async () => {
+    setIsRefreshing(true);
+    await refreshFeed(meetupId);
+    setIsRefreshing(false);
+  }, 600);
+
+  const handlePublish = useSinglePress(async () => {
+    const res = await publishDraft(meetupId, {
+      id: user?.id ?? 'me',
+      name: user?.name ?? t('fe2.common.you'),
+      avatarUrl: user?.avatarUrl,
+    });
+
+    if (res.partialFailed) {
+      toast.show(t('moments.toast.partial_failed'), { tone: 'warning' });
+      return;
+    }
+    if (res.ok) {
+      toast.show(t('moments.toast.published'), { tone: 'success' });
+    }
+  }, 500);
+
+  const handleRetryDraft = useCallback(
+    (mediaId: string) => {
+      void retryDraftMedia(mediaId);
+    },
+    [retryDraftMedia]
+  );
+
+  const handleToggleLike = useCallback(
+    (postId: string) => toggleLike(meetupId, postId),
+    [meetupId, toggleLike]
+  );
+
+  const handleRetryPostMedia = useCallback(
+    (postId: string, mediaId: string) => {
+      void retryPostMedia(meetupId, postId, mediaId);
+    },
+    [meetupId, retryPostMedia]
+  );
+
+  const handleMarkReadyMedia = useCallback(
+    (postId: string, mediaId: string) => {
+      markPostMediaReady(meetupId, postId, mediaId);
+      toast.show(t('moments.toast.processing_done'), { tone: 'success' });
+    },
+    [meetupId, markPostMediaReady, toast, t]
+  );
+
+  const handleTogglePlaybackError = useCallback(
+    (postId: string, mediaId: string) => {
+      togglePlaybackError(meetupId, postId, mediaId);
+    },
+    [meetupId, togglePlaybackError]
+  );
+
+  const handleOpenMedia = useCallback((post: MomentPost, media: MomentMediaItem) => {
+    setViewerTarget({ postId: post.id, media });
+  }, []);
+
+  const viewerLiveMedia = viewerTarget
+    ? posts
+        .find((p) => p.id === viewerTarget.postId)
+        ?.media.find((m) => m.id === viewerTarget.media.id) ?? viewerTarget.media
+    : null;
+
+  const visibilityOptions: { key: MomentVisibility; label: string; icon: typeof Lock }[] = [
+    { key: 'meetup_only', label: t('moments.visibility.meetup_only'), icon: Lock },
+    { key: 'meetup_and_friends', label: t('moments.visibility.meetup_and_friends'), icon: Globe2 },
+  ];
+
+  const renderHeader = () => (
+    <View style={styles.headerContainer}>
+      <InlineAlert
+        tone="info"
+        icon={Clapperboard}
+        title={t('moments.header.banner_title')}
+        message={t('moments.header.banner_desc')}
+      />
+
+      {/* Locket-style Composer Card */}
+      <Card style={styles.composerCard}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]} accessibilityRole="header">
+          {t('moments.composer.title')}
+        </Text>
+
+        <MixedMediaPicker
+          items={draftMedia}
+          validationErrorKey={draftValidationErrorKey}
+          disabled={isPublishing}
+          onAddAssets={addDraftAssets}
+          onAddSampleMixed={addSampleMixedDraft}
+          onRemoveAsset={removeDraftAsset}
+          onClearValidationError={clearDraftValidationError}
+        />
+
+        <TextInput
+          value={draftCaption}
+          onChangeText={setDraftCaption}
+          placeholder={t('moments.composer.caption_placeholder')}
+          placeholderTextColor={colors.placeholder}
+          editable={!isPublishing}
+          multiline
+          maxLength={240}
+          style={[
+            styles.captionInput,
+            {
+              backgroundColor: colors.surfaceAlt,
+              borderColor: colors.border,
+              color: colors.text,
+            },
+          ]}
+        />
+
+        {/* Audience Toggle — defaults to meetup_only */}
+        <View style={styles.visibilitySection}>
+          <Text style={[styles.subLabel, { color: colors.subtext }]}>
+            {t('moments.visibility.label')}
+          </Text>
+          <View style={styles.visibilityRow}>
+            {visibilityOptions.map((opt) => {
+              const Icon = opt.icon;
+              const selected = draftVisibility === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  disabled={isPublishing}
+                  style={[
+                    styles.visChip,
+                    {
+                      borderColor: selected ? colors.primary : colors.border,
+                      backgroundColor: selected ? colors.primaryLight : colors.surfaceAlt,
+                    },
+                  ]}
+                  onPress={() => setDraftVisibility(opt.key)}
+                >
+                  <Icon
+                    size={13}
+                    color={selected ? colors.primary : colors.subtext}
+                  />
+                  <Text
+                    style={[
+                      styles.visChipText,
+                      { color: selected ? colors.primary : colors.text },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        <MediaUploadProgressList items={draftMedia} onRetryItem={handleRetryDraft} />
+
+        <Button
+          label={
+            isPublishing
+              ? t('moments.composer.publishing_btn')
+              : t('moments.composer.publish_btn')
+          }
+          icon={Send}
+          fullWidth
+          loading={isPublishing}
+          disabled={draftMedia.length === 0 || isPublishing}
+          onPress={handlePublish}
+          testID="moments-publish-btn"
+        />
+
+        {/* Prototype State Simulation Toggles */}
+        <TouchableOpacity
+          style={[styles.simToggle, { borderTopColor: colors.divider }]}
+          onPress={() => setSimOpen((v) => !v)}
+        >
+          <View style={styles.simToggleLeft}>
+            <Sliders size={14} color={colors.subtext} />
+            <Text style={[styles.simToggleText, { color: colors.subtext }]}>
+              {t('moments.tester.toggle_label')}
+            </Text>
+          </View>
+          {simOpen ? (
+            <ChevronUp size={15} color={colors.subtext} />
+          ) : (
+            <ChevronDown size={15} color={colors.subtext} />
+          )}
+        </TouchableOpacity>
+
+        {simOpen && (
+          <View style={[styles.simPanel, { backgroundColor: colors.surfaceAlt }]}>
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchLabel, { color: colors.text }]}>
+                {t('moments.tester.sim_partial_failure')}
+              </Text>
+              <Switch
+                value={simulationFlags.simulatePartialFailure}
+                onValueChange={(v) => setSimulationFlag('simulatePartialFailure', v)}
+                trackColor={{ false: colors.border, true: colors.danger }}
+              />
+            </View>
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchLabel, { color: colors.text }]}>
+                {t('moments.tester.sim_processing')}
+              </Text>
+              <Switch
+                value={simulationFlags.simulateBackendProcessing}
+                onValueChange={(v) => setSimulationFlag('simulateBackendProcessing', v)}
+                trackColor={{ false: colors.border, true: colors.warning }}
+              />
+            </View>
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchLabel, { color: colors.text }]}>
+                {t('moments.tester.sim_playback_error')}
+              </Text>
+              <Switch
+                value={simulationFlags.simulatePlaybackError}
+                onValueChange={(v) => setSimulationFlag('simulatePlaybackError', v)}
+                trackColor={{ false: colors.border, true: colors.danger }}
+              />
+            </View>
+          </View>
+        )}
+      </Card>
+
+      <Text style={[styles.feedHeading, { color: colors.text }]} accessibilityRole="header">
+        {t('moments.feed.title', { count: posts.length })}
+      </Text>
+    </View>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.root, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {isInitialLoading ? (
+        <View style={styles.skeletonContainer}>
+          <SkeletonBox width="100%" height={76} borderRadius={14} />
+          <View style={[styles.skeletonCard, { backgroundColor: colors.surface }]}>
+            <SkeletonBox width={140} height={18} borderRadius={6} />
+            <SkeletonBox width="100%" height={42} borderRadius={10} />
+            <SkeletonBox width="100%" height={70} borderRadius={10} />
+          </View>
+          <View style={[styles.skeletonCard, { backgroundColor: colors.surface }]}>
+            <SkeletonBox width={120} height={16} borderRadius={6} />
+            <SkeletonBox width="100%" height={260} borderRadius={20} />
+          </View>
+        </View>
+      ) : (
+        <FlatList
+          data={posts}
+          keyExtractor={(item) => item.id}
+          ListHeaderComponent={renderHeader}
+          renderItem={({ item }) => (
+            <MomentPostCard
+              post={item}
+              onToggleLike={handleToggleLike}
+              onRetryMedia={handleRetryPostMedia}
+              onMarkReadyMedia={handleMarkReadyMedia}
+              onTogglePlaybackError={handleTogglePlaybackError}
+              onOpenMedia={handleOpenMedia}
+            />
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              icon={Clapperboard}
+              title={t('moments.feed.empty_title')}
+              description={t('moments.feed.empty_desc')}
+            />
+          }
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: spacing.xxl + insets.bottom },
+          ]}
+          ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+        />
+      )}
+
+      {/* Fullscreen Media Viewer Modal */}
+      <Modal
+        visible={viewerTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setViewerTarget(null)}
+        statusBarTranslucent
+      >
+        <View style={styles.viewerBackdrop}>
+          <View style={[styles.viewerHeader, { paddingTop: insets.top + spacing.sm }]}>
+            <Text style={styles.viewerTitle} numberOfLines={1}>
+              {viewerLiveMedia?.fileName ?? ''}
+            </Text>
+            <TouchableOpacity
+              style={styles.viewerCloseBtn}
+              onPress={() => setViewerTarget(null)}
+              accessibilityLabel={t('common.close')}
+            >
+              <X size={22} color="#ffffff" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.viewerBody}>
+            {viewerTarget && viewerLiveMedia ? (
+              viewerLiveMedia.kind === 'video' ? (
+                <MomentVideoPlayer
+                  media={viewerLiveMedia}
+                  autoPlay
+                  isActive
+                  aspectRatio={1}
+                  borderRadius={radius.xl}
+                  onRetry={() =>
+                    handleRetryPostMedia(viewerTarget.postId, viewerLiveMedia.id)
+                  }
+                />
+              ) : (
+                <Image
+                  source={{ uri: viewerLiveMedia.uri }}
+                  style={styles.viewerImage}
+                  contentFit="contain"
+                />
+              )
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  skeletonContainer: {
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  skeletonCard: {
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  listContent: {
+    padding: spacing.lg,
+  },
+  headerContainer: {
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  composerCard: {
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  sectionTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+  },
+  captionInput: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    fontSize: fontSize.md,
+    minHeight: 68,
+    textAlignVertical: 'top',
+  },
+  visibilitySection: {
+    gap: spacing.xs,
+  },
+  subLabel: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+  },
+  visibilityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  visChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.md,
+    minHeight: 38,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  visChipText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+  },
+  simToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.xs,
+    minHeight: 36,
+  },
+  simToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  simToggleText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+  },
+  simPanel: {
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    minHeight: 36,
+  },
+  switchLabel: {
+    fontSize: fontSize.sm,
+    flex: 1,
+    paddingRight: spacing.sm,
+  },
+  feedHeading: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    marginTop: spacing.xs,
+  },
+  viewerBackdrop: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  viewerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  viewerTitle: {
+    color: '#ffffff',
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold,
+    flex: 1,
+  },
+  viewerCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerBody: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  viewerImage: {
+    width: '100%',
+    height: '80%',
+  },
+});
+

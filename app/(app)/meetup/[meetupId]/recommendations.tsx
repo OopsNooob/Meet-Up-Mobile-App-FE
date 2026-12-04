@@ -20,9 +20,16 @@ import {
   MessageSquare,
   ChevronRight,
   X,
-  Navigation,
   RefreshCw,
+  AlertTriangle,
+  Lock,
+  CalendarClock,
+  Clapperboard,
+  Search,
 } from 'lucide-react-native';
+import { apiClient } from '@/services/apiClient';
+import { computeInvitationDeadline } from '@/constants/meetup';
+import { formatMeetupDateTime, formatMeetupTime } from '@/utils/meetup';
 import { useFriends } from '@/hooks/useFriends';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useTheme } from '@/hooks/useTheme';
@@ -31,12 +38,21 @@ import { useSocket } from '@/hooks/useSocket';
 import { PlaceCard, PlaceItem } from '@/components/meetup/PlaceCard';
 import { FilterSortModal } from '@/components/meetup/FilterSortModal';
 import { TravelModeModal } from '@/components/meetup/TravelModeModal';
+import { ScheduleStatusHeader } from '@/components/meetup/ScheduleStatusHeader';
+import { RescheduleSheet } from '@/components/meetup/RescheduleSheet';
+import { Button } from '@/components/common/Button';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { ErrorState } from '@/components/common/StateViews';
 import { PlaceCardSkeleton } from '@/components/common/Skeleton';
+import { useToast } from '@/components/common/Toast';
 import { routes } from '@/constants/routes';
 import { radius } from '@/theme';
 import { getApiErrorText } from '@/utils/apiError';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import {
+  deriveScheduleLifecycleState,
+  useSchedulingStore,
+} from '@/store/useSchedulingStore';
 import {
   MISSING_LOCATION_MEMBER,
   MOCK_MEETUP_MEMBERS,
@@ -45,13 +61,16 @@ import {
   useRecommendationStore,
 } from '@/store/useRecommendationStore';
 import type { OpeningFilterMode, TravelMode, WeatherPolicy } from '@/types/recommendation';
+import type { SchedulingPrototypeScenario, SchedulingRoleOverride } from '@/types/scheduling';
 
 const INITIAL_PAGE_SIZE = 4;
 const LOAD_MORE_STEP = 3;
+const EMPTY_STRING_ARRAY: string[] = [];
 
 export default function RecommendationScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
+  const toast = useToast();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const mapRef = useRef<MapView>(null);
   const { meetupId = 'meetup-1', runId: paramRunId } = useLocalSearchParams<{
@@ -59,6 +78,20 @@ export default function RecommendationScreen() {
     runId?: string;
   }>();
   const { status: socketStatus, on, off, joinMeetup } = useSocket();
+
+  const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
+  const scheduleRecord = useSchedulingStore((s) => s.byMeetupId[meetupId]);
+  const ensureMeetupSchedule = useSchedulingStore((s) => s.ensureMeetupSchedule);
+  const syncFromServerMeetup = useSchedulingStore((s) => s.syncFromServerMeetup);
+  const saveRescheduledTime = useSchedulingStore((s) => s.saveRescheduledTime);
+  const runRecommendationUpdate = useSchedulingStore((s) => s.runRecommendationUpdate);
+  const resolveVoteDeadlineConflict = useSchedulingStore((s) => s.resolveVoteDeadlineConflict);
+  const setRoleOverride = useSchedulingStore((s) => s.setRoleOverride);
+  const setPrototypeScenario = useSchedulingStore((s) => s.setPrototypeScenario);
+  const setPreviousRunRunning = useSchedulingStore((s) => s.setPreviousRunRunning);
+  const leftMemberIds = useMeetupMembershipStore(
+    (s) => s.leftMemberIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
+  );
 
   const { friends } = useFriends();
   const user = useAuthStore((s) => s.user);
@@ -94,6 +127,7 @@ export default function RecommendationScreen() {
     loadRecommendationsForMeetup,
     refreshRecommendationRun,
     loadPlaceDetailsForRun,
+    rerunForUpdatedContext,
     sendImpressionToServer,
     recordImpressionIfNeeded,
     resetAllFiltersAndScenarios,
@@ -128,7 +162,54 @@ export default function RecommendationScreen() {
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [travelModalVisible, setTravelModalVisible] = useState(false);
+  const [rescheduleSheetVisible, setRescheduleSheetVisible] = useState(false);
+  const [simulateRerunError, setSimulateRerunError] = useState(false);
   const [selectedMapPlace, setSelectedMapPlace] = useState<PlaceItem | null>(null);
+
+  useEffect(() => {
+    void hydrateSchedulingState();
+  }, [hydrateSchedulingState]);
+
+  useEffect(() => {
+    ensureMeetupSchedule(meetupId, {
+      scheduledAt: activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot,
+      previousRunScheduledAt: scheduledAtSnapshot,
+      hasRun: true,
+      placeFinalized: finalizedCandidateKey !== null,
+      voteDeadlineAt: activeMeetupDetail?.voteDeadlineAt ?? null,
+    });
+  }, [
+    meetupId,
+    activeMeetupDetail?.scheduledAt,
+    activeMeetupDetail?.voteDeadlineAt,
+    scheduledAtSnapshot,
+    finalizedCandidateKey,
+    ensureMeetupSchedule,
+  ]);
+
+  useEffect(() => {
+    if (!hasCompletedInitialLoad) return;
+    syncFromServerMeetup({
+      meetupId,
+      detail: activeMeetupDetail ?? null,
+      hasRun: hasServerData ? Boolean(runId) : true,
+      contextStatus,
+      runScheduledAtSnapshot: scheduledAtSnapshot,
+      currentMeetupScheduledAt: activeMeetupDetail?.scheduledAt ?? null,
+      placeFinalized:
+        finalizedCandidateKey !== null || activeMeetupDetail?.status === 'selected',
+    });
+  }, [
+    hasCompletedInitialLoad,
+    meetupId,
+    activeMeetupDetail,
+    hasServerData,
+    runId,
+    contextStatus,
+    scheduledAtSnapshot,
+    finalizedCandidateKey,
+    syncFromServerMeetup,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -149,8 +230,29 @@ export default function RecommendationScreen() {
   }, [socketStatus, meetupId, joinMeetup]);
 
   useEffect(() => {
-    const handleMeetupEvent = (payload: { meetupId?: string; runId?: string }) => {
+    const handleMeetupEvent = (payload: {
+      meetupId?: string;
+      runId?: string;
+      userId?: string;
+      displayName?: string;
+      status?: string;
+      action?: string;
+      changeType?: string;
+    }) => {
       if (payload?.meetupId && payload.meetupId !== meetupId) return;
+      if (
+        payload?.userId &&
+        (payload.status === 'left' || payload.action === 'left' || payload.changeType === 'left')
+      ) {
+        useMeetupMembershipStore
+          .getState()
+          .applyMemberLeftRealtime(
+            meetupId,
+            payload.userId,
+            payload.displayName ?? t('meetup.member_unknown'),
+            true
+          );
+      }
       void loadRecommendationsForMeetup(meetupId, payload?.runId);
     };
 
@@ -221,6 +323,7 @@ export default function RecommendationScreen() {
     loadRecommendationsForMeetup,
     applyRealtimeVoteUpdate,
     applyRealtimeMeetupFinalized,
+    t,
   ]);
 
   // Trigger brief Skeleton shimmer when filter, sort, or travel mode changes
@@ -264,12 +367,161 @@ export default function RecommendationScreen() {
     [setMemberTravelMode, triggerFilterSkeleton]
   );
 
-  const handleRerun = useSinglePress(async () => {
-    setIsLoading(true);
-    await refreshRecommendationRun(meetupId);
+  const currentSchedule = useMemo(
+    () =>
+      scheduleRecord ?? {
+        meetupId,
+        scheduledAt: activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot,
+        previousRunScheduledAt: scheduledAtSnapshot,
+        voteDeadlineAt: activeMeetupDetail?.voteDeadlineAt ?? null,
+        hasRun: true,
+        isRunningPreviousRun: false,
+        isSavingTime: false,
+        isUpdatingRecommendations: false,
+        saveError: null,
+        rerunError: null,
+        voteDeadlineConflict: false,
+        roleOverride: 'auto' as const,
+        rescheduleCount: 0,
+        placeFinalized: finalizedCandidateKey !== null,
+        selectingTime: false,
+        updatedAt: '',
+      },
+    [
+      scheduleRecord,
+      meetupId,
+      activeMeetupDetail?.scheduledAt,
+      activeMeetupDetail?.voteDeadlineAt,
+      scheduledAtSnapshot,
+      finalizedCandidateKey,
+    ]
+  );
+
+  const effectiveIsOrganizer = useMemo(() => {
+    if (currentSchedule.roleOverride === 'host') return true;
+    if (currentSchedule.roleOverride === 'member') return false;
+    return !hasServerData || activeMeetupDetail?.organizerId === user?.id;
+  }, [currentSchedule.roleOverride, hasServerData, activeMeetupDetail?.organizerId, user?.id]);
+
+  const rawLifecycleState = deriveScheduleLifecycleState(currentSchedule);
+  const effectiveLifecycleState =
+    rawLifecycleState === 'run_current' && contextStatus === 'STALE_CONTEXT'
+      ? 'run_stale'
+      : rawLifecycleState;
+
+  const isStaleReferenceMode =
+    effectiveLifecycleState === 'run_stale' || effectiveLifecycleState === 'run_in_progress';
+
+  const handleSaveReschedule = useCallback(
+    async ({
+      newScheduledAtIso,
+      simulateSaveError,
+      simulateVoteDeadlineConflict,
+    }: {
+      newScheduledAtIso: string;
+      simulateSaveError: boolean;
+      simulateVoteDeadlineConflict: boolean;
+    }) => {
+      const serverUpdater = hasServerData
+        ? async () => {
+            await apiClient.patch(`/meetups/${encodeURIComponent(meetupId)}`, {
+              scheduledAt: newScheduledAtIso,
+              invitationDeadlineAt: computeInvitationDeadline(
+                new Date(newScheduledAtIso)
+              ).toISOString(),
+            });
+          }
+        : undefined;
+
+      const res = await saveRescheduledTime(meetupId, newScheduledAtIso, {
+        simulateSaveError,
+        simulateVoteDeadlineConflict,
+        serverUpdater,
+      });
+
+      setRescheduleSheetVisible(false);
+
+      if (!res.ok) {
+        toast.show(t(res.errorKey ?? 'scheduling.errors.save_time_failed'), {
+          tone: 'danger',
+        });
+        return;
+      }
+
+      toast.show(t('scheduling.toast.time_saved'), { tone: 'success' });
+    },
+    [hasServerData, meetupId, saveRescheduledTime, toast, t]
+  );
+
+  const handleUpdateRecommendations = useCallback(async () => {
+    const res = await runRecommendationUpdate(
+      meetupId,
+      async () => {
+        if (hasServerData) {
+          return refreshRecommendationRun(meetupId);
+        }
+        await new Promise((r) => setTimeout(r, 380));
+        rerunForUpdatedContext();
+        return true;
+      },
+      { simulateRerunError }
+    );
+
+    if (res.blockedByInProgress) {
+      toast.show(t('scheduling.errors.previous_run_in_progress'), { tone: 'warning' });
+      return;
+    }
+
+    if (!res.ok) {
+      toast.show(t(res.errorKey ?? 'scheduling.errors.rerun_failed'), {
+        tone: 'danger',
+      });
+      return;
+    }
+
     setVisibleCount(INITIAL_PAGE_SIZE);
-    setIsLoading(false);
-  }, 500);
+    toast.show(t('scheduling.toast.recommendations_updated'), { tone: 'success' });
+  }, [
+    meetupId,
+    runRecommendationUpdate,
+    hasServerData,
+    refreshRecommendationRun,
+    rerunForUpdatedContext,
+    simulateRerunError,
+    toast,
+    t,
+  ]);
+
+  const handleResolveVoteDeadline = useCallback(
+    (mode: 'clear' | 'adjust') => {
+      resolveVoteDeadlineConflict(meetupId, mode);
+      toast.show(
+        mode === 'clear'
+          ? t('scheduling.toast.deadline_cleared')
+          : t('scheduling.toast.deadline_adjusted'),
+        { tone: 'success' }
+      );
+    },
+    [meetupId, resolveVoteDeadlineConflict, toast, t]
+  );
+
+  const handleSwitchRole = useCallback(
+    (role: SchedulingRoleOverride) => setRoleOverride(meetupId, role),
+    [meetupId, setRoleOverride]
+  );
+
+  const handleSelectScenario = useCallback(
+    (scenario: SchedulingPrototypeScenario) => {
+      setPrototypeScenario(meetupId, scenario);
+      if (scenario === 'normal') setSimulateRerunError(false);
+    },
+    [meetupId, setPrototypeScenario]
+  );
+
+  const handleClearRunningPrev = useCallback(() => {
+    setPreviousRunRunning(meetupId, false);
+    toast.show(t('scheduling.toast.previous_run_ready'), { tone: 'success' });
+  }, [meetupId, setPreviousRunRunning, toast, t]);
 
   const handleRetryLoad = useSinglePress(async () => {
     setIsLoading(true);
@@ -279,6 +531,10 @@ export default function RecommendationScreen() {
 
   const handleOpenChat = useSinglePress(() => {
     router.push(routes.meetupChat(meetupId));
+  }, 600);
+
+  const handleOpenMomentsMedia = useSinglePress(() => {
+    router.push(routes.meetupMomentsMedia(meetupId));
   }, 600);
 
   const handleOpenTravelModal = useSinglePress(() => {
@@ -374,10 +630,11 @@ export default function RecommendationScreen() {
     router.push(routes.placeExplanation(place.placeId, place.name))
   );
 
-  const displayedMembers = useMemo(
-    () => (hasServerData ? meetupMembers : MOCK_MEETUP_MEMBERS),
-    [hasServerData, meetupMembers]
-  );
+  const displayedMembers = useMemo(() => {
+    const base = hasServerData ? meetupMembers : MOCK_MEETUP_MEMBERS;
+    if (leftMemberIds.length === 0) return base;
+    return base.filter((m) => !leftMemberIds.includes(m.participantId));
+  }, [hasServerData, meetupMembers, leftMemberIds]);
 
   const currentViewerMember = useMemo(
     () =>
@@ -387,15 +644,24 @@ export default function RecommendationScreen() {
   );
 
   const scheduledTimeLabel = useMemo(() => {
-    const rawScheduledAt = activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
+    const rawScheduledAt =
+      currentSchedule.scheduledAt ?? activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
     if (!rawScheduledAt) return '19:00';
     const parsed = new Date(rawScheduledAt);
     if (Number.isNaN(parsed.getTime())) return '19:00';
-    return parsed.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }, [activeMeetupDetail?.scheduledAt, scheduledAtSnapshot]);
+    return formatMeetupTime(parsed, i18n.language);
+  }, [
+    currentSchedule.scheduledAt,
+    activeMeetupDetail?.scheduledAt,
+    scheduledAtSnapshot,
+    i18n.language,
+  ]);
+
+  const previousRunTimeLabel = useMemo(() => {
+    const rawPrev = currentSchedule.previousRunScheduledAt ?? scheduledAtSnapshot;
+    if (!rawPrev) return '';
+    return formatMeetupDateTime(rawPrev, i18n.language);
+  }, [currentSchedule.previousRunScheduledAt, scheduledAtSnapshot, i18n.language]);
 
   const sortLabel = useMemo(() => {
     if (sortBy === 'rank') return t('fe2.recommendation.sort_rank');
@@ -436,73 +702,58 @@ export default function RecommendationScreen() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <TouchableOpacity
-              onPress={handleOpenChat}
-              style={{ padding: 6, marginRight: 4 }}
-              accessibilityLabel={t('fe2.chat.screen_title')}
-            >
-              <MessageSquare size={21} color={colors.primary} />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <TouchableOpacity
+                onPress={handleOpenMomentsMedia}
+                style={{ padding: 6 }}
+                accessibilityLabel={t('screens.meetup_moments_media')}
+              >
+                <Clapperboard size={21} color={colors.purple} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleOpenChat}
+                style={{ padding: 6, marginRight: 4 }}
+                accessibilityLabel={t('fe2.chat.screen_title')}
+              >
+                <MessageSquare size={21} color={colors.primary} />
+              </TouchableOpacity>
+            </View>
           ),
         }}
       />
 
-      {/* Scheduled Time + Travel Mode Bar */}
-      <View style={styles.contextStrip}>
-        <View style={styles.contextLeft}>
-          <Clock
-            size={14}
-            color={contextStatus === 'STALE_CONTEXT' ? colors.danger : colors.primary}
-          />
-          <Text style={styles.contextLabel}>
-            {t('fe2.recommendation.scheduled_at_label')}{' '}
-            <Text
-              style={{
-                fontWeight: '700',
-                color: contextStatus === 'STALE_CONTEXT' ? colors.danger : colors.text,
-              }}
-            >
-              {contextStatus === 'STALE_CONTEXT'
-                ? t('fe2.recommendation.scheduled_time_stale_value')
-                : t('fe2.recommendation.scheduled_time_value')}
-            </Text>
-          </Text>
-        </View>
+      {/* Separated Appointment Schedule Block + Travel Mode */}
+      <ScheduleStatusHeader
+        schedule={currentSchedule}
+        lifecycleState={effectiveLifecycleState}
+        isOrganizer={effectiveIsOrganizer}
+        onOpenReschedule={() => setRescheduleSheetVisible(true)}
+        onSearchPlaces={() => void handleUpdateRecommendations()}
+        onUpdateRecommendations={() => void handleUpdateRecommendations()}
+        onResolveVoteDeadline={handleResolveVoteDeadline}
+        onSwitchRole={handleSwitchRole}
+        onSelectScenario={handleSelectScenario}
+        onClearRunningPrev={handleClearRunningPrev}
+        onOpenTravelMode={handleOpenTravelModal}
+        simulateRerunError={simulateRerunError}
+        onToggleSimulateRerunError={setSimulateRerunError}
+      />
 
-        <TouchableOpacity
-          style={[styles.travelBtn, { borderColor: colors.primary }]}
-          onPress={handleOpenTravelModal}
-        >
-          <Navigation size={13} color={colors.primary} />
-          <Text style={[styles.travelBtnText, { color: colors.primary }]}>
-            {t('fe2.recommendation.travel_mode_btn')}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* STALE_CONTEXT Warning Banner + Re-run CTA */}
-      {contextStatus === 'STALE_CONTEXT' && (
+      {/* Read-only Reference Label when recommendations were computed for old time */}
+      {isStaleReferenceMode && (
         <View
           style={[
-            styles.staleBanner,
-            { backgroundColor: colors.dangerLight, borderBottomColor: colors.danger },
+            styles.staleReferenceStrip,
+            { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
           ]}
         >
-          <Text style={[styles.staleBannerTitle, { color: colors.danger }]}>
-            {t('fe2.recommendation.stale_banner_title', { newTime: '21:30' })}
+          <AlertTriangle size={15} color={colors.warning} />
+          <Text style={[styles.staleReferenceText, { color: colors.text }]}>
+            {t('scheduling.reference_mode_strip', {
+              oldTime: previousRunTimeLabel || scheduledTimeLabel,
+            })}
           </Text>
-          <Text style={[styles.staleBannerDesc, { color: colors.text }]}>
-            {t('fe2.recommendation.stale_banner_desc', { oldTime: '19:00' })}
-          </Text>
-          <TouchableOpacity
-            style={[styles.rerunBtn, { backgroundColor: colors.danger }]}
-            onPress={handleRerun}
-          >
-            <RefreshCw size={14} color="#fff" />
-            <Text style={styles.rerunBtnText}>
-              {t('fe2.recommendation.stale_rerun_btn')}
-            </Text>
-          </TouchableOpacity>
+          <Lock size={14} color={colors.warning} />
         </View>
       )}
 
@@ -637,7 +888,39 @@ export default function RecommendationScreen() {
       </View>
 
       {/* Main Content Area: List (with Skeleton + Lazy Loading + Pull-to-Refresh) or Map */}
-      {viewMode === 'list' ? (
+      {effectiveLifecycleState === 'selecting_time' ||
+      effectiveLifecycleState === 'time_set_no_run' ? (
+        <View style={styles.waitingStateContainer}>
+          <View
+            style={[
+              styles.waitingStateCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <CalendarClock size={32} color={colors.primary} />
+            <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
+              {effectiveLifecycleState === 'selecting_time'
+                ? t('scheduling.notices.selecting_time_title')
+                : t('scheduling.notices.no_run_empty_title')}
+            </Text>
+            <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
+              {effectiveLifecycleState === 'selecting_time'
+                ? t('scheduling.notices.selecting_time_desc')
+                : effectiveIsOrganizer
+                  ? t('scheduling.notices.no_run_empty_host')
+                  : t('scheduling.notices.waiting_host_first_run_desc')}
+            </Text>
+            {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
+              <Button
+                label={t('scheduling.actions.find_places')}
+                icon={Search}
+                onPress={() => void handleUpdateRecommendations()}
+                loading={currentSchedule.isUpdatingRecommendations}
+              />
+            )}
+          </View>
+        </View>
+      ) : viewMode === 'list' ? (
         isLoading ? (
           <View style={styles.list}>
             <PlaceCardSkeleton />
@@ -845,6 +1128,16 @@ export default function RecommendationScreen() {
         onSelectTravelMode={handleSelectTravelMode}
         routingPreference={effectiveRoutingPreference}
       />
+
+      {/* Reschedule Time Modal Sheet */}
+      <RescheduleSheet
+        visible={rescheduleSheetVisible}
+        currentScheduledAt={currentSchedule.scheduledAt}
+        hasExistingOrRunningRun={currentSchedule.hasRun || currentSchedule.isRunningPreviousRun}
+        isSaving={currentSchedule.isSavingTime}
+        onClose={() => setRescheduleSheetVisible(false)}
+        onConfirmSave={handleSaveReschedule}
+      />
     </View>
   );
 }
@@ -852,53 +1145,40 @@ export default function RecommendationScreen() {
 const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['colors']) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    contextStrip: {
+    staleReferenceStrip: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: c.surface,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
+      gap: 8,
       paddingHorizontal: 16,
       paddingVertical: 8,
-    },
-    contextLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      flex: 1,
-    },
-    contextLabel: {
-      fontSize: 12,
-      color: c.subtext,
-    },
-    travelBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      borderWidth: 1,
-      borderRadius: radius.sm,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      backgroundColor: c.primaryLight,
-    },
-    travelBtnText: {
-      fontSize: 11,
-      fontWeight: '700',
-    },
-    staleBanner: {
       borderBottomWidth: 1,
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      gap: 6,
     },
-    staleBannerTitle: {
-      fontSize: 13,
-      fontWeight: '800',
-    },
-    staleBannerDesc: {
+    staleReferenceText: {
+      flex: 1,
       fontSize: 12,
-      lineHeight: 17,
+      fontWeight: '600',
+    },
+    waitingStateContainer: {
+      flex: 1,
+      padding: 20,
+      justifyContent: 'center',
+    },
+    waitingStateCard: {
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      padding: 20,
+      alignItems: 'center',
+      gap: 10,
+    },
+    waitingStateTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    waitingStateDesc: {
+      fontSize: 13,
+      lineHeight: 19,
+      textAlign: 'center',
     },
     rerunBtn: {
       flexDirection: 'row',
