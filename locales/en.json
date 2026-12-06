@@ -604,7 +604,37 @@
       "voted_badge": "Voted",
       "finalized_badge": "Finalized",
       "loading_more_places": "Loading more matching places...",
-      "all_places_loaded": "Showing all {{count}} best matching places"
+      "all_places_loaded": "Showing all {{count}} best matching places",
+      "round_collecting_badge": "Round {{round}} · Collecting preferences",
+      "round_locked_badge": "Round {{round}} · Preferences locked",
+      "reopen_round_btn": "Reopen preferences",
+      "reopen_round_success": "Reopened preference round #{{round}}",
+      "reopen_and_rerun_btn": "Reopen & update suggestions",
+      "run_status_running_title": "Calculating place recommendations...",
+      "run_status_running_desc": "Evaluating group locations and preferences. Results will update automatically.",
+      "run_status_failed_title": "Recommendation run failed",
+      "run_status_failed_desc": "The recommendation run could not complete. Retry or reopen preferences to try again.",
+      "run_legacy_locked_notice": "This legacy run cannot be voted on or finalized. Reopen preferences and run a new search.",
+      "waiting_organizer_run_title": "No recommendations yet",
+      "waiting_organizer_run_host": "Group is in preference round #{{round}}. Tap Find places when everyone is ready.",
+      "waiting_organizer_run_member": "Waiting for the organizer to start recommendations for round #{{round}}.",
+      "category_mode_title": "Place category source",
+      "category_mode_group": "From group preferences • Recommended",
+      "category_mode_group_sub": "Automatically inferred from accepted members' preferences",
+      "category_mode_legacy": "Fixed place categories",
+      "category_mode_legacy_sub": "Pick 1 to 3 fixed categories for the next search run",
+      "category_legacy_limit_hint": "Select between 1 and 3 place categories.",
+      "category_restaurant": "Restaurant",
+      "category_cafe": "Cafe",
+      "category_movie_theater": "Movie theater",
+      "category_park": "Park",
+      "category_bar": "Bar",
+      "category_pill_group": "Group preferences",
+      "search_radius_expanded_banner": "📍 Expanded search area from {{fromKm}} km to {{toKm}} km to find reachable places.",
+      "result_below_k_banner": "ℹ️ Found {{count}} matching place(s) under current conditions. You can still vote and finalize normally.",
+      "weather_unavailable_banner": "⛅ Weather data is unavailable for this schedule. Results are still shown normally.",
+      "possible_rain_badge": "🌧️ Possible rain around meetup time",
+      "estimated_travel_time_label": "Estimated travel time"
     },
     "recommendation_data": {
       "p1_hours_1": "Mon–Fri: 07:00 AM – 10:30 PM",
@@ -646,6 +676,10 @@
       "weather_section": "Weather & Space",
       "weather_warning_box": "⚠️ Forecast shows {{prob}}% chance of rain and {{wind}} km/h wind at meetup time for this outdoor space.",
       "weather_safe_box": "✅ Indoor space — comfortable regardless of outdoor weather.",
+      "possible_rain_box": "🌧️ Possible rain around meetup time ({{window}}). Outdoor seating may be affected.",
+      "possible_rain_box_no_window": "🌧️ Possible rain around meetup time. Outdoor seating may be affected.",
+      "eta_section_estimated": "Estimated travel time",
+      "weather_unavailable_box": "⛅ Weather data is unavailable for this meetup time.",
       "viewer_section_title": "Personal Fit for You",
       "viewer_privacy_note": "🔒 Only your personal match and preferences are shown here. Other members preferences are kept private.",
       "utility_travel": "Travel convenience",
@@ -798,7 +832,10 @@
       "source_ai_badge": "✨ Gemini AI Summary",
       "source_fallback_badge": "💡 Standard Highlights",
       "fetch_fallback_title": "Showing standard summary",
-      "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below."
+      "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below.",
+      "warn_result_below_k": "Fewer matching places were found than originally requested.",
+      "warn_weather_unavailable": "Weather data was unavailable when recommendations were computed.",
+      "warn_possible_rain": "Possible rain around meetup time for outdoor areas."
     },
     "nearby": {
       "screen_title": "Nearby Friends",
@@ -1223,6 +1260,10 @@
       "title": "Action not allowed",
       "description": "Only the organizer or an accepted member can perform this action."
     },
+    "MEETUP_INACTIVE": {
+      "title": "Meetup is no longer active",
+      "description": "This meetup has already been cancelled or finished."
+    },
     "MEETUP_NOT_EDITABLE": {
       "title": "Meetup cannot be edited",
       "description": "This meetup is already finalized, cancelled, or finished."
@@ -1271,6 +1312,18 @@
       "title": "AI draft session unavailable",
       "description": "Could not confirm the AI draft right now. You can still save preferences manually."
     },
+    "PREFERENCE_COLLECTION_CLOSED": {
+      "title": "Preference collection is locked",
+      "description": "Recommendations have already started. The organizer must reopen preferences before editing."
+    },
+    "PREFERENCE_ROUND_MISMATCH": {
+      "title": "Preference round changed",
+      "description": "The group preference round was updated. Refreshing the latest state."
+    },
+    "PREFERENCE_DRAFT_RATE_LIMITED": {
+      "title": "AI draft rate limit reached",
+      "description": "You sent too many AI preference requests. Please try again later."
+    },
     "MEETUP_INVITE_LINK_NOT_FOUND": {
       "title": "Invalid invite link",
       "description": "This invite link has expired, been revoked, or does not exist."
@@ -1302,6 +1355,10 @@
     "INVALID_RECOMMENDATION_CONTEXT": {
       "title": "Recommendation context not ready",
       "description": "The meetup status or member setup is not ready for recommendations."
+    },
+    "CATEGORY_MODE_UNAVAILABLE": {
+      "title": "Group preference mode unavailable",
+      "description": "Group preference inference is disabled on this server. Switch to fixed place categories instead."
     },
     "UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY": {
       "title": "Opening filter not supported",
@@ -1350,6 +1407,10 @@
     "RECOMMENDATION_RUN_FAILED": {
       "title": "Recommendation run failed",
       "description": "Could not complete place recommendations. Please try running again."
+    },
+    "RECOMMENDATION_RUN_TIMEOUT": {
+      "title": "Recommendation run timed out",
+      "description": "The previous run exceeded its processing timeout. Reopen preferences or start a new run."
     },
     "RECOMMENDATION_RUN_NOT_FOUND": {
       "title": "Recommendations not found",
@@ -1406,6 +1467,18 @@
     "INVALID_EVENT_PAYLOAD": {
       "title": "Invalid realtime payload",
       "description": "The realtime message payload did not match the expected format."
+    },
+    "EVENT_SCHEMA_INVALID": {
+      "title": "Invalid realtime event schema",
+      "description": "The realtime synchronization event did not match the expected schema."
+    },
+    "EVENT_ALREADY_PROCESSED": {
+      "title": "Event already processed",
+      "description": "This duplicate synchronization event was safely ignored."
+    },
+    "OUTBOX_DELIVERY_FAILED": {
+      "title": "Realtime delivery failed",
+      "description": "Could not forward the realtime update. State will synchronize on refresh."
     },
     "RATE_LIMITED": {
       "title": "Too many actions",

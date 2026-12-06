@@ -604,7 +604,37 @@
       "voted_badge": "Đã bình chọn",
       "finalized_badge": "Đã chốt",
       "loading_more_places": "Đang tải thêm địa điểm phù hợp...",
-      "all_places_loaded": "Đã hiển thị tất cả {{count}} địa điểm phù hợp nhất"
+      "all_places_loaded": "Đã hiển thị tất cả {{count}} địa điểm phù hợp nhất",
+      "round_collecting_badge": "Vòng {{round}} · Đang thu thập sở thích",
+      "round_locked_badge": "Vòng {{round}} · Đã khóa sở thích",
+      "reopen_round_btn": "Mở lại vòng sở thích",
+      "reopen_round_success": "Đã mở lại vòng sở thích #{{round}}",
+      "reopen_and_rerun_btn": "Mở lại & cập nhật gợi ý",
+      "run_status_running_title": "Đang tính toán gợi ý địa điểm...",
+      "run_status_running_desc": "Hệ thống đang tổng hợp vị trí và sở thích nhóm. Kết quả sẽ tự động cập nhật.",
+      "run_status_failed_title": "Lượt gợi ý gặp sự cố",
+      "run_status_failed_desc": "Lượt tìm địa điểm chưa thể hoàn tất. Hãy thử chạy lại hoặc mở lại vòng sở thích.",
+      "run_legacy_locked_notice": "Lượt gợi ý cũ này không hỗ trợ bình chọn hoặc chốt địa điểm. Hãy mở vòng mới và chạy lại gợi ý.",
+      "waiting_organizer_run_title": "Chưa có lượt gợi ý nào",
+      "waiting_organizer_run_host": "Nhóm đang ở vòng thu thập sở thích #{{round}}. Bấm Tìm địa điểm khi mọi người đã sẵn sàng.",
+      "waiting_organizer_run_member": "Đang chờ trưởng nhóm tạo lượt gợi ý đầu tiên cho vòng #{{round}}.",
+      "category_mode_title": "Nguồn nhóm địa điểm",
+      "category_mode_group": "Theo sở thích của nhóm • Khuyên dùng",
+      "category_mode_group_sub": "Tự động tổng hợp từ sở thích các thành viên đã tham gia",
+      "category_mode_legacy": "Chọn loại địa điểm cố định",
+      "category_mode_legacy_sub": "Chọn từ 1 đến 3 nhóm địa điểm cụ thể cho lượt tìm tiếp theo",
+      "category_legacy_limit_hint": "Chọn từ 1 đến 3 loại địa điểm.",
+      "category_restaurant": "Nhà hàng / Ăn uống",
+      "category_cafe": "Quán cà phê",
+      "category_movie_theater": "Rạp chiếu phim",
+      "category_park": "Công viên",
+      "category_bar": "Quán bar / Pub",
+      "category_pill_group": "Theo sở thích nhóm",
+      "search_radius_expanded_banner": "📍 Đã mở rộng vùng tìm từ {{fromKm}} km lên {{toKm}} km để tìm thêm địa điểm phù hợp.",
+      "result_below_k_banner": "ℹ️ Chỉ tìm thấy {{count}} địa điểm phù hợp điều kiện hiện tại. Nhóm vẫn có thể bình chọn và chốt bình thường.",
+      "weather_unavailable_banner": "⛅ Chưa lấy được dữ liệu thời tiết cho giờ hẹn này. Kết quả vẫn hiển thị bình thường.",
+      "possible_rain_badge": "🌧️ Có khả năng mưa quanh giờ hẹn",
+      "estimated_travel_time_label": "Thời gian di chuyển ước tính"
     },
     "recommendation_data": {
       "p1_hours_1": "Thứ 2–6: 07:00 – 22:30",
@@ -646,6 +676,10 @@
       "weather_section": "Thời tiết & Không gian",
       "weather_warning_box": "⚠️ Dự báo lúc hẹn có khả năng mưa lớn {{prob}}%, gió {{wind}} km/h. Khu vực ngoài trời có thể bị ảnh hưởng.",
       "weather_safe_box": "✅ Không gian trong nhà — thoải mái dù thời tiết bên ngoài thay đổi.",
+      "possible_rain_box": "🌧️ Có khả năng mưa quanh giờ hẹn ({{window}}). Khu vực ngoài trời có thể bị ảnh hưởng.",
+      "possible_rain_box_no_window": "🌧️ Có khả năng mưa quanh giờ hẹn. Khu vực ngoài trời có thể bị ảnh hưởng.",
+      "eta_section_estimated": "Thời gian di chuyển ước tính",
+      "weather_unavailable_box": "⛅ Chưa có dữ liệu thời tiết cho khung giờ hẹn này.",
       "viewer_section_title": "Độ phù hợp với bạn",
       "viewer_privacy_note": "🔒 Chỉ hiển thị mức độ phù hợp và sở thích của riêng bạn. Sở thích của các thành viên khác được giữ riêng tư.",
       "utility_travel": "Thuận tiện di chuyển",
@@ -798,7 +832,10 @@
       "source_ai_badge": "✨ Giải thích từ Gemini AI",
       "source_fallback_badge": "💡 Giải thích tiêu chuẩn",
       "fetch_fallback_title": "Đang hiển thị tóm tắt tiêu chuẩn",
-      "fetch_fallback_msg": "Chưa thể tải giải thích AI lúc này. Các tiêu chí chính của địa điểm vẫn hiển thị bên dưới."
+      "fetch_fallback_msg": "Chưa thể tải giải thích AI lúc này. Các tiêu chí chính của địa điểm vẫn hiển thị bên dưới.",
+      "warn_result_below_k": "Số địa điểm phù hợp ít hơn số lượng yêu cầu ban đầu.",
+      "warn_weather_unavailable": "Không có dữ liệu thời tiết tại thời điểm tính toán.",
+      "warn_possible_rain": "Có khả năng mưa quanh giờ hẹn đối với không gian ngoài trời."
     },
     "nearby": {
       "screen_title": "Bạn bè ở gần",
@@ -1223,6 +1260,10 @@
       "title": "Không có quyền thực hiện",
       "description": "Chỉ trưởng nhóm hoặc thành viên hợp lệ mới được thực hiện thao tác này."
     },
+    "MEETUP_INACTIVE": {
+      "title": "Cuộc hẹn không còn hoạt động",
+      "description": "Cuộc hẹn này đã bị hủy hoặc đã kết thúc nên không thể tương tác realtime."
+    },
     "MEETUP_NOT_EDITABLE": {
       "title": "Không thể chỉnh sửa cuộc hẹn",
       "description": "Cuộc hẹn đã chốt địa điểm, bị hủy hoặc đã kết thúc."
@@ -1271,6 +1312,18 @@
       "title": "Dịch vụ phiên AI tạm gián đoạn",
       "description": "Chưa thể lưu bản nháp AI lúc này. Bạn vẫn có thể chọn sở thích thủ công."
     },
+    "PREFERENCE_COLLECTION_CLOSED": {
+      "title": "Vòng thu thập sở thích đã khóa",
+      "description": "Nhóm đã bắt đầu lượt gợi ý. Trưởng nhóm cần mở lại vòng sở thích trước khi chỉnh sửa."
+    },
+    "PREFERENCE_ROUND_MISMATCH": {
+      "title": "Vòng sở thích đã thay đổi",
+      "description": "Trạng thái vòng sở thích của nhóm vừa được cập nhật. Đang đồng bộ lại dữ liệu mới nhất."
+    },
+    "PREFERENCE_DRAFT_RATE_LIMITED": {
+      "title": "Gửi yêu cầu AI quá nhanh",
+      "description": "Bạn đã chạm giới hạn tần suất tạo bản nháp sở thích bằng AI. Vui lòng thử lại sau."
+    },
     "MEETUP_INVITE_LINK_NOT_FOUND": {
       "title": "Liên kết mời không hợp lệ",
       "description": "Liên kết mời đã hết hạn, bị thu hồi hoặc không tồn tại."
@@ -1302,6 +1355,10 @@
     "INVALID_RECOMMENDATION_CONTEXT": {
       "title": "Ngữ cảnh gợi ý chưa sẵn sàng",
       "description": "Cuộc hẹn chưa đủ điều kiện về trạng thái hoặc thành viên để tạo gợi ý."
+    },
+    "CATEGORY_MODE_UNAVAILABLE": {
+      "title": "Chế độ gợi ý theo nhóm chưa khả dụng",
+      "description": "Máy chủ hiện chưa bật chế độ tự chọn nhóm theo sở thích. Hãy chuyển sang chọn loại địa điểm cố định."
     },
     "UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY": {
       "title": "Không hỗ trợ lọc giờ mở cửa cho loại này",
@@ -1350,6 +1407,10 @@
     "RECOMMENDATION_RUN_FAILED": {
       "title": "Tạo gợi ý thất bại",
       "description": "Không thể hoàn tất lượt tìm địa điểm. Vui lòng thử tạo lại."
+    },
+    "RECOMMENDATION_RUN_TIMEOUT": {
+      "title": "Quá thời gian tính toán gợi ý",
+      "description": "Lượt gợi ý trước đã quá thời gian xử lý. Bạn có thể mở lại vòng hoặc chạy lượt mới."
     },
     "RECOMMENDATION_RUN_NOT_FOUND": {
       "title": "Không tìm thấy kết quả gợi ý",
@@ -1406,6 +1467,18 @@
     "INVALID_EVENT_PAYLOAD": {
       "title": "Dữ liệu realtime không hợp lệ",
       "description": "Gói tin đồng bộ realtime chưa đúng định dạng."
+    },
+    "EVENT_SCHEMA_INVALID": {
+      "title": "Định dạng sự kiện đồng bộ không hợp lệ",
+      "description": "Sự kiện realtime không khớp cấu trúc hệ thống."
+    },
+    "EVENT_ALREADY_PROCESSED": {
+      "title": "Sự kiện đã được xử lý trước đó",
+      "description": "Yêu cầu đồng bộ trùng lặp đã được hệ thống bỏ qua an toàn."
+    },
+    "OUTBOX_DELIVERY_FAILED": {
+      "title": "Gửi sự kiện đồng bộ thất bại",
+      "description": "Không thể chuyển tiếp sự kiện cập nhật realtime. Hệ thống sẽ đồng bộ lại sau."
     },
     "RATE_LIMITED": {
       "title": "Thao tác quá nhanh",

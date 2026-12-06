@@ -7,11 +7,13 @@ import { locationService } from '@/services/locationService';
 import type {
   AiExplanationItem,
   CandidateSearchResponse,
+  CreateRecommendationRunRequest,
+  LegacyRecommendationCategory,
   MeetupDetailResponse,
   RecommendationFeedbackEventType,
   RecommendationPlaceDetail,
   RecommendationResultResponse,
-  RecommendationRunResponse,
+  ReopenPreferenceCollectionResponse,
   ReplayRecommendationRunResponse,
 } from '@/types/api';
 import { generateUuidV4 } from '@/utils/uuid';
@@ -20,9 +22,12 @@ import type {
   FeedbackActionType,
   FeedbackLogEntry,
   OpeningFilterMode,
+  RecommendationCategoryMode,
   RecommendationContextStatus,
   RecommendationExplanationFact,
   RecommendationPlaceItem,
+  RecommendationRunStatus,
+  RecommendationSearchRadiusInfo,
   RecommendationWarningCode,
   RoutingPreference,
   TravelMode,
@@ -31,6 +36,26 @@ import type {
 } from '@/types/recommendation';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const LEGACY_CATEGORY_SET = new Set<LegacyRecommendationCategory>([
+  'restaurant',
+  'cafe',
+  'movie_theater',
+  'park',
+  'bar',
+]);
+
+function normalizeLegacyCategories(
+  selected: readonly LegacyRecommendationCategory[],
+  fallbackPlaceType?: string
+): LegacyRecommendationCategory[] {
+  const valid = selected.filter((c) => LEGACY_CATEGORY_SET.has(c)).slice(0, 3);
+  if (valid.length > 0) return valid;
+  if (fallbackPlaceType && LEGACY_CATEGORY_SET.has(fallbackPlaceType as LegacyRecommendationCategory)) {
+    return [fallbackPlaceType as LegacyRecommendationCategory];
+  }
+  return ['cafe'];
+}
 
 type CandidateSearchItem = CandidateSearchResponse['candidates'][number];
 
@@ -53,6 +78,10 @@ function mapApiResultToPlaceItem(
   const openEv = result.openingEvidence ?? {};
   const closeEv = result.closingEvidence ?? {};
 
+  // Privacy contract (BE v8.8): only read actor's own travelMode; never invent other members' vehicle
+  const callerParticipant = meetup.participants.find((p) => p.userId === viewerUserId);
+  const callerTravelMode: TravelMode = callerParticipant?.travelMode ?? 'TWO_WHEELER';
+
   const resolveMemberName = (participantId: string) =>
     participantId === viewerUserId
       ? i18n.t('fe2.common.you')
@@ -64,7 +93,7 @@ function mapApiResultToPlaceItem(
     etaSeconds: m.etaSeconds,
     staticDurationSeconds: m.etaSeconds,
     distanceMeters: 0,
-    travelMode: 'TWO_WHEELER' as TravelMode,
+    travelMode: m.participantId === viewerUserId ? callerTravelMode : null,
     routeStatus: 'OK' as const,
   }));
 
@@ -90,7 +119,7 @@ function mapApiResultToPlaceItem(
     etaSeconds: viewerEta ? viewerEta.etaSeconds : result.avgEtaSeconds,
     staticDurationSeconds: viewerEta ? viewerEta.staticDurationSeconds : result.avgEtaSeconds,
     distanceMeters: 0,
-    travelMode: 'TWO_WHEELER',
+    travelMode: callerTravelMode,
     matchedTags,
     travelUtility: result.viewerFeature?.travelUtility ?? 0,
     preferenceUtility: result.viewerFeature?.preferenceUtility ?? 0,
@@ -110,6 +139,8 @@ function mapApiResultToPlaceItem(
       : typeof openEv.openNow === 'boolean'
         ? openEv.openNow
         : null;
+
+  const hasPossibleRain = result.weatherWarning?.code === 'POSSIBLE_RAIN';
 
   return {
     placeId,
@@ -159,20 +190,21 @@ function mapApiResultToPlaceItem(
       hoursKeys: [],
     },
     weather: {
-      outdoorExposure: 'UNKNOWN',
+      outdoorExposure: hasPossibleRain ? 'OUTDOOR' : 'UNKNOWN',
       dataStatus: warnings.includes('WEATHER_DATA_UNAVAILABLE')
         ? 'UNAVAILABLE'
         : warnings.includes('WEATHER_OUT_OF_RANGE')
           ? 'OUT_OF_RANGE'
           : 'AVAILABLE',
-      conditionCode: 'CLEAR',
+      conditionCode: hasPossibleRain ? 'LIGHT_RAIN' : 'CLEAR',
       temperatureCelsius: null,
       precipitationProbabilityPct: null,
       windSpeedKmh: null,
-      hasWeatherWarning: warnings.includes('BAD_WEATHER_OUTDOOR'),
+      hasWeatherWarning: hasPossibleRain || warnings.includes('BAD_WEATHER_OUTDOOR'),
       ...(warnings.includes('BAD_WEATHER_OUTDOOR')
         ? { warningCode: 'BAD_WEATHER_OUTDOOR' as const }
         : {}),
+      ...(result.weatherWarning ? { weatherWarning: result.weatherWarning } : {}),
     },
     memberEtas,
     viewerFeaturesByMember: {
@@ -192,7 +224,8 @@ async function fetchCandidateDetailsAndMemberLocations(
   meetupId: string,
   meetup: MeetupDetailResponse,
   viewerParticipantId: string,
-  participantNamesById: Record<string, string>
+  participantNamesById: Record<string, string>,
+  includeCandidates = true
 ): Promise<{
   candidateDetailsByProviderId: Map<string, CandidateSearchItem>;
   meetupMembers: MeetupMemberProfile[];
@@ -200,7 +233,7 @@ async function fetchCandidateDetailsAndMemberLocations(
 }> {
   const acceptedParticipants = meetup.participants.filter((p) => p.status === 'accepted');
   const currentUserId = useAuthStore.getState().user?.id ?? viewerParticipantId;
-  const shouldFetchCandidates = meetup.organizerId === currentUserId;
+  const shouldFetchCandidates = includeCandidates && meetup.organizerId === currentUserId;
   const [candidateSearch, ...projectedLocations] = await Promise.all([
     shouldFetchCandidates
       ? recommendationService.searchCandidates(meetupId).catch(() => null)
@@ -1162,8 +1195,25 @@ interface RecommendationState {
   hasServerData: boolean;
   impressedCandidateKeys: string[];
 
-  // Run & Temporal Context (FE-23)
+  // Run & Temporal Context (FE-23 + BE v8.8 round lifecycle)
   runId: string;
+  runStatus: RecommendationRunStatus;
+  runPreferenceRound: number | null;
+  runFailureCode: string | null;
+  runSearchRadius: RecommendationSearchRadiusInfo | null;
+  runWarningsFromServer: string[];
+  preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
+  preferenceRound: number;
+  activeRecommendationRunId: string | null;
+  categoryMode: RecommendationCategoryMode;
+  selectedLegacyCategories: LegacyRecommendationCategory[];
+  isReopeningPreferenceRound: boolean;
+  pendingRunIdempotency: {
+    meetupId: string;
+    round: number;
+    payloadKey: string;
+    idempotencyKey: string;
+  } | null;
   scheduledAtSnapshot: string;
   currentMeetupScheduledAt: string;
   contextStatus: RecommendationContextStatus;
@@ -1224,12 +1274,24 @@ interface RecommendationState {
   setOpeningFilter: (mode: OpeningFilterMode) => void;
   setSortBy: (sort: SortOption) => void;
   setWeatherPolicy: (policy: WeatherPolicy) => void;
+  setCategoryMode: (mode: RecommendationCategoryMode) => void;
+  toggleLegacyCategory: (category: LegacyRecommendationCategory) => void;
   setMemberTravelMode: (participantId: string, mode: TravelMode) => void;
   setCurrentViewerId: (viewerId: string) => void;
 
   // Real Backend API Actions
   loadRecommendationsForMeetup: (meetupId: string, runId?: string) => Promise<boolean>;
-  refreshRecommendationRun: (meetupId: string) => Promise<boolean>;
+  refreshRecommendationRun: (
+    meetupId: string,
+    options?: { reopenIfLocked?: boolean }
+  ) => Promise<boolean>;
+  reopenPreferenceCollectionOnServer: (
+    meetupId: string
+  ) => Promise<{ ok: boolean; state?: ReopenPreferenceCollectionResponse }>;
+  pollActiveRun: (
+    meetupId: string,
+    runId: string
+  ) => Promise<'RUNNING' | 'COMPLETED' | 'FAILED' | 'ERROR'>;
   castVoteOnServer: (
     meetupId: string,
     canonicalCandidateKey: string,
@@ -1297,6 +1359,18 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   impressedCandidateKeys: [],
 
   runId: 'run-7f9a2c01-b84e-4d12',
+  runStatus: 'COMPLETED',
+  runPreferenceRound: 1,
+  runFailureCode: null,
+  runSearchRadius: null,
+  runWarningsFromServer: [],
+  preferenceCollectionStatus: 'COLLECTING',
+  preferenceRound: 1,
+  activeRecommendationRunId: null,
+  categoryMode: 'group_preferences',
+  selectedLegacyCategories: ['cafe'],
+  isReopeningPreferenceRound: false,
+  pendingRunIdempotency: null,
   scheduledAtSnapshot: '2026-11-05T19:00:00+07:00',
   currentMeetupScheduledAt: '2026-11-05T19:00:00+07:00',
   contextStatus: 'CURRENT_CONTEXT',
@@ -1434,6 +1508,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             hasServerData: false,
             votedCandidateKey: null,
             finalizedCandidateKey: null,
+            runSearchRadius: null,
+            runWarningsFromServer: [],
+            runFailureCode: null,
             aiExplanationsByCandidateKey: {},
             aiExplanationsRunId: null,
             aiExplanationError: null,
@@ -1450,38 +1527,70 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       ]);
 
       const state = get();
-      // Chỉ dùng lại run đang giữ nếu nó thuộc CHÍNH meetup này. Phải so với `prev` (trước khi set
-      // activeMeetupId ở trên) — so với `state` luôn đúng → lấy nhầm run của meetup khác → 404.
+      const prefStatus = meetup.preferenceCollectionStatus ?? 'COLLECTING';
+      const prefRound = meetup.preferenceRound ?? 1;
+      const meetupActiveRunId =
+        meetup.activeRecommendationRunId ?? meetup.latestRecommendationRunId ?? null;
+
+      // Priority: explicit param > chosen finalized run > meetup activeRecommendationRunId > local same-meetup run when LOCKED
       const candidateRunId =
         explicitRunId && UUID_REGEX.test(explicitRunId)
           ? explicitRunId
           : meetup.chosenRunId ??
-            // FE-12: run hiện tại của meetup (đề xuất BE) → mọi thành viên xem/vote cùng một run, không tạo run riêng
-            (meetup.latestRecommendationRunId && UUID_REGEX.test(meetup.latestRecommendationRunId)
-              ? meetup.latestRecommendationRunId
+            (meetupActiveRunId && UUID_REGEX.test(meetupActiveRunId)
+              ? meetupActiveRunId
               : undefined) ??
-            (isSameMeetup && UUID_REGEX.test(prev.runId) ? prev.runId : undefined);
+            (isSameMeetup && UUID_REGEX.test(prev.runId) && prefStatus === 'LOCKED'
+              ? prev.runId
+              : undefined);
 
-      let run: RecommendationRunResponse;
-      if (candidateRunId) {
-        run = await recommendationService.getRun(meetupId, candidateRunId);
-      } else {
-        const radiusMeters = Math.min(10000, Math.max(100, meetup.searchRadiusM || 5000));
-        const category = /^[a-z][a-z0-9_]{0,99}$/.test(meetup.placeType || '')
-          ? meetup.placeType
-          : 'cafe';
-        run = await recommendationService.createRun(meetupId, {
-          topK: 5,
-          filters: {
-            categories: [category],
-            openingFilter: state.openingFilter,
-            radiusMeters,
-          },
+      // IMPORTANT (BE v8.8): Never auto-POST createRun when entering a meetup without an active run;
+      // members would receive 403 and organizers would prematurely lock COLLECTING preferences.
+      if (!candidateRunId) {
+        const authUserId = useAuthStore.getState().user?.id ?? state.currentViewerId;
+        const latestNames = get().participantNamesById;
+        const { meetupMembers, missingLocationMemberNames } =
+          await fetchCandidateDetailsAndMemberLocations(
+            meetupId,
+            meetup,
+            authUserId,
+            latestNames,
+            false
+          );
+        set({
+          activeMeetupId: meetupId,
+          activeMeetupDetail: meetup,
+          meetupMembers,
+          missingLocationMemberNames,
+          preferenceCollectionStatus: prefStatus,
+          preferenceRound: prefRound,
+          activeRecommendationRunId: meetupActiveRunId,
+          runId: '',
+          runStatus: 'IDLE',
+          runPreferenceRound: prefRound,
+          runFailureCode: null,
+          runSearchRadius: null,
+          runWarningsFromServer: [],
+          scheduledAtSnapshot: meetup.scheduledAt,
+          currentMeetupScheduledAt: meetup.scheduledAt,
+          contextStatus: 'CURRENT_CONTEXT',
+          currentViewerId: authUserId,
+          basePlaces: [],
+          votedCandidateKey: null,
+          finalizedCandidateKey: null,
+          favoriteCandidateKeys: favorites.map((f) => f.canonicalCandidateKey),
+          isApiLoading: false,
+          hasServerData: true,
+          apiError: null,
         });
+        return true;
       }
 
+      const run = await recommendationService.getRun(meetupId, candidateRunId);
+      const isCompleted = run.status === 'COMPLETED';
       const viewerParticipantId =
         run.results.find((r) => r.viewerFeature)?.viewerFeature?.participantId ??
+        useAuthStore.getState().user?.id ??
         state.currentViewerId;
       const latestNames = get().participantNamesById;
       const preservedVotes = run.id === state.runId ? state.voteCountsByCandidateKey : {};
@@ -1490,19 +1599,22 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           meetupId,
           meetup,
           viewerParticipantId,
-          latestNames
+          latestNames,
+          isCompleted
         );
 
-      const mappedPlaces = run.results.map((r) =>
-        mapApiResultToPlaceItem(
-          r,
-          meetup,
-          viewerParticipantId,
-          candidateDetailsByProviderId,
-          latestNames,
-          preservedVotes
-        )
-      );
+      const mappedPlaces = isCompleted
+        ? run.results.map((r) =>
+            mapApiResultToPlaceItem(
+              r,
+              meetup,
+              viewerParticipantId,
+              candidateDetailsByProviderId,
+              latestNames,
+              preservedVotes
+            )
+          )
+        : [];
 
       const finalizedPlace = meetup.chosenRecommendationPlaceId
         ? mappedPlaces.find(
@@ -1518,7 +1630,15 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         meetupMembers,
         missingLocationMemberNames,
         voteCountsByCandidateKey: preservedVotes,
+        preferenceCollectionStatus: prefStatus,
+        preferenceRound: prefRound,
+        activeRecommendationRunId: meetupActiveRunId ?? run.id,
         runId: run.id,
+        runStatus: run.status,
+        runPreferenceRound: run.preferenceRound ?? null,
+        runFailureCode: run.failureCode ?? null,
+        runSearchRadius: run.searchRadius ?? null,
+        runWarningsFromServer: run.warnings ?? [],
         lastSyncedRunId: run.id,
         scheduledAtSnapshot: run.scheduledAtSnapshot,
         currentMeetupScheduledAt: meetup.scheduledAt,
@@ -1560,26 +1680,191 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     }
   },
 
-  refreshRecommendationRun: async (meetupId: string) => {
+  reopenPreferenceCollectionOnServer: async (meetupId: string) => {
+    const state = get();
+    const expectedRound = state.activeMeetupDetail?.preferenceRound ?? state.preferenceRound ?? 1;
+    set({ isReopeningPreferenceRound: true, apiError: null });
+    try {
+      const updated = await recommendationService.reopenPreferenceCollection(
+        meetupId,
+        expectedRound
+      );
+      set((curr) => ({
+        preferenceCollectionStatus: updated.preferenceCollectionStatus,
+        preferenceRound: updated.preferenceRound,
+        activeRecommendationRunId: updated.activeRecommendationRunId,
+        pendingRunIdempotency: null,
+        isReopeningPreferenceRound: false,
+        activeMeetupDetail: curr.activeMeetupDetail
+          ? {
+              ...curr.activeMeetupDetail,
+              preferenceCollectionStatus: updated.preferenceCollectionStatus,
+              preferenceRound: updated.preferenceRound,
+              activeRecommendationRunId: updated.activeRecommendationRunId,
+            }
+          : curr.activeMeetupDetail,
+      }));
+      return { ok: true, state: updated };
+    } catch (err) {
+      const normalized = normalizeApiError(err);
+      set({
+        isReopeningPreferenceRound: false,
+        apiError: normalized,
+      });
+      if (normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH') {
+        void get().loadRecommendationsForMeetup(meetupId);
+      }
+      return { ok: false };
+    }
+  },
+
+  pollActiveRun: async (meetupId: string, targetRunId: string) => {
+    if (!UUID_REGEX.test(meetupId) || !UUID_REGEX.test(targetRunId)) {
+      return 'ERROR';
+    }
+    try {
+      const run = await recommendationService.getRun(meetupId, targetRunId);
+      const curr = get();
+      if (curr.activeMeetupId !== meetupId) {
+        return run.status;
+      }
+      if (run.status === 'RUNNING') {
+        set({
+          runStatus: 'RUNNING',
+          runPreferenceRound: run.preferenceRound ?? null,
+          runSearchRadius: run.searchRadius ?? null,
+          runWarningsFromServer: run.warnings ?? [],
+        });
+        return 'RUNNING';
+      }
+      if (run.status === 'FAILED') {
+        set({
+          runStatus: 'FAILED',
+          runFailureCode: run.failureCode ?? null,
+          runSearchRadius: run.searchRadius ?? null,
+          runWarningsFromServer: run.warnings ?? [],
+          pendingRunIdempotency: null,
+        });
+        return 'FAILED';
+      }
+      await get().loadRecommendationsForMeetup(meetupId, run.id);
+      set({ pendingRunIdempotency: null });
+      return 'COMPLETED';
+    } catch {
+      return 'ERROR';
+    }
+  },
+
+  refreshRecommendationRun: async (meetupId: string, options) => {
     set({ isApiLoading: true, apiError: null, activeMeetupId: meetupId });
     try {
-      const meetup = await recommendationService.getMeetupDetail(meetupId);
+      let meetup = await recommendationService.getMeetupDetail(meetupId);
+      const prefStatus = meetup.preferenceCollectionStatus ?? 'COLLECTING';
+
+      if (prefStatus === 'LOCKED') {
+        if (!options?.reopenIfLocked) {
+          set({
+            isApiLoading: false,
+            apiError: {
+              code: 'unknown',
+              status: 409,
+              serverCode: 'PREFERENCE_COLLECTION_CLOSED',
+            },
+          });
+          return false;
+        }
+        const expectedRound = meetup.preferenceRound ?? get().preferenceRound ?? 1;
+        await recommendationService.reopenPreferenceCollection(meetupId, expectedRound);
+        set({ pendingRunIdempotency: null });
+        meetup = await recommendationService.getMeetupDetail(meetupId);
+      }
+
       const state = get();
+      const round = meetup.preferenceRound ?? state.preferenceRound ?? 1;
       const radiusMeters = Math.min(10000, Math.max(100, meetup.searchRadiusM || 5000));
-      const category = /^[a-z][a-z0-9_]{0,99}$/.test(meetup.placeType || '')
-        ? meetup.placeType
-        : 'cafe';
-      const run = await recommendationService.createRun(meetupId, {
-        topK: 5,
-        filters: {
-          categories: [category],
-          openingFilter: state.openingFilter,
-          radiusMeters,
-        },
+      const payload: CreateRecommendationRunRequest =
+        state.categoryMode === 'group_preferences'
+          ? {
+              topK: 5,
+              categoryMode: 'group_preferences',
+              filters: {
+                openingFilter: state.openingFilter,
+                radiusMeters,
+              },
+            }
+          : {
+              topK: 5,
+              filters: {
+                categories: normalizeLegacyCategories(
+                  state.selectedLegacyCategories,
+                  meetup.placeType
+                ),
+                openingFilter: state.openingFilter,
+                radiusMeters,
+              },
+            };
+
+      const payloadKey = JSON.stringify(payload);
+      const reusedKey =
+        state.pendingRunIdempotency &&
+        state.pendingRunIdempotency.meetupId === meetupId &&
+        state.pendingRunIdempotency.round === round &&
+        state.pendingRunIdempotency.payloadKey === payloadKey
+          ? state.pendingRunIdempotency.idempotencyKey
+          : null;
+      const idempotencyKey = reusedKey ?? generateUuidV4();
+      set({
+        pendingRunIdempotency: { meetupId, round, payloadKey, idempotencyKey },
       });
+
+      const run = await recommendationService.createRun(
+        meetupId,
+        { ...payload, requestId: idempotencyKey },
+        idempotencyKey
+      );
+
+      if (run.status === 'RUNNING') {
+        set({
+          activeMeetupId: meetupId,
+          activeMeetupDetail: meetup,
+          preferenceCollectionStatus: 'LOCKED',
+          preferenceRound: round,
+          activeRecommendationRunId: run.id,
+          runId: run.id,
+          runStatus: 'RUNNING',
+          runPreferenceRound: run.preferenceRound ?? null,
+          runFailureCode: null,
+          runSearchRadius: run.searchRadius ?? null,
+          runWarningsFromServer: run.warnings ?? [],
+          basePlaces: [],
+          isApiLoading: false,
+          hasServerData: true,
+          apiError: null,
+        });
+        return true;
+      }
+
+      if (run.status === 'FAILED') {
+        set({
+          activeMeetupId: meetupId,
+          activeMeetupDetail: meetup,
+          runId: run.id,
+          runStatus: 'FAILED',
+          runPreferenceRound: run.preferenceRound ?? null,
+          runFailureCode: run.failureCode ?? null,
+          runSearchRadius: run.searchRadius ?? null,
+          runWarningsFromServer: run.warnings ?? [],
+          pendingRunIdempotency: null,
+          isApiLoading: false,
+          hasServerData: true,
+          apiError: null,
+        });
+        return false;
+      }
 
       const viewerParticipantId =
         run.results.find((r) => r.viewerFeature)?.viewerFeature?.participantId ??
+        useAuthStore.getState().user?.id ??
         state.currentViewerId;
       const latestNames = get().participantNamesById;
       const { candidateDetailsByProviderId, meetupMembers, missingLocationMemberNames } =
@@ -1587,7 +1872,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           meetupId,
           meetup,
           viewerParticipantId,
-          latestNames
+          latestNames,
+          true
         );
 
       const mappedPlaces = run.results.map((r) =>
@@ -1607,7 +1893,16 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         meetupMembers,
         missingLocationMemberNames,
         voteCountsByCandidateKey: {},
+        preferenceCollectionStatus: 'LOCKED',
+        preferenceRound: round,
+        activeRecommendationRunId: run.id,
         runId: run.id,
+        runStatus: 'COMPLETED',
+        runPreferenceRound: run.preferenceRound ?? null,
+        runFailureCode: run.failureCode ?? null,
+        runSearchRadius: run.searchRadius ?? null,
+        runWarningsFromServer: run.warnings ?? [],
+        pendingRunIdempotency: null,
         lastSyncedRunId: run.id,
         scheduledAtSnapshot: run.scheduledAtSnapshot,
         currentMeetupScheduledAt: meetup.scheduledAt,
@@ -1633,10 +1928,19 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       });
       return true;
     } catch (err) {
+      const normalized = normalizeApiError(err);
       set({
         isApiLoading: false,
-        apiError: normalizeApiError(err),
+        apiError: normalized,
       });
+      if (
+        normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH' ||
+        normalized.serverCode === 'RECOMMENDATION_STALE_CONTEXT' ||
+        normalized.serverCode === 'PREFERENCE_COLLECTION_CLOSED'
+      ) {
+        set({ pendingRunIdempotency: null });
+        void get().loadRecommendationsForMeetup(meetupId);
+      }
       return false;
     }
   },
@@ -1891,10 +2195,20 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         return true;
       } catch (err) {
         if (get().runId === targetRunId) {
-          set({
-            isPlaceDetailsLoading: false,
-            placeDetailsError: normalizeApiError(err),
-          });
+          const normalized = normalizeApiError(err);
+          // Decision A3: BE huy/feat has not merged place-details (PR #18) yet → suppress 404 cleanly
+          if (normalized.status === 404) {
+            set({
+              placeDetailsRunId: targetRunId,
+              isPlaceDetailsLoading: false,
+              placeDetailsError: null,
+            });
+          } else {
+            set({
+              isPlaceDetailsLoading: false,
+              placeDetailsError: normalized,
+            });
+          }
         }
         return false;
       }
@@ -1913,6 +2227,21 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   setOpeningFilter: (openingFilter) => set({ openingFilter }),
   setSortBy: (sortBy) => set({ sortBy }),
   setWeatherPolicy: (weatherPolicy) => set({ weatherPolicy }),
+  setCategoryMode: (categoryMode) => set({ categoryMode }),
+  toggleLegacyCategory: (category) =>
+    set((state) => {
+      const exists = state.selectedLegacyCategories.includes(category);
+      if (exists) {
+        if (state.selectedLegacyCategories.length <= 1) return state;
+        return {
+          selectedLegacyCategories: state.selectedLegacyCategories.filter((c) => c !== category),
+        };
+      }
+      if (state.selectedLegacyCategories.length >= 3) return state;
+      return {
+        selectedLegacyCategories: [...state.selectedLegacyCategories, category],
+      };
+    }),
 
   setMemberTravelMode: (participantId, mode) =>
     set((state) => ({
@@ -2153,6 +2482,8 @@ export function selectComputedRecommendations(state: RecommendationState): {
 } {
   const {
     basePlaces,
+    hasServerData,
+    runWarningsFromServer,
     memberTravelModes,
     effectiveRoutingPreference,
     openingFilter,
@@ -2166,14 +2497,25 @@ export function selectComputedRecommendations(state: RecommendationState): {
   } = state;
 
   const runWarnings: RecommendationWarningCode[] = [];
-  if (effectiveRoutingPreference === 'TRAFFIC_UNAWARE') {
+  for (const w of runWarningsFromServer) {
+    const code = w as RecommendationWarningCode;
+    if (!runWarnings.includes(code)) runWarnings.push(code);
+  }
+  if (
+    effectiveRoutingPreference === 'TRAFFIC_UNAWARE' &&
+    !runWarnings.includes('TRAFFIC_DATA_UNAVAILABLE')
+  ) {
     runWarnings.push('TRAFFIC_DATA_UNAVAILABLE');
   }
-  if (weatherPolicy === 'FILTER_OUTDOOR' && simulateWeatherFilterRelaxed) {
+  if (
+    weatherPolicy === 'FILTER_OUTDOOR' &&
+    simulateWeatherFilterRelaxed &&
+    !runWarnings.includes('WEATHER_FILTER_RELAXED')
+  ) {
     runWarnings.push('WEATHER_FILTER_RELAXED');
   }
 
-  // Bước 1: Tính toán lại ETA theo phương tiện (TWO_WHEELER vs DRIVE) và Traffic
+  // Bước 1: Đồng bộ dữ liệu Place Details + tính toán ETA theo ngữ cảnh mock/server
   const adjusted = basePlaces.map((place) => {
     const live =
       placeDetailsRunId === runId
@@ -2182,7 +2524,11 @@ export function selectComputedRecommendations(state: RecommendationState): {
     const mergedOpeningHours =
       live?.currentOpeningHours ?? live?.regularOpeningHours ?? place.liveOpeningHours;
     const memberEtas = place.memberEtas.map((m) => {
-      const mode = memberTravelModes[m.participantId] ?? 'TWO_WHEELER';
+      if (hasServerData) {
+        // Server đã tính ETA theo phương tiện hiệu lực tại lúc chạy; giữ nguyên ETA & privacy
+        return m;
+      }
+      const mode = memberTravelModes[m.participantId] ?? m.travelMode ?? 'TWO_WHEELER';
       // DRIVE trong nội đô giờ cao điểm thường lâu hơn xe máy ~25%
       const modeMultiplier = mode === 'DRIVE' ? 1.25 : 1.0;
       const baseEta =
@@ -2203,11 +2549,13 @@ export function selectComputedRecommendations(state: RecommendationState): {
 
     const etas = memberEtas.map((m) => m.etaSeconds);
     const avgEtaSeconds =
-      etas.length > 0
-        ? Math.round(etas.reduce((a, b) => a + b, 0) / etas.length)
-        : place.avgEtaSeconds;
-    const maxEtaSeconds = etas.length > 0 ? Math.max(...etas) : place.maxEtaSeconds;
-    const minEtaSeconds = etas.length > 0 ? Math.min(...etas) : place.avgEtaSeconds;
+      hasServerData || etas.length === 0
+        ? place.avgEtaSeconds
+        : Math.round(etas.reduce((a, b) => a + b, 0) / etas.length);
+    const maxEtaSeconds =
+      hasServerData || etas.length === 0 ? place.maxEtaSeconds : Math.max(...etas);
+    const minEtaSeconds =
+      hasServerData || etas.length === 0 ? place.avgEtaSeconds : Math.min(...etas);
 
     const firstViewerFeature = Object.values(place.viewerFeaturesByMember)[0];
     const fallbackEmptyViewer: ViewerFeature = {
@@ -2234,33 +2582,34 @@ export function selectComputedRecommendations(state: RecommendationState): {
         travelMode: rawViewer.travelMode,
       };
 
-    // Điều chỉnh nhẹ travelUtility của viewer nếu đổi sang ô tô làm tăng ETA
-    const travelPenalty =
-      viewerEtaItem.travelMode === 'DRIVE' ? -0.05 : 0;
-    const adjustedTravelUtility = Math.max(
-      0.1,
-      Math.min(0.99, Number((rawViewer.travelUtility + travelPenalty).toFixed(2)))
-    );
-    const adjustedMemberUtility = Math.max(
-      0.1,
-      Math.min(
-        0.99,
-        Number(
-          (
-            adjustedTravelUtility * 0.45 +
-            rawViewer.preferenceUtility * 0.35 +
-            rawViewer.placeQualityUtility * 0.2
-          ).toFixed(2)
-        )
-      )
-    );
+    // Mock simulator: điều chỉnh nhẹ travelUtility nếu đổi sang ô tô
+    const viewerMode = viewerEtaItem.travelMode ?? rawViewer.travelMode;
+    const travelPenalty = !hasServerData && viewerMode === 'DRIVE' ? -0.05 : 0;
+    const adjustedTravelUtility = hasServerData
+      ? rawViewer.travelUtility
+      : Math.max(0.1, Math.min(0.99, Number((rawViewer.travelUtility + travelPenalty).toFixed(2))));
+    const adjustedMemberUtility = hasServerData
+      ? rawViewer.memberUtility
+      : Math.max(
+          0.1,
+          Math.min(
+            0.99,
+            Number(
+              (
+                adjustedTravelUtility * 0.45 +
+                rawViewer.preferenceUtility * 0.35 +
+                rawViewer.placeQualityUtility * 0.2
+              ).toFixed(2)
+            )
+          )
+        );
 
     const viewerFeature: ViewerFeature = {
       ...rawViewer,
       participantId: currentViewerId,
       etaSeconds: viewerEtaItem.etaSeconds,
       staticDurationSeconds: viewerEtaItem.staticDurationSeconds,
-      travelMode: viewerEtaItem.travelMode,
+      travelMode: viewerMode,
       travelUtility: adjustedTravelUtility,
       memberUtility: adjustedMemberUtility,
     };
