@@ -13,9 +13,11 @@ export interface MeetupInfoCardProps {
   meetup: Meetup;
   organizer: FriendUser;
   isOrganizerMe: boolean;
+  /** FE-30: thay giờ hẹn khi meetup còn đang bình chọn giờ (vd. "Đang chọn giờ") */
+  scheduleText?: string;
 }
 
-export function MeetupInfoCard({ meetup, organizer, isOrganizerMe }: MeetupInfoCardProps) {
+export function MeetupInfoCard({ meetup, organizer, isOrganizerMe, scheduleText }: MeetupInfoCardProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const locale = i18n.language;
@@ -30,7 +32,7 @@ export function MeetupInfoCard({ meetup, organizer, isOrganizerMe }: MeetupInfoC
       </View>
 
       <InfoRow icon={CalendarClock} label={t('meetup.detail.scheduled_at')}>
-        {formatMeetupDateTime(meetup.scheduledAt, locale)}
+        {scheduleText ?? formatMeetupDateTime(meetup.scheduledAt, locale)}
       </InfoRow>
       <InfoRow icon={MapPin} label={t('meetup.detail.place_type')}>
         {t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })}

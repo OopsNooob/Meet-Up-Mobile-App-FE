@@ -28,6 +28,7 @@ import type {
 import { generateUuidV4 } from '@/utils/uuid';
 import { PREFERENCE_LEVELS } from '@/types/domain';
 import { getMockActivityTags, getMockProfilePreferenceTags } from './mockProfileServer';
+import { peekCachedTimePoll } from '@/services/meetupTimePollService';
 
 type Participant = MeetupParticipantResponse;
 type Row = Omit<MeetupDetailResponse, 'participants'> & { participants: Participant[] };
@@ -516,7 +517,14 @@ function handleInviteTokenRequest(method: string, path: string, me: UserDto, fai
 
   if (action === 'preview' && method === 'get') {
     // Preview tối thiểu: không thành viên, không vị trí
-    const data: MeetupInvitePreviewResponse = { title: row.title, scheduledAt: row.scheduledAt, expiresAt: link.expiresAt };
+    // FE-30: chưa chốt giờ → preview hiện "Đang chọn giờ" (không lộ khung giờ/phiếu)
+    const poll = peekCachedTimePoll(row.id);
+    const data: MeetupInvitePreviewResponse = {
+      title: row.title,
+      scheduledAt: row.scheduledAt,
+      expiresAt: link.expiresAt,
+      ...(poll && !poll.finalizedOptionId ? { timeSelection: { status: 'selecting' as const, voteDeadlineAt: poll.deadlineAt } } : {}),
+    };
     return { status: 200, data };
   }
   if (action === 'accept' && method === 'post') {

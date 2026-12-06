@@ -44,13 +44,20 @@
     "meetup_time_too_soon": "Thời gian gặp phải sau hiện tại ít nhất {{minutes}} phút",
     "meetup_place_type_required": "Vui lòng chọn loại địa điểm",
     "meetup_radius_required": "Vui lòng chọn bán kính tìm địa điểm",
-    "meetup_invitees_required": "Vui lòng mời ít nhất 1 người bạn"
+    "meetup_invitees_required": "Vui lòng mời ít nhất 1 người bạn",
+    "time_option_past": "Khung giờ đã qua hoặc quá sát hiện tại (cần sau ít nhất 10 phút)",
+    "time_option_duplicate": "Trùng với một khung giờ khác",
+    "time_options_min": "Cần ít nhất {{min}} khung giờ để bình chọn",
+    "time_poll_deadline_required": "Chọn hạn bình chọn giờ",
+    "time_poll_deadline_past": "Hạn bình chọn phải ở tương lai",
+    "time_poll_deadline_after_option": "Hạn bình chọn phải trước khung giờ sớm nhất"
   },
   "tabs": {
     "map": "Bản đồ",
     "meetups": "Meetup",
     "friends": "Bạn bè",
-    "profile": "Cá nhân"
+    "profile": "Cá nhân",
+    "feed": "Bảng tin"
   },
   "meetup": {
     "create": "Tạo Meetup",
@@ -1075,7 +1082,11 @@
     "friend_scan": "Quét mã QR",
     "friend_add": "Kết bạn qua QR",
     "meetup_invite": "Lời mời tham gia Meetup",
-    "meetup_moments_media": "Khoảnh khắc (Ảnh & Video)"
+    "meetup_moments_media": "Khoảnh khắc (Ảnh & Video)",
+    "meetup_time_poll": "Bình chọn giờ hẹn",
+    "meetup_moments": "Khoảnh khắc",
+    "moment_create": "Đăng khoảnh khắc",
+    "moment_post": "Bài viết"
   },
   "profile": {
     "dark_mode": "Chế độ tối",
@@ -1840,7 +1851,14 @@
       "post_2_caption": "Video đang được máy chủ xử lý hoàn tất sau buổi hẹn 🎬",
       "post_3_caption": "Mọi người tụ tập đầy đủ đúng giờ, view quán quá đẹp!",
       "post_4_caption": "Một tấm ảnh nhóm kỷ niệm trước khi chuyển sang tăng hai.",
-      "post_5_caption": "Kết thúc buổi hẹn thật vui, hẹn kèo tuần sau nhé cả nhà!"
+      "post_5_caption": "Kết thúc buổi hẹn thật vui, hẹn kèo tuần sau nhé cả nhà!",
+      "friend_post_1_caption": "Tối nay nhóm mình leo núi xong ghé quán lẩu, no căng! 🍲",
+      "friend_post_2_caption": "Ảnh nội bộ nhóm, chỉ thành viên meetup xem thôi nha.",
+      "friend_post_3_caption": "Hôm nay đi cà phê sách, yên tĩnh dễ chịu ghê.",
+      "friend_post_4_caption": "Hoàng hôn ở bờ sông sau buổi gặp 🌅",
+      "comment_1": "Đẹp quá trời!",
+      "comment_2": "Lần sau rủ mình với nha 😆",
+      "comment_3": "Quán này ở đâu vậy?"
     },
     "header": {
       "banner_title": "Khoảnh khắc hỗ trợ Video & Ảnh hỗn hợp",
@@ -1888,11 +1906,16 @@
       "meetup_only": "Chỉ thành viên meetup",
       "meetup_and_friends": "Thành viên và bạn bè của tôi",
       "meetup_only_short": "Riêng meetup",
-      "friends_short": "Meetup & Bạn bè"
+      "friends_short": "Meetup & Bạn bè",
+      "meetup_only_desc": "Chỉ người đã tham gia buổi gặp này thấy bài.",
+      "meetup_and_friends_desc": "Thêm bạn bè của bạn trên Bảng tin — họ không thấy chi tiết riêng của meetup."
     },
     "card": {
       "photo_tag": "Ảnh",
-      "video_mixed_badge": "Có video"
+      "video_mixed_badge": "Có video",
+      "prev_media": "Ảnh/video trước",
+      "next_media": "Ảnh/video tiếp theo",
+      "go_to_media": "Xem tệp {{n}}/{{total}}"
     },
     "feed": {
       "title": "Dòng khoảnh khắc ({{count}})",
@@ -1919,7 +1942,68 @@
       "sim_playback_error": "Mô phỏng lỗi phát video",
       "finish_processing_btn": "Hoàn tất xử lý video ngay",
       "trigger_playback_error_btn": "Thử lỗi phát video",
-      "clear_playback_error_btn": "Khôi phục phát video"
+      "clear_playback_error_btn": "Khôi phục phát video",
+      "sim_load_error": "Giả lập lỗi mạng (tải album/bảng tin, gửi bình luận)",
+      "clear_album": "Làm rỗng album (kiểm thử)",
+      "friend_hide_post": "Bạn bè đổi bài sang chỉ thành viên",
+      "friend_delete_post": "Bạn bè xóa bài",
+      "open_shared_link": "Mở link bài đã chia sẻ",
+      "open_deleted_link": "Mở link bài đã bị xóa"
+    },
+    "album": {
+      "compose": "Đăng khoảnh khắc",
+      "loading": "Đang tải album…",
+      "empty_title": "Album chưa có khoảnh khắc nào",
+      "empty_description": "Đăng chữ hoặc ảnh đầu tiên để lưu lại kỷ niệm buổi gặp.",
+      "load_failed_title": "Không tải được album",
+      "load_failed_message": "Kiểm tra kết nối rồi thử lại. Bài đã đăng không bị mất.",
+      "no_access_title": "Bạn không còn quyền xem album này",
+      "no_access_description": "Album chỉ dành cho thành viên đã tham gia meetup. Có thể bạn đã rời hoặc bị xóa khỏi meetup.",
+      "privacy_hint": "Album riêng của meetup — chỉ thành viên thấy, trừ bài tác giả mở cho bạn bè.",
+      "open_from_history": "Xem khoảnh khắc"
+    },
+    "compose": {
+      "caption_label": "Nội dung bài",
+      "caption_placeholder": "Viết đôi dòng về buổi gặp (không bắt buộc nếu có ảnh)…",
+      "empty_hint": "Nhập nội dung hoặc chọn ít nhất một ảnh để đăng.",
+      "partial_title": "{{count}} tệp tải lên lỗi",
+      "partial_message": "Nội dung và các tệp khác vẫn được giữ. Bấm Thử lại ở từng tệp lỗi hoặc bỏ tệp đó rồi đăng lại.",
+      "publish_again": "Đăng lại"
+    },
+    "post": {
+      "menu_label": "Tùy chọn bài viết",
+      "delete": "Xóa bài",
+      "delete_confirm_title": "Xóa bài này?",
+      "delete_confirm_message": "Bài và bình luận sẽ bị xóa với mọi người, link đã chia sẻ sẽ không mở được nữa.",
+      "delete_failed": "Chưa xóa được bài. Thử lại.",
+      "deleted_toast": "Đã xóa bài",
+      "deleted_title": "Bài viết không còn",
+      "deleted_description": "Tác giả đã xóa bài này hoặc link không đúng.",
+      "no_permission_title": "Bạn không có quyền xem bài này",
+      "no_permission_description": "Tác giả chỉ chia sẻ bài với thành viên meetup, hoặc vừa đổi đối tượng xem.",
+      "comments_label": "{{count}} bình luận",
+      "share": "Chia sẻ link bài"
+    },
+    "share": {
+      "message": "Xem khoảnh khắc này trên MeetUp: {{link}}"
+    },
+    "comments": {
+      "title": "Bình luận ({{count}})",
+      "empty": "Chưa có bình luận nào. Hãy là người đầu tiên!",
+      "placeholder": "Viết bình luận…",
+      "send": "Gửi bình luận",
+      "sending": "Đang gửi…",
+      "failed": "Gửi lỗi — kiểm tra kết nối"
+    },
+    "newsfeed": {
+      "privacy_hint": "Bài từ các meetup của bạn và bài bạn bè mở cho bạn bè xem.",
+      "empty_title": "Bảng tin đang trống",
+      "empty_description": "Tham gia meetup và đăng khoảnh khắc để thấy bài ở đây.",
+      "load_failed_title": "Không tải được bảng tin",
+      "load_failed_message": "Kiểm tra kết nối rồi kéo để thử lại.",
+      "context_meetup": "Trong meetup: {{title}}",
+      "context_friend": "Từ một buổi gặp của {{name}}",
+      "go_feed": "Về Bảng tin"
     }
   },
   "pagination": {
@@ -1932,5 +2016,105 @@
     "all_older_loaded": "Đã tải hết lịch sử cũ",
     "retry": "Thử lại",
     "load_more_error": "Không thể tải thêm dữ liệu. Vui lòng thử lại."
+  },
+  "time_poll": {
+    "timezone_note": "Giờ theo múi {{tz}}",
+    "load_failed": "Không tải được bình chọn giờ",
+    "no_poll_title": "Meetup này đã hẹn giờ cố định",
+    "no_poll_description": "Meetup không dùng bình chọn giờ rảnh. Giờ hẹn hiển thị ở màn chi tiết.",
+    "inactive_title": "Meetup không còn hoạt động",
+    "not_member_title": "Tham gia meetup để bình chọn giờ",
+    "not_member_message": "Chấp nhận lời mời để đánh dấu những giờ bạn đi được.",
+    "expired_unsaved_title": "Đã hết hạn bình chọn giờ",
+    "expired_unsaved_message": "Hạn bình chọn kết thúc lúc {{time}}. Lựa chọn chưa lưu của bạn không được ghi nhận — danh sách dưới đây là lựa chọn đã lưu trước đó.",
+    "waiting_host_message": "Đã hết hạn bình chọn. Host sẽ chốt một giờ chính thức, bạn sẽ thấy giờ mới ngay tại đây.",
+    "all_past_title": "Mọi khung giờ đều đã qua",
+    "all_past_message": "Không còn giờ tương lai để chốt. Hãy sửa giờ hẹn của meetup để đặt giờ mới.",
+    "host_pick_title": "Chọn một giờ để chốt",
+    "host_pick_message": "Số phiếu chỉ để tham khảo. Chỉ chốt được giờ trong tương lai.",
+    "finalized_title": "Đã chốt giờ hẹn",
+    "finalized_message": "Host có thể bấm Tìm địa điểm để nhận gợi ý theo giờ này.",
+    "join_anyway_note": "Giờ rảnh chỉ để host tham khảo — bạn vẫn tham gia buổi gặp dù chưa chọn giờ nào hoặc host chốt giờ khác.",
+    "responders": "Đã có {{count}} người phản hồi",
+    "form": {
+      "mode_label": "Cách chọn giờ",
+      "mode_fixed": "Hẹn ngay một giờ",
+      "mode_poll": "Bình chọn giờ rảnh",
+      "mode_fixed_hint": "Bạn đặt luôn giờ hẹn; có thể tìm địa điểm ngay khi đủ điều kiện.",
+      "mode_poll_hint": "Đưa ra từ 2 khung giờ, thành viên đánh dấu giờ đi được. Hết hạn, bạn chốt một giờ rồi mới tìm địa điểm.",
+      "options_label": "Các khung giờ",
+      "option_n": "Lựa chọn {{n}}",
+      "remove_option": "Xóa lựa chọn {{n}}",
+      "add_option": "Thêm khung giờ ({{count}}/{{max}})",
+      "deadline_label": "Hạn bình chọn giờ",
+      "deadline_hint": "Riêng cho việc chọn giờ — khác hạn nhận lời mời và hạn vote địa điểm. Phải trước khung giờ sớm nhất."
+    },
+    "phase": {
+      "voting": "Đang chọn giờ",
+      "awaiting_host": "Chờ host chốt giờ",
+      "finalized": "Đã chốt giờ"
+    },
+    "section": {
+      "title": "Giờ hẹn",
+      "options_count": "{{count}} khung giờ đang được bình chọn",
+      "deadline_until": "Hạn bình chọn: {{time}} ({{tz}})",
+      "deadline_passed": "Hết hạn bình chọn lúc {{time}} ({{tz}})",
+      "my_count": "Bạn đã chọn {{count}} khung giờ",
+      "my_none": "Bạn chưa phản hồi — vẫn tham gia buổi gặp bình thường",
+      "place_after_time": "Chốt giờ hẹn để tìm địa điểm.",
+      "waiting_host": "Đang chờ host chốt giờ chính thức."
+    },
+    "action": {
+      "vote": "Bình chọn giờ rảnh",
+      "finalize": "Chốt giờ",
+      "view_results": "Xem kết quả bình chọn",
+      "save": "Lưu lựa chọn",
+      "clear_all": "Bỏ chọn tất cả"
+    },
+    "option": {
+      "chosen": "✓ Giờ đã chốt",
+      "past": "Đã qua",
+      "mine": "✓ Bạn đi được",
+      "votes": "{{count}} người đi được"
+    },
+    "save_status": {
+      "saving": "Đang lưu…",
+      "unsaved": "Có thay đổi chưa lưu",
+      "saved": "Đã lưu lựa chọn",
+      "saved_at": "Đã lưu lúc {{time}}"
+    },
+    "confirm": {
+      "title": "Chốt giờ hẹn?",
+      "message": "Giờ hẹn chính thức: {{time}} ({{count}} người đi được). Sau khi chốt, thành viên không bình chọn giờ được nữa."
+    },
+    "card": {
+      "voting_until": "Đang chọn giờ · hạn {{time}}",
+      "awaiting_host": "Chờ host chốt giờ"
+    },
+    "invite": {
+      "selecting_until": "Nhóm đang bình chọn giờ (hạn {{time}}). Bạn vẫn tham gia ngay được.",
+      "selecting_closed": "Đã hết hạn bình chọn giờ — bạn vẫn tham gia được, host sẽ chốt giờ."
+    },
+    "toast": {
+      "finalized": "Đã chốt giờ hẹn",
+      "sync_failed": "Đã chốt giờ nhưng chưa cập nhật được giờ hẹn lên máy chủ. Kéo để làm mới sau.",
+      "create_failed": "Đã tạo meetup nhưng chưa tạo được bình chọn giờ."
+    },
+    "errors": {
+      "time_poll_not_found": "Không tìm thấy bình chọn giờ của meetup này.",
+      "time_poll_closed": "Hạn bình chọn đã qua — lựa chọn chưa được ghi nhận.",
+      "time_poll_not_closed": "Chưa hết hạn bình chọn, chưa chốt giờ được.",
+      "time_poll_finalized": "Giờ hẹn đã được chốt.",
+      "time_option_past": "Khung giờ này đã qua. Hãy chọn một giờ trong tương lai.",
+      "not_organizer": "Chỉ host mới chốt được giờ.",
+      "save_failed": "Lưu chưa được. Kiểm tra kết nối rồi thử lại."
+    },
+    "tester": {
+      "title": "Công cụ kiểm thử (dữ liệu mẫu)",
+      "add_votes": "+ Phiếu mẫu",
+      "expire_now": "Hết hạn ngay",
+      "fail_next_save": "Lỗi ở lần lưu tới",
+      "fail_next_save_on": "Lần lưu kế tiếp sẽ báo lỗi"
+    }
   }
 }

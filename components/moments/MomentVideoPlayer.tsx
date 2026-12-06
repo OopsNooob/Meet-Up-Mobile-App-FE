@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -8,6 +9,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
 import { Image } from 'expo-image';
 import { useTranslation } from 'react-i18next';
 import {
@@ -30,6 +32,12 @@ type ExpoVideoModule = typeof import('expo-video');
 let cachedExpoVideo: ExpoVideoModule | null | undefined;
 function getExpoVideoModule(): ExpoVideoModule | null {
   if (cachedExpoVideo !== undefined) return cachedExpoVideo;
+  // Bản dev build cũ chưa có native ExpoVideo: kiểm tra trước, vì require lỗi vẫn bật LogBox đỏ dù đã catch
+  // (Web không có module native — expo-video dùng thẻ <video> riêng)
+  if (Platform.OS !== 'web' && !requireOptionalNativeModule('ExpoVideo')) {
+    cachedExpoVideo = null;
+    return null;
+  }
   try {
     // Guard against older dev-client binaries that have not yet linked native ExpoVideo
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -85,6 +93,7 @@ function NativeVideoSurface({
   const [isPlaying, setIsPlaying] = useState(autoPlay && isActive);
   const [isMuted, setIsMuted] = useState(true);
   const [isBuffering, setIsBuffering] = useState(true);
+  const [hasStarted, setHasStarted] = useState(false);
 
   const player = videoModule.useVideoPlayer(uri, (instance) => {
     instance.loop = true;
@@ -107,6 +116,7 @@ function NativeVideoSurface({
     });
     const playingSub = player.addListener('playingChange', (payload) => {
       setIsPlaying(payload.isPlaying);
+      if (payload.isPlaying) setHasStarted(true);
     });
     return () => {
       statusSub.remove();
@@ -139,9 +149,6 @@ function NativeVideoSurface({
 
   return (
     <View style={styles.fill}>
-      {thumbnailUri && isBuffering && (
-        <Image source={{ uri: thumbnailUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-      )}
       <VideoView
         player={player}
         style={StyleSheet.absoluteFill}
@@ -149,6 +156,14 @@ function NativeVideoSurface({
         nativeControls={false}
         playsInline
       />
+      {thumbnailUri && (isBuffering || !hasStarted) && (
+        <Image
+          source={{ uri: thumbnailUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          pointerEvents="none"
+        />
+      )}
 
       {/* Tap to toggle playback */}
       <TouchableOpacity

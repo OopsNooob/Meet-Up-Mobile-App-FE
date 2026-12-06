@@ -2,15 +2,18 @@ import { create } from 'zustand';
 import { onLogout } from '@/store/useAuthStore';
 import {
   PROTOTYPE_MOMENT_LIMITS,
+  type MomentAlbumStatus,
+  type MomentComment,
   type MomentMediaItem,
   type MomentPost,
+  type MomentPostAccess,
   type MomentVisibility,
 } from '@/types/moments';
 
 const SAMPLE_VIDEO_PRIMARY =
-  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 const SAMPLE_VIDEO_SECONDARY =
-  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4';
+  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4';
 
 const SAMPLE_THUMB_1 =
   'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=900&h=900&fit=crop';
@@ -81,7 +84,7 @@ function createInitialPostsForMeetup(meetupId: string): MomentPost[] {
           mimeType: 'video/mp4',
           sizeBytes: 9_200_000,
           durationSec: 28,
-          uploadStatus: 'processing',
+          uploadStatus: 'ready',
           uploadProgress: 100,
         },
       ],
@@ -171,6 +174,102 @@ function createInitialPostsForMeetup(meetupId: string): MomentPost[] {
   ];
 }
 
+// ─── FE-34/35: bài của bạn bè từ meetup mình KHÔNG tham gia (dữ liệu mẫu cho Bảng tin) ───
+
+/** Meetup của bạn bè: người xem không phải thành viên → không được thấy chi tiết riêng tư của meetup */
+const FOREIGN_MEETUP_IDS = ['friend_meetup_a', 'friend_meetup_b'] as const;
+
+function createForeignFriendPosts(): Record<string, MomentPost[]> {
+  const now = Date.now();
+  const mk = (
+    id: string,
+    meetupId: string,
+    authorId: string,
+    authorName: string,
+    caption: string,
+    visibility: MomentVisibility,
+    minutesAgo: number,
+    imageUri: string | null,
+    likeCount: number,
+    commentCount: number,
+  ): MomentPost => ({
+    id,
+    meetupId,
+    authorId,
+    authorName,
+    caption,
+    visibility,
+    createdAt: new Date(now - minutesAgo * 60 * 1000).toISOString(),
+    media: imageUri
+      ? [
+          {
+            id: `${id}_img`,
+            kind: 'image',
+            uri: imageUri,
+            thumbnailUri: imageUri,
+            fileName: `${id}.jpg`,
+            mimeType: 'image/jpeg',
+            sizeBytes: 1_600_000,
+            uploadStatus: 'ready',
+            uploadProgress: 100,
+          },
+        ]
+      : [],
+    likeCount,
+    likedByMe: false,
+    commentCount,
+  });
+  return {
+    friend_meetup_a: [
+      mk('friend_post_1', 'friend_meetup_a', 'friend_u7', 'Thu Trang', 'moments.sample.friend_post_1_caption', 'meetup_and_friends', 35, SAMPLE_THUMB_3, 12, 2),
+      mk('friend_post_2', 'friend_meetup_a', 'friend_u7', 'Thu Trang', 'moments.sample.friend_post_2_caption', 'meetup_only', 50, SAMPLE_THUMB_2, 4, 0),
+    ],
+    friend_meetup_b: [
+      mk('friend_post_3', 'friend_meetup_b', 'friend_u8', 'Quốc Huy', 'moments.sample.friend_post_3_caption', 'meetup_and_friends', 140, null, 3, 1),
+      mk('friend_post_4', 'friend_meetup_b', 'friend_u8', 'Quốc Huy', 'moments.sample.friend_post_4_caption', 'meetup_and_friends', 300, SAMPLE_THUMB_1, 9, 0),
+    ],
+  };
+}
+
+const SAMPLE_COMMENTERS = [
+  { id: 'u2', name: 'Minh Anh' },
+  { id: 'u3', name: 'Gia Bảo' },
+  { id: 'friend_u7', name: 'Thu Trang' },
+];
+
+function createSampleComments(post: MomentPost): MomentComment[] {
+  const base = new Date(post.createdAt).getTime();
+  return Array.from({ length: post.commentCount }, (_, i) => {
+    const who = SAMPLE_COMMENTERS[i % SAMPLE_COMMENTERS.length];
+    return {
+      id: `cmt_${post.id}_${i}`,
+      postId: post.id,
+      authorId: who.id,
+      authorName: who.name,
+      text: `moments.sample.comment_${(i % 3) + 1}`,
+      createdAt: new Date(base + (i + 1) * 4 * 60 * 1000).toISOString(),
+    };
+  });
+}
+
+export const isForeignMeetup = (meetupId: string) => (FOREIGN_MEETUP_IDS as readonly string[]).includes(meetupId);
+
+/** Tìm bài theo id trên toàn bộ album đã nạp */
+export function findMomentPost(postsByMeetupId: Record<string, MomentPost[]>, postId: string): MomentPost | undefined {
+  for (const posts of Object.values(postsByMeetupId)) {
+    const found = posts.find((p) => p.id === postId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Quyền xem bài theo người xem (mock: thành viên = mọi meetup không thuộc FOREIGN_MEETUP_IDS) */
+export function getMomentPostAccess(post: MomentPost | undefined): MomentPostAccess {
+  if (!post) return 'deleted';
+  if (isForeignMeetup(post.meetupId) && post.visibility !== 'meetup_and_friends') return 'no_permission';
+  return 'ok';
+}
+
 export interface MomentsSimulationFlags {
   simulatePartialFailure: boolean;
   simulateBackendProcessing: boolean;
@@ -179,6 +278,14 @@ export interface MomentsSimulationFlags {
 
 interface MomentsMediaStoreState {
   postsByMeetupId: Record<string, MomentPost[]>;
+  /** FE-34: trạng thái tải album theo meetup */
+  albumStatusByMeetupId: Record<string, MomentAlbumStatus>;
+  /** FE-35: trạng thái tải Bảng tin */
+  feedStatus: MomentAlbumStatus | 'idle';
+  /** FE-34/35: bình luận đã tải theo bài */
+  commentsByPostId: Record<string, MomentComment[]>;
+  /** Dev: lần tải album/bảng tin kế tiếp lỗi */
+  simulateLoadError: boolean;
   draftMedia: MomentMediaItem[];
   draftCaption: string;
   draftVisibility: MomentVisibility;
@@ -207,6 +314,27 @@ interface MomentsMediaStoreState {
   markPostMediaReady: (meetupId: string, postId: string, mediaId: string) => void;
   togglePlaybackError: (meetupId: string, postId: string, mediaId: string) => void;
   toggleLike: (meetupId: string, postId: string) => void;
+
+  // ─── FE-34: Album riêng ───
+  loadAlbum: (meetupId: string) => Promise<void>;
+  /** Chỉ tác giả xóa được bài của mình */
+  deletePost: (meetupId: string, postId: string, requesterId: string) => Promise<void>;
+  // ─── FE-35: Bảng tin & bình luận ───
+  /** Nạp album các meetup của mình + bài bạn bè chia sẻ */
+  loadFeed: (myMeetupIds: string[]) => Promise<void>;
+  /** Đảm bảo có dữ liệu để mở link bài khi app vừa mở (deep link) */
+  ensureSharedPostsLoaded: () => void;
+  setPostVisibility: (meetupId: string, postId: string, visibility: MomentVisibility) => void;
+  loadComments: (postId: string) => Promise<void>;
+  addComment: (
+    post: Pick<MomentPost, 'id' | 'meetupId'>,
+    author: { id: string; name: string; avatarUrl?: string },
+    text: string,
+  ) => Promise<boolean>;
+  /** Bỏ bình luận gửi lỗi (trước khi gửi lại) */
+  removeComment: (postId: string, commentId: string) => void;
+  setSimulateLoadError: (value: boolean) => void;
+  devClearAlbum: (meetupId: string) => void;
   reset: () => void;
 }
 
@@ -220,6 +348,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) => ({
   postsByMeetupId: {},
+  albumStatusByMeetupId: {},
+  feedStatus: 'idle',
+  commentsByPostId: {},
+  simulateLoadError: false,
   draftMedia: [],
   draftCaption: '',
   draftVisibility: 'meetup_only',
@@ -354,7 +486,8 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
 
   publishDraft: async (meetupId, author) => {
     const state = get();
-    if (state.isPublishing || state.draftMedia.length === 0) {
+    // FE-34: bài chỉ có chữ cũng hợp lệ
+    if (state.isPublishing || (state.draftMedia.length === 0 && !state.draftCaption.trim())) {
       return { ok: false, partialFailed: false };
     }
 
@@ -550,9 +683,125 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
       },
     })),
 
+  loadAlbum: async (meetupId) => {
+    set((s) => ({ albumStatusByMeetupId: { ...s.albumStatusByMeetupId, [meetupId]: 'loading' } }));
+    await sleep(450);
+    if (get().simulateLoadError) {
+      set((s) => ({ albumStatusByMeetupId: { ...s.albumStatusByMeetupId, [meetupId]: 'error' } }));
+      return;
+    }
+    get().ensureFeedLoaded(meetupId);
+    set((s) => ({ albumStatusByMeetupId: { ...s.albumStatusByMeetupId, [meetupId]: 'ready' } }));
+  },
+
+  deletePost: async (meetupId, postId, requesterId) => {
+    const post = (get().postsByMeetupId[meetupId] ?? []).find((p) => p.id === postId);
+    if (!post || post.authorId !== requesterId) throw new Error('not_author');
+    await sleep(400);
+    set((s) => ({
+      postsByMeetupId: {
+        ...s.postsByMeetupId,
+        [meetupId]: (s.postsByMeetupId[meetupId] ?? []).filter((p) => p.id !== postId),
+      },
+    }));
+  },
+
+  ensureSharedPostsLoaded: () => {
+    const state = get();
+    if (FOREIGN_MEETUP_IDS.every((id) => state.postsByMeetupId[id])) return;
+    const seeded = createForeignFriendPosts();
+    set((s) => ({
+      postsByMeetupId: {
+        ...s.postsByMeetupId,
+        ...Object.fromEntries(Object.entries(seeded).filter(([id]) => !s.postsByMeetupId[id])),
+      },
+    }));
+  },
+
+  loadFeed: async (myMeetupIds) => {
+    set({ feedStatus: 'loading' });
+    await sleep(500);
+    if (get().simulateLoadError) {
+      set({ feedStatus: 'error' });
+      return;
+    }
+    get().ensureSharedPostsLoaded();
+    for (const id of myMeetupIds) get().ensureFeedLoaded(id);
+    set({ feedStatus: 'ready' });
+  },
+
+  setPostVisibility: (meetupId, postId, visibility) =>
+    set((s) => ({
+      postsByMeetupId: {
+        ...s.postsByMeetupId,
+        [meetupId]: (s.postsByMeetupId[meetupId] ?? []).map((p) => (p.id === postId ? { ...p, visibility } : p)),
+      },
+    })),
+
+  loadComments: async (postId) => {
+    if (get().commentsByPostId[postId]) return;
+    await sleep(250);
+    const post = findMomentPost(get().postsByMeetupId, postId);
+    if (!post) return;
+    set((s) => ({ commentsByPostId: { ...s.commentsByPostId, [postId]: createSampleComments(post) } }));
+  },
+
+  addComment: async (post, author, text) => {
+    const id = `cmt_${post.id}_${Date.now()}`;
+    const draft: MomentComment = {
+      id,
+      postId: post.id,
+      authorId: author.id,
+      authorName: author.name,
+      authorAvatarUrl: author.avatarUrl,
+      text: text.trim(),
+      createdAt: new Date().toISOString(),
+      status: 'sending',
+    };
+    const patchComment = (status: MomentComment['status']) =>
+      set((s) => ({
+        commentsByPostId: {
+          ...s.commentsByPostId,
+          [post.id]: (s.commentsByPostId[post.id] ?? []).map((c) => (c.id === id ? { ...c, status } : c)),
+        },
+      }));
+    set((s) => ({ commentsByPostId: { ...s.commentsByPostId, [post.id]: [...(s.commentsByPostId[post.id] ?? []), draft] } }));
+    await sleep(350);
+    if (get().simulateLoadError) {
+      patchComment('failed');
+      return false;
+    }
+    patchComment(undefined);
+    set((s) => ({
+      postsByMeetupId: {
+        ...s.postsByMeetupId,
+        [post.meetupId]: (s.postsByMeetupId[post.meetupId] ?? []).map((p) =>
+          p.id === post.id ? { ...p, commentCount: p.commentCount + 1 } : p,
+        ),
+      },
+    }));
+    return true;
+  },
+
+  removeComment: (postId, commentId) =>
+    set((s) => ({
+      commentsByPostId: {
+        ...s.commentsByPostId,
+        [postId]: (s.commentsByPostId[postId] ?? []).filter((c) => c.id !== commentId),
+      },
+    })),
+
+  setSimulateLoadError: (simulateLoadError) => set({ simulateLoadError }),
+
+  devClearAlbum: (meetupId) => set((s) => ({ postsByMeetupId: { ...s.postsByMeetupId, [meetupId]: [] } })),
+
   reset: () =>
     set({
       postsByMeetupId: {},
+      albumStatusByMeetupId: {},
+      feedStatus: 'idle',
+      commentsByPostId: {},
+      simulateLoadError: false,
       draftMedia: [],
       draftCaption: '',
       draftVisibility: 'meetup_only',

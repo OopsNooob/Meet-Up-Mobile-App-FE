@@ -13,11 +13,24 @@ import { useTheme } from '@/hooks/useTheme';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupFormValues } from '@/types/meetup';
+import type { MeetupScheduleMode } from '@/types/timePoll';
 import { formatRadius, getMeetupErrorMessage } from '@/utils/meetup';
-import { hasErrors, validateMeetupForm, type FieldErrors, type MeetupFormField } from '@/utils/validation';
+import { defaultTimePollDeadline } from '@/utils/timePoll';
+import {
+  hasErrors,
+  hasTimePollErrors,
+  validateMeetupForm,
+  validateTimePoll,
+  type FieldErrors,
+  type MeetupFormField,
+  type TimePollFieldErrors,
+} from '@/utils/validation';
 import { MeetupDateTimeField } from './MeetupDateTimeField';
 import { MemberPicker } from './MemberPicker';
 import { OptionChips } from './OptionChips';
+import { TIME_POLL_MIN_OPTIONS, TimePollOptionsField } from './TimePollOptionsField';
+
+const SCHEDULE_MODES: readonly MeetupScheduleMode[] = ['fixed', 'poll'];
 
 export interface MeetupFormProps {
   initialValues: MeetupFormValues;
@@ -67,13 +80,27 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
     [placeTypes, initialValues.placeType],
   );
 
+  const isPoll = mode === 'create' && values.scheduleMode === 'poll';
+
   const validate = (v: MeetupFormValues) => {
     const errors = validateMeetupForm(v, { minScheduledAt: earliestScheduleTime(), titleMaxLength: MEETUP_TITLE_MAX_LENGTH });
     if (mode === 'edit' && v.scheduledAt.getTime() === initialValues.scheduledAt.getTime()) errors.scheduledAt = undefined;
+    // FE-30: chế độ bình chọn không dùng ô giờ hẹn đơn lẻ
+    if (mode === 'create' && v.scheduleMode === 'poll') errors.scheduledAt = undefined;
     return errors;
   };
 
+  const validatePoll = (v: MeetupFormValues): TimePollFieldErrors | null =>
+    mode === 'create' && v.scheduleMode === 'poll'
+      ? validateTimePoll(
+          { options: v.timeOptions ?? [], deadline: v.timePollDeadline ?? new Date(NaN) },
+          { minOptionAt: earliestScheduleTime(), minOptions: TIME_POLL_MIN_OPTIONS },
+        )
+      : null;
+
   const clientErrors = submitted ? validate(values) : {};
+  const pollErrors = submitted ? validatePoll(values) : null;
+  const hasPollErrors = !!pollErrors && hasTimePollErrors(pollErrors);
   const fieldError = (field: MeetupFormField) => {
     const key = clientErrors[field] ?? serverFieldErrors[field];
     return key ? t(key, { max: MEETUP_TITLE_MAX_LENGTH, minutes: MEETUP_MIN_LEAD_MINUTES }) : undefined;
@@ -87,16 +114,32 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
 
   const dirty = isDirty(values, initialValues);
 
+  const changeScheduleMode = (next: MeetupScheduleMode) => {
+    setValues((prev) => {
+      if (next !== 'poll' || (prev.timeOptions?.length ?? 0) > 0) return { ...prev, scheduleMode: next };
+      // Lần đầu bật bình chọn: 2 khung giờ mẫu (giờ đang chọn + cùng giờ ngày mai) và hạn trước giờ sớm nhất
+      const first = prev.scheduledAt;
+      const options = [first, new Date(first.getTime() + 24 * 60 * 60_000)];
+      return { ...prev, scheduleMode: next, timeOptions: options, timePollDeadline: defaultTimePollDeadline(options) };
+    });
+    setSubmitError(null);
+  };
+
   const handleSubmit = async () => {
     if (submittingRef.current) return;
     setSubmitted(true);
     setSubmitError(null);
-    if (hasErrors(validate(values))) return;
+    const pollCheck = validatePoll(values);
+    if (hasErrors(validate(values)) || (pollCheck && hasTimePollErrors(pollCheck))) return;
 
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      await onSubmit(values);
+      // FE-30: BE vẫn cần scheduledAt → tạm dùng khung giờ sớm nhất cho tới khi host chốt giờ
+      const earliest = values.timeOptions?.length
+        ? new Date(Math.min(...values.timeOptions.map((d) => d.getTime())))
+        : values.scheduledAt;
+      await onSubmit(isPoll ? { ...values, scheduledAt: earliest } : values);
     } catch (err) {
       const error = toMeetupError(err);
       if (error.meetupCode === 'invalid_schedule') {
@@ -139,15 +182,44 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
         testID="meetup-title"
       />
 
-      <MeetupDateTimeField
-        label={t('meetup.form.scheduled_at')}
-        value={values.scheduledAt}
-        onChange={(date) => update('scheduledAt', date)}
-        minimumDate={new Date()}
-        error={fieldError('scheduledAt')}
-        hint={t('meetup.form.scheduled_at_hint', { minutes: MEETUP_MIN_LEAD_MINUTES })}
-        disabled={submitting}
-      />
+      {mode === 'create' && (
+        <View style={styles.field}>
+          <Text style={[styles.label, { color: colors.subtext }]}>{t('time_poll.form.mode_label')}</Text>
+          <OptionChips
+            options={SCHEDULE_MODES}
+            value={values.scheduleMode ?? 'fixed'}
+            onChange={changeScheduleMode}
+            getLabel={(m) => t(`time_poll.form.mode_${m}`)}
+            disabled={submitting}
+            label={t('time_poll.form.mode_label')}
+            testID="meetup-schedule-mode"
+          />
+          <Text style={[styles.hint, { color: colors.placeholder }]}>
+            {t(isPoll ? 'time_poll.form.mode_poll_hint' : 'time_poll.form.mode_fixed_hint')}
+          </Text>
+        </View>
+      )}
+
+      {isPoll ? (
+        <TimePollOptionsField
+          options={values.timeOptions ?? []}
+          deadline={values.timePollDeadline ?? new Date()}
+          onChangeOptions={(opts) => update('timeOptions', opts)}
+          onChangeDeadline={(d) => update('timePollDeadline', d)}
+          errors={pollErrors ?? undefined}
+          disabled={submitting}
+        />
+      ) : (
+        <MeetupDateTimeField
+          label={t('meetup.form.scheduled_at')}
+          value={values.scheduledAt}
+          onChange={(date) => update('scheduledAt', date)}
+          minimumDate={new Date()}
+          error={fieldError('scheduledAt')}
+          hint={t('meetup.form.scheduled_at_hint', { minutes: MEETUP_MIN_LEAD_MINUTES })}
+          disabled={submitting}
+        />
+      )}
 
       <View style={styles.field}>
         <Text style={[styles.label, { color: colors.subtext }]}>{t('meetup.form.place_type')}</Text>
@@ -186,7 +258,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
         disabled={submitting}
       />
 
-      {submitted && hasErrors(clientErrors) && (
+      {submitted && (hasErrors(clientErrors) || hasPollErrors) && (
         <InlineAlert tone="warning" title={t('meetup.form.fix_errors')} />
       )}
       {submitError && <InlineAlert tone="danger" title={t('meetup.form.submit_failed')} message={submitError} />}

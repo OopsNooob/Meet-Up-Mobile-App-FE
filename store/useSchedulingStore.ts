@@ -125,6 +125,11 @@ interface SchedulingStoreState {
     meetupId: string,
     defaults?: Partial<MeetupScheduleState>
   ) => MeetupScheduleState;
+  /**
+   * FE-30: bình chọn giờ đang mở → `selecting: true` (màn gợi ý hiện "Chốt giờ hẹn để tìm địa điểm");
+   * host chốt giờ → `selecting: false` + giờ đã chốt, chưa có lượt gợi ý.
+   */
+  setTimeSelection: (meetupId: string, selecting: boolean, scheduledAt?: string) => void;
   syncFromServerMeetup: (params: {
     meetupId: string;
     detail: Pick<Meetup, 'status' | 'scheduledAt' | 'voteDeadlineAt'> | null;
@@ -206,6 +211,28 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
       return { byMeetupId };
     });
     return created;
+  },
+
+  setTimeSelection: (meetupId, selecting, scheduledAt) => {
+    set((state) => {
+      const existing = state.byMeetupId[meetupId] ?? createDefaultScheduleState(meetupId, { hasRun: false });
+      if (existing.selectingTime === selecting && (scheduledAt === undefined || existing.scheduledAt === scheduledAt)) {
+        return state;
+      }
+      const nextEntry: MeetupScheduleState = selecting
+        ? { ...existing, selectingTime: true, hasRun: false, previousRunScheduledAt: null, updatedAt: new Date().toISOString() }
+        : {
+            ...existing,
+            selectingTime: false,
+            scheduledAt: scheduledAt ?? existing.scheduledAt,
+            previousRunScheduledAt: null,
+            hasRun: false,
+            updatedAt: new Date().toISOString(),
+          };
+      const byMeetupId = { ...state.byMeetupId, [meetupId]: nextEntry };
+      persistSnapshot(byMeetupId, state.remindersByMeetupId);
+      return { byMeetupId };
+    });
   },
 
   syncFromServerMeetup: ({

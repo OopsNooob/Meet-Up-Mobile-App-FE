@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router/js-tabs';
 import { useTranslation } from 'react-i18next';
-import { Calendar, Map, User, Users } from 'lucide-react-native';
+import { Calendar, Map, Newspaper, User, Users } from 'lucide-react-native';
 import { LanguageToggle } from '@/components/common';
 import { useFriendRequestsSync, useIncomingRequestCount } from '@/hooks/useFriends';
 import { useMeetupInvitationCount, useMeetupInvitationsSync } from '@/hooks/useMeetupInvitations';
@@ -54,6 +54,11 @@ export default function TabLayout() {
           tabBarBadge: friendsBadge,
           tabBarBadgeStyle: badgeStyle,
         }}
+      />
+      {/* FE-35: Bảng tin Khoảnh khắc */}
+      <Tabs.Screen
+        name="feed"
+        options={{ title: t('tabs.feed'), tabBarIcon: ({ color, size }) => <Newspaper color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="profile"

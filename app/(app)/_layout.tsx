@@ -36,6 +36,10 @@ export default function AppLayout() {
         <Stack.Screen name="meetup/[meetupId]/vote" options={{ title: t('screens.meetup_vote') }} />
         <Stack.Screen name="meetup/[meetupId]/chat" options={{ title: t('fe2.chat.screen_title') }} />
         <Stack.Screen name="meetup/[meetupId]/moments-media" options={{ title: t('screens.meetup_moments_media') }} />
+        <Stack.Screen name="meetup/[meetupId]/time-poll" options={{ title: t('screens.meetup_time_poll') }} />
+        <Stack.Screen name="meetup/[meetupId]/moments/index" options={{ title: t('screens.meetup_moments') }} />
+        <Stack.Screen name="meetup/[meetupId]/moments/new" options={{ title: t('screens.moment_create') }} />
+        <Stack.Screen name="moment/[postId]" options={{ title: t('screens.moment_post') }} />
         <Stack.Screen name="chat/[peerId]" options={{ title: t('fe2.direct_chat.screen_title') }} />
 
         <Stack.Screen name="friend/search" options={{ title: t('screens.friend_search') }} />

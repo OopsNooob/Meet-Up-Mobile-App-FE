@@ -484,6 +484,11 @@ export interface MeetupInvitePreviewResponse {
   title: string;
   scheduledAt: ISODateTime;
   expiresAt: ISODateTime;
+  /**
+   * FE-30 (đề xuất BE Mục 1): nhóm chưa chốt giờ → preview hiện "Đang chọn giờ" thay cho scheduledAt.
+   * Người nhận vẫn tham gia được dù đã hết hạn bình chọn giờ, miễn link còn hợp lệ.
+   */
+  timeSelection?: { status: 'selecting'; voteDeadlineAt: ISODateTime } | null;
 }
 
 export interface AcceptMeetupInviteResponse {

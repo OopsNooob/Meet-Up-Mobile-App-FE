@@ -1,6 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { CalendarCheck, MapPin, Navigation } from 'lucide-react-native';
+import { Camera, CalendarCheck, MapPin, Navigation } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { routes } from '@/constants/routes';
 import { Button, Card, StatusLabel, useToast } from '@/components/common';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
@@ -64,6 +66,15 @@ export function HistoryCard({ item, onPress }: HistoryCardProps) {
           }}
         />
       </View>
+      {/* FE-34: thành viên mở lại album Khoảnh khắc từ lịch sử */}
+      <Button
+        label={t('moments.album.open_from_history')}
+        icon={Camera}
+        size="sm"
+        variant="ghost"
+        onPress={() => router.push(routes.meetupMoments(item.meetupId))}
+        testID={`history-moments-${item.meetupId}`}
+      />
     </Card>
   );
 }
