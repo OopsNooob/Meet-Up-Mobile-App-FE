@@ -75,6 +75,7 @@ export function PlaceCard({
 
   const viewerScorePct = Math.round(place.viewerFeature.memberUtility * 100);
   const priceLabel = getPriceLevelLabel(place.priceLevel, t);
+  const hasPossibleRain = place.weather.weatherWarning?.code === 'POSSIBLE_RAIN';
   const closedStatusInfo =
     place.businessStatus && place.businessStatus !== 'OPERATIONAL'
       ? getBusinessStatusInfo(place.businessStatus, t)
@@ -203,8 +204,8 @@ export function PlaceCard({
         </View>
       )}
 
-      {/* FE-25: Outdoor Exposure & Weather Badges (Hidden when weatherPolicy === 'OFF') */}
-      {weatherPolicy !== 'OFF' && (
+      {/* FE-25 / E4: Outdoor Exposure & Weather Badges */}
+      {(weatherPolicy !== 'OFF' || hasPossibleRain) && (
         <View style={styles.infoRow}>
           {place.weather.outdoorExposure === 'INDOOR' && (
             <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
@@ -220,7 +221,7 @@ export function PlaceCard({
               </Text>
             </View>
           )}
-          {place.weather.dataStatus === 'AVAILABLE' && place.weather.hasWeatherWarning && (
+          {hasPossibleRain ? (
             <View
               style={[
                 styles.chip,
@@ -228,11 +229,25 @@ export function PlaceCard({
               ]}
             >
               <Text style={[styles.chipText, { color: colors.danger }]}>
-                {t('fe2.recommendation.weather_warn_badge', {
-                  prob: place.weather.precipitationProbabilityPct ?? 80,
-                })}
+                {t('fe2.recommendation.possible_rain_badge')}
               </Text>
             </View>
+          ) : (
+            place.weather.dataStatus === 'AVAILABLE' &&
+            place.weather.hasWeatherWarning && (
+              <View
+                style={[
+                  styles.chip,
+                  { backgroundColor: colors.dangerLight, borderWidth: 1, borderColor: colors.danger },
+                ]}
+              >
+                <Text style={[styles.chipText, { color: colors.danger }]}>
+                  {t('fe2.recommendation.weather_warn_badge', {
+                    prob: place.weather.precipitationProbabilityPct ?? 80,
+                  })}
+                </Text>
+              </View>
+            )
           )}
           {place.weather.dataStatus === 'AVAILABLE' &&
             !place.weather.hasWeatherWarning &&
@@ -249,7 +264,10 @@ export function PlaceCard({
         </View>
       )}
 
-      {/* ETA summary */}
+      {/* ETA summary (Release 8.8 copy) */}
+      <Text style={[styles.etaSectionHint, { color: colors.placeholder }]}>
+        {t('fe2.recommendation.estimated_travel_time_label')}
+      </Text>
       <View style={styles.etaRow}>
         <View style={[styles.etaBox, { backgroundColor: colors.surfaceAlt }]}>
           <Text style={[styles.etaLabel, { color: colors.placeholder }]}>
@@ -274,13 +292,16 @@ export function PlaceCard({
         </View>
       </View>
 
-      {/* FE-24: ETA per member + Travel Mode + Traffic Delta */}
+      {/* FE-24 & Privacy: ETA per member (only show travelMode when explicitly known for viewer/mock) */}
       <View style={styles.memberEta}>
         {place.memberEtas.map((m) => {
           const etaMin = Math.round(m.etaSeconds / 60);
           const staticMin = Math.round(m.staticDurationSeconds / 60);
+          const hasTravelMode = m.travelMode === 'DRIVE' || m.travelMode === 'TWO_WHEELER';
           const trafficDeltaMin =
-            routingPreference === 'TRAFFIC_AWARE' ? Math.max(0, etaMin - staticMin) : 0;
+            hasTravelMode && routingPreference === 'TRAFFIC_AWARE'
+              ? Math.max(0, etaMin - staticMin)
+              : 0;
           const modeIcon = m.travelMode === 'DRIVE' ? '🚗' : '🛵';
           const modeLabel =
             m.travelMode === 'DRIVE'
@@ -290,8 +311,11 @@ export function PlaceCard({
           return (
             <View key={m.participantId} style={styles.memberRow}>
               <Text style={[styles.memberName, { color: colors.subtext }]}>
-                {modeIcon} {m.name === 'Bạn' ? t('fe2.common.you') : m.name}{' '}
-                <Text style={{ fontSize: 11, color: colors.placeholder }}>• {modeLabel}</Text>
+                {hasTravelMode ? `${modeIcon} ` : ''}
+                {m.name === 'Bạn' ? t('fe2.common.you') : m.name}
+                {hasTravelMode && (
+                  <Text style={{ fontSize: 11, color: colors.placeholder }}> • {modeLabel}</Text>
+                )}
               </Text>
               <View style={styles.memberEtaRight}>
                 {trafficDeltaMin > 0 && (
@@ -415,6 +439,7 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       marginBottom: 8,
     },
     closingSoonText: { fontSize: 11, fontWeight: '700' },
+    etaSectionHint: { fontSize: 11, fontWeight: '600', marginBottom: 4 },
     etaRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
     etaBox: { flex: 1, borderRadius: 8, padding: 8, alignItems: 'center' },
     etaLabel: { fontSize: 10, fontWeight: '600' },

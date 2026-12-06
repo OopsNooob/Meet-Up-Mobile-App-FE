@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Modal,
   View,
@@ -12,10 +12,12 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Search, Check, X, Users, AlertTriangle } from 'lucide-react-native';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Avatar } from '@/components/common/Avatar';
 import { Button } from '@/components/common/Button';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { FriendRowSkeleton } from '@/components/common/Skeleton';
 import { radius, spacing } from '@/theme';
 
@@ -64,9 +66,15 @@ function FriendSelectionContent({
   const { colors } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
   const [tempSelected, setTempSelected] = useState<Set<string>>(() => new Set(selectedFriendIds));
-  const [visibleCount, setVisibleCount] = useState(INITIAL_FRIENDS_PAGE);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [limitWarning, setLimitWarning] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, []);
 
   const filteredFriends = useMemo(() => {
     if (!searchQuery.trim()) return friends;
@@ -74,52 +82,69 @@ function FriendSelectionContent({
     return friends.filter((f) => f.displayName.toLowerCase().includes(q));
   }, [friends, searchQuery]);
 
-  const paginatedFriends = useMemo(
-    () => filteredFriends.slice(0, visibleCount),
-    [filteredFriends, visibleCount]
-  );
-
-  const hasMore = visibleCount < filteredFriends.length;
-
-  const handleLoadMore = useCallback(() => {
-    if (isLoadingMore || isRefreshing || !hasMore) return;
-    setIsLoadingMore(true);
-    setTimeout(() => {
-      setVisibleCount((prev) => Math.min(prev + LOAD_MORE_FRIENDS_STEP, filteredFriends.length));
-      setIsLoadingMore(false);
-    }, 500);
-  }, [filteredFriends.length, hasMore, isLoadingMore, isRefreshing]);
+  const {
+    visibleItems: paginatedFriends,
+    hasMore,
+    isLoadingMore,
+    loadMore: handleLoadMore,
+    reset: resetPagination,
+  } = useClientPagination(filteredFriends, {
+    initialCount: INITIAL_FRIENDS_PAGE,
+    pageSize: LOAD_MORE_FRIENDS_STEP,
+    delayMs: 250,
+    resetKey: `${visible ? 'open' : 'closed'}:${searchQuery}`,
+  });
 
   const handleRefresh = useSinglePress(() => {
     setIsRefreshing(true);
-    setTimeout(() => {
-      setVisibleCount(INITIAL_FRIENDS_PAGE);
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      resetPagination();
       setIsRefreshing(false);
-    }, 600);
+    }, 350);
   }, 700);
 
+  const maxSelectable =
+    maxSelected === null ? friends.length : Math.min(friends.length, maxSelected);
+
   const isAllSelected = useMemo(() => {
-    if (friends.length === 0) return false;
-    return friends.every((f) => tempSelected.has(f.id));
-  }, [friends, tempSelected]);
+    if (maxSelectable === 0) return false;
+    if (maxSelected === null) {
+      return friends.every((f) => tempSelected.has(f.id));
+    }
+    return tempSelected.size >= maxSelectable;
+  }, [friends, maxSelectable, maxSelected, tempSelected]);
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
       setTempSelected(new Set());
-    } else {
-      setTempSelected(new Set(friends.map((f) => f.id)));
+      setLimitWarning(false);
+      return;
     }
+    const selectableFriends = maxSelected === null ? friends : friends.slice(0, maxSelected);
+    setTempSelected(new Set(selectableFriends.map((f) => f.id)));
+    setLimitWarning(maxSelected !== null && friends.length > maxSelected);
   };
 
   const handleToggleFriend = (id: string) => {
+    if (tempSelected.has(id)) {
+      setLimitWarning(false);
+      setTempSelected((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      return;
+    }
+    if (maxSelected !== null && tempSelected.size >= maxSelected) {
+      setLimitWarning(true);
+      return;
+    }
+    setLimitWarning(false);
     setTempSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        if (maxSelected !== null && next.size >= maxSelected) return next;
-        next.add(id);
-      }
+      next.add(id);
       return next;
     });
   };
@@ -238,23 +263,6 @@ function FriendSelectionContent({
           fontWeight: '600',
           color: colors.text,
         },
-        lazyFooter: {
-          paddingVertical: 8,
-        },
-        lazyFooterText: {
-          fontSize: 12,
-          color: colors.primary,
-          fontWeight: '600',
-          textAlign: 'center',
-          marginBottom: 4,
-        },
-        allLoadedText: {
-          fontSize: 11,
-          color: colors.placeholder,
-          textAlign: 'center',
-          paddingVertical: 10,
-          fontStyle: 'italic',
-        },
         emptyBox: {
           alignItems: 'center',
           justifyContent: 'center',
@@ -325,18 +333,10 @@ function FriendSelectionContent({
               placeholder={t('fe2.location.search_friends')}
               placeholderTextColor={colors.placeholder}
               value={searchQuery}
-              onChangeText={(q) => {
-                setSearchQuery(q);
-                setVisibleCount(INITIAL_FRIENDS_PAGE);
-              }}
+              onChangeText={setSearchQuery}
             />
             {searchQuery.length > 0 && (
-              <TouchableOpacity
-                onPress={() => {
-                  setSearchQuery('');
-                  setVisibleCount(INITIAL_FRIENDS_PAGE);
-                }}
-              >
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
                 <X size={16} color={colors.placeholder} />
               </TouchableOpacity>
             )}
@@ -378,19 +378,22 @@ function FriendSelectionContent({
               );
             }}
             ListFooterComponent={
-              filteredFriends.length === 0 ? null : isLoadingMore ? (
-                <View style={styles.lazyFooter}>
-                  <Text style={styles.lazyFooterText}>
-                    {t('fe2.location.loading_more_friends')}
-                  </Text>
-                  <FriendRowSkeleton />
-                  <FriendRowSkeleton />
-                </View>
-              ) : !hasMore ? (
-                <Text style={styles.allLoadedText}>
-                  {t('fe2.location.all_friends_loaded', { count: filteredFriends.length })}
-                </Text>
-              ) : null
+              <PaginationFooter
+                mode="infinite"
+                hasMore={hasMore}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={handleLoadMore}
+                itemCount={paginatedFriends.length}
+                totalCount={filteredFriends.length}
+                loadingLabel={t('fe2.location.loading_more_friends')}
+                endLabel={t('fe2.location.all_friends_loaded', { count: filteredFriends.length })}
+                loadingSkeleton={
+                  <View>
+                    <FriendRowSkeleton />
+                    <FriendRowSkeleton />
+                  </View>
+                }
+              />
             }
             ListEmptyComponent={
               <View style={styles.emptyBox}>
@@ -398,6 +401,16 @@ function FriendSelectionContent({
               </View>
             }
           />
+
+          {/* Selection Cap Warning when hitting maxSelected */}
+          {limitWarning && maxSelected !== null && (
+            <View style={styles.warningBanner}>
+              <AlertTriangle size={16} color={colors.warning} />
+              <Text style={styles.warningText}>
+                {t('fe2.location.selection_limit_reached', { max: maxSelected })}
+              </Text>
+            </View>
+          )}
 
           {/* Auto-downgrade Warning when 0 friends selected */}
           {tempSelected.size === 0 && emptyNote && (

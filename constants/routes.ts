@@ -34,6 +34,10 @@ export const routes = {
   }),
   meetupVote: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/vote', params: { meetupId } }),
   meetupChat: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/chat', params: { meetupId } }),
+  meetupMomentsMedia: (meetupId: string) => ({
+    pathname: '/meetup/[meetupId]/moments-media',
+    params: { meetupId },
+  }),
   directChat: (peerId: string, peerName?: string) => ({
     pathname: '/chat/[peerId]',
     params: peerName ? { peerId, peerName } : { peerId },

@@ -12,6 +12,8 @@ import {
   ScrollView,
   Image,
   ActivityIndicator,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -25,12 +27,13 @@ import {
 } from '@/components/meetup/ChatBubble';
 import { ChatAttachmentSheet } from '@/components/meetup/ChatAttachmentSheet';
 import { InlineAlert } from '@/components/common/InlineAlert';
+import { PaginationHeader } from '@/components/common/PaginationHeader';
 import { ErrorState } from '@/components/common/StateViews';
 import { ChatSkeleton } from '@/components/common/Skeleton';
+import { useCursorList } from '@/hooks/useCursorList';
 import { useFriends } from '@/hooks/useFriends';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
-import type { ApiError } from '@/services/apiClient';
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 import {
   chatService,
@@ -82,20 +85,17 @@ export default function ChatScreen() {
   }, [places, storeState.activeMeetupId, storeState.hasServerData, storeState.finalizedCandidateKey, meetupId]);
 
   const currentUserName = t('fe2.common.you');
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [olderLoaded, setOlderLoaded] = useState(false);
-  const [apiError, setApiError] = useState<ApiError | null>(null);
-  const loadedMeetupRef = useRef<string | null>(null);
-  const isLoading = !hasLoadedOnce;
   const [inputText, setInputText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachmentItem[]>([]);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flatListRef = useRef<FlatList>(null);
+  const initialScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flatListRef = useRef<FlatList<ChatMessage>>(null);
+  const userHasScrolledRef = useRef(false);
+  const nearTopTriggeredRef = useRef(false);
+  const didInitialScrollRef = useRef(false);
   const { status: socketStatus, on, off, joinMeetup } = useSocket();
 
   const resolveSenderName = useCallback(
@@ -107,38 +107,65 @@ export default function ChatScreen() {
     [currentUserId, currentUserName, friends]
   );
 
-  const fetchLatestMessages = useCallback(async () => {
-    const isMeetupChanged = loadedMeetupRef.current !== meetupId;
-    try {
-      const rows = await chatService.listMeetupMessages(meetupId, { limit: PAGE_LIMIT });
-      const mapped = rows.map((row) =>
-        mapApiChatMessageToUi(row, currentUserId, resolveSenderName)
+  const {
+    items: messages,
+    setItems: setMessages,
+    isInitialLoading: isLoading,
+    isRefreshing,
+    isLoadingMore,
+    hasMore,
+    initialError,
+    loadMoreError,
+    loadMore,
+    refresh,
+    refreshLatest,
+    retryInitial,
+  } = useCursorList<ChatMessage, { before: string; beforeId: string }>({
+    scopeKey: meetupId,
+    pageSize: PAGE_LIMIT,
+    fetchPage: async (cursor, limit) => {
+      const rows = await chatService.listMeetupMessages(
+        meetupId,
+        cursor ? { before: cursor.before, beforeId: cursor.beforeId, limit } : { limit }
       );
-      loadedMeetupRef.current = meetupId;
-      setMessages((prev) => mergeChronologicalMessages(isMeetupChanged ? [] : prev, mapped));
-      setOlderLoaded(rows.length < PAGE_LIMIT);
-      setApiError(null);
-    } catch (err) {
-      if (isMeetupChanged) {
-        loadedMeetupRef.current = meetupId;
-        setMessages([]);
-      }
-      setApiError(normalizeApiError(err));
-    }
-  }, [meetupId, currentUserId, resolveSenderName]);
+      return rows.map((row) => mapApiChatMessageToUi(row, currentUserId, resolveSenderName));
+    },
+    getNextCursor: (items) => {
+      const oldest = items.find((m) => m.status === 'sent');
+      if (!oldest) return null;
+      return {
+        before: oldest.timestamp.toISOString(),
+        beforeId: oldest.id,
+      };
+    },
+    mergeItems: (existing, incoming, direction) =>
+      direction === 'older'
+        ? mergeChronologicalMessages(incoming, existing)
+        : mergeChronologicalMessages(existing, incoming),
+    normalizeError: normalizeApiError,
+  });
 
   useEffect(() => {
-    let active = true;
-    const loadInitial = async () => {
-      await fetchLatestMessages();
-      if (active) setHasLoadedOnce(true);
-    };
-    void loadInitial();
+    userHasScrolledRef.current = false;
+    nearTopTriggeredRef.current = false;
+    didInitialScrollRef.current = false;
+  }, [meetupId]);
+
+  useEffect(() => {
+    if (!isLoading && messages.length > 0 && !didInitialScrollRef.current) {
+      didInitialScrollRef.current = true;
+      initialScrollTimerRef.current = setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: false });
+      }, 60);
+    }
+  }, [isLoading, messages.length]);
+
+  useEffect(() => {
     return () => {
-      active = false;
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (initialScrollTimerRef.current) clearTimeout(initialScrollTimerRef.current);
     };
-  }, [fetchLatestMessages]);
+  }, []);
 
   useEffect(() => {
     if (socketStatus === 'connected') {
@@ -149,7 +176,7 @@ export default function ChatScreen() {
   useEffect(() => {
     const handleChatEvent = (payload: { meetupId?: string }) => {
       if (payload?.meetupId && payload.meetupId !== meetupId) return;
-      void fetchLatestMessages();
+      void refreshLatest();
     };
     on('meetup:chat-message', handleChatEvent);
     on('MeetupChatMessageCreated.v1', handleChatEvent);
@@ -157,7 +184,7 @@ export default function ChatScreen() {
       off('meetup:chat-message');
       off('MeetupChatMessageCreated.v1');
     };
-  }, [on, off, socketStatus, meetupId, fetchLatestMessages]);
+  }, [on, off, socketStatus, meetupId, refreshLatest]);
 
   const showFeedback = (msg: string) => {
     setFeedbackBanner(msg);
@@ -165,41 +192,38 @@ export default function ChatScreen() {
     bannerTimerRef.current = setTimeout(() => setFeedbackBanner(null), 3500);
   };
 
-  const loadOlderMessages = useCallback(async () => {
-    if (olderLoaded) return;
-    const oldest = messages.find((m) => m.status === 'sent');
-    if (!oldest) {
-      await fetchLatestMessages();
-      return;
-    }
-    try {
-      const rows = await chatService.listMeetupMessages(meetupId, {
-        before: oldest.timestamp.toISOString(),
-        beforeId: oldest.id,
-        limit: PAGE_LIMIT,
-      });
-      const mapped = rows.map((row) =>
-        mapApiChatMessageToUi(row, currentUserId, resolveSenderName)
-      );
-      setMessages((prev) => mergeChronologicalMessages(mapped, prev));
-      if (rows.length < PAGE_LIMIT) {
-        setOlderLoaded(true);
+  const handleLoadOlder = useSinglePress(() => loadMore(), 400);
+
+  const handleRefresh = useSinglePress(() => refresh(), 700);
+
+  const handleRetryInitial = useSinglePress(() => retryInitial(), 600);
+
+  const handleScrollBeginDrag = useCallback(() => {
+    userHasScrolledRef.current = true;
+  }, []);
+
+  const handleListScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      if (y > 160) {
+        nearTopTriggeredRef.current = false;
+        return;
       }
-      setApiError(null);
-    } catch (err) {
-      setApiError(normalizeApiError(err));
-    }
-  }, [olderLoaded, messages, meetupId, currentUserId, resolveSenderName, fetchLatestMessages]);
-
-  const handleLoadOlder = useSinglePress(() => {
-    void loadOlderMessages();
-  }, 500);
-
-  const handleRefresh = useSinglePress(async () => {
-    setIsRefreshing(true);
-    await fetchLatestMessages();
-    setIsRefreshing(false);
-  }, 700);
+      if (
+        userHasScrolledRef.current &&
+        y <= 80 &&
+        !nearTopTriggeredRef.current &&
+        hasMore &&
+        !isLoadingMore &&
+        !isRefreshing &&
+        !loadMoreError
+      ) {
+        nearTopTriggeredRef.current = true;
+        void loadMore();
+      }
+    },
+    [hasMore, isLoadingMore, isRefreshing, loadMoreError, loadMore]
+  );
 
   const handleOpenRecommendations = useSinglePress(() => {
     router.push(routes.meetupRecommendations(meetupId));
@@ -276,7 +300,6 @@ export default function ChatScreen() {
           [mapped]
         )
       );
-      setApiError(null);
     } catch (err) {
       setMessages((prev) =>
         prev.map((m) =>
@@ -358,9 +381,14 @@ export default function ChatScreen() {
     await sendOptimisticMessage(failedMsg, outboundText);
   }, 600);
 
-  const apiErrorText = useMemo(
-    () => (apiError ? getApiErrorText(t, apiError) : null),
-    [apiError, t]
+  const initialErrorText = useMemo(
+    () => (initialError ? getApiErrorText(t, initialError) : null),
+    [initialError, t]
+  );
+
+  const loadMoreErrorText = useMemo(
+    () => (loadMoreError ? getApiErrorText(t, loadMoreError) : null),
+    [loadMoreError, t]
   );
 
   return (
@@ -423,21 +451,21 @@ export default function ChatScreen() {
         <View style={{ flex: 1 }}>
           <ChatSkeleton />
         </View>
-      ) : apiError && messages.length === 0 ? (
+      ) : initialError && messages.length === 0 ? (
         <ErrorState
-          error={apiError}
-          title={apiErrorText?.title}
-          message={apiErrorText?.description}
-          onRetry={handleRefresh}
+          error={initialError}
+          title={initialErrorText?.title}
+          message={initialErrorText?.description}
+          onRetry={handleRetryInitial}
         />
       ) : (
         <>
-          {apiError && apiErrorText && (
+          {initialError && initialErrorText && (
             <View style={{ padding: 8 }}>
               <InlineAlert
                 tone="danger"
-                title={apiErrorText.title}
-                message={apiErrorText.description}
+                title={initialErrorText.title}
+                message={initialErrorText.description}
               />
             </View>
           )}
@@ -445,6 +473,10 @@ export default function ChatScreen() {
             ref={flatListRef}
             data={messages}
             keyExtractor={(m) => m.id}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onScroll={handleListScroll}
+            scrollEventThrottle={100}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
             refreshControl={
               <RefreshControl
                 refreshing={isRefreshing}
@@ -455,20 +487,15 @@ export default function ChatScreen() {
               />
             }
             ListHeaderComponent={
-              <TouchableOpacity
-                style={[styles.loadOlderBtn, { backgroundColor: colors.surfaceAlt }]}
-                onPress={handleLoadOlder}
-                disabled={olderLoaded}
-              >
-                <Text
-                  style={[
-                    styles.loadOlderText,
-                    { color: olderLoaded ? colors.placeholder : colors.primary },
-                  ]}
-                >
-                  {olderLoaded ? t('fe2.chat.older_loaded') : t('fe2.chat.load_older_btn')}
-                </Text>
-              </TouchableOpacity>
+              <PaginationHeader
+                hasMore={hasMore}
+                isLoadingMore={isLoadingMore}
+                itemCount={messages.length}
+                onLoadMore={handleLoadOlder}
+                errorMessage={loadMoreErrorText?.description ?? null}
+                loadOlderLabel={t('fe2.chat.load_older_btn')}
+                allLoadedLabel={t('fe2.chat.older_loaded')}
+              />
             }
             renderItem={({ item }) => <ChatBubble message={item} onRetry={handleRetry} />}
             contentContainerStyle={styles.list}
@@ -615,14 +642,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontWeight: '600',
       lineHeight: 17,
     },
-    loadOlderBtn: {
-      alignSelf: 'center',
-      paddingHorizontal: 14,
-      paddingVertical: 6,
-      borderRadius: 14,
-      marginBottom: 10,
-    },
-    loadOlderText: { fontSize: 12, fontWeight: '600' },
     list: { padding: 16, gap: 2 },
     pendingStrip: {
       borderTopWidth: 1,

@@ -20,10 +20,18 @@ import {
   MessageSquare,
   ChevronRight,
   X,
-  Navigation,
   RefreshCw,
+  AlertTriangle,
+  Lock,
+  CalendarClock,
+  Clapperboard,
+  Search,
 } from 'lucide-react-native';
+import { apiClient } from '@/services/apiClient';
+import { computeInvitationDeadline } from '@/constants/meetup';
+import { formatMeetupDateTime, formatMeetupTime } from '@/utils/meetup';
 import { useFriends } from '@/hooks/useFriends';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
@@ -31,12 +39,23 @@ import { useSocket } from '@/hooks/useSocket';
 import { PlaceCard, PlaceItem } from '@/components/meetup/PlaceCard';
 import { FilterSortModal } from '@/components/meetup/FilterSortModal';
 import { TravelModeModal } from '@/components/meetup/TravelModeModal';
+import { ScheduleStatusHeader } from '@/components/meetup/ScheduleStatusHeader';
+import { RescheduleSheet } from '@/components/meetup/RescheduleSheet';
+import { Badge } from '@/components/common/Badge';
+import { Button } from '@/components/common/Button';
 import { InlineAlert } from '@/components/common/InlineAlert';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { ErrorState } from '@/components/common/StateViews';
 import { PlaceCardSkeleton } from '@/components/common/Skeleton';
+import { useToast } from '@/components/common/Toast';
 import { routes } from '@/constants/routes';
 import { radius } from '@/theme';
 import { getApiErrorText } from '@/utils/apiError';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import {
+  deriveScheduleLifecycleState,
+  useSchedulingStore,
+} from '@/store/useSchedulingStore';
 import {
   MISSING_LOCATION_MEMBER,
   MOCK_MEETUP_MEMBERS,
@@ -45,13 +64,22 @@ import {
   useRecommendationStore,
 } from '@/store/useRecommendationStore';
 import type { OpeningFilterMode, TravelMode, WeatherPolicy } from '@/types/recommendation';
+import type { SchedulingPrototypeScenario, SchedulingRoleOverride } from '@/types/scheduling';
 
 const INITIAL_PAGE_SIZE = 4;
 const LOAD_MORE_STEP = 3;
+const EMPTY_STRING_ARRAY: string[] = [];
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function formatKm(meters: number): string {
+  const km = meters / 1000;
+  return Number.isInteger(km) ? String(km) : km.toFixed(1);
+}
 
 export default function RecommendationScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
+  const toast = useToast();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const mapRef = useRef<MapView>(null);
   const { meetupId = 'meetup-1', runId: paramRunId } = useLocalSearchParams<{
@@ -60,11 +88,34 @@ export default function RecommendationScreen() {
   }>();
   const { status: socketStatus, on, off, joinMeetup } = useSocket();
 
+  const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
+  const scheduleRecord = useSchedulingStore((s) => s.byMeetupId[meetupId]);
+  const ensureMeetupSchedule = useSchedulingStore((s) => s.ensureMeetupSchedule);
+  const syncFromServerMeetup = useSchedulingStore((s) => s.syncFromServerMeetup);
+  const saveRescheduledTime = useSchedulingStore((s) => s.saveRescheduledTime);
+  const runRecommendationUpdate = useSchedulingStore((s) => s.runRecommendationUpdate);
+  const resolveVoteDeadlineConflict = useSchedulingStore((s) => s.resolveVoteDeadlineConflict);
+  const setRoleOverride = useSchedulingStore((s) => s.setRoleOverride);
+  const setPrototypeScenario = useSchedulingStore((s) => s.setPrototypeScenario);
+  const setPreviousRunRunning = useSchedulingStore((s) => s.setPreviousRunRunning);
+  const leftMemberIds = useMeetupMembershipStore(
+    (s) => s.leftMemberIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
+  );
+
   const { friends } = useFriends();
   const user = useAuthStore((s) => s.user);
   const storeState = useRecommendationStore();
   const {
     runId,
+    runStatus,
+    runPreferenceRound,
+    runFailureCode,
+    runSearchRadius,
+    preferenceCollectionStatus,
+    preferenceRound,
+    categoryMode,
+    selectedLegacyCategories,
+    isReopeningPreferenceRound,
     activeMeetupDetail,
     meetupMembers,
     missingLocationMemberNames,
@@ -90,10 +141,15 @@ export default function RecommendationScreen() {
     setOpeningFilter,
     setWeatherPolicy,
     setSortBy,
+    setCategoryMode,
+    toggleLegacyCategory,
     setMemberTravelMode,
     loadRecommendationsForMeetup,
     refreshRecommendationRun,
+    reopenPreferenceCollectionOnServer,
+    pollActiveRun,
     loadPlaceDetailsForRun,
+    rerunForUpdatedContext,
     sendImpressionToServer,
     recordImpressionIfNeeded,
     resetAllFiltersAndScenarios,
@@ -123,12 +179,93 @@ export default function RecommendationScreen() {
   const [isFilterShimming, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isLoading = !hasCompletedInitialLoad || isFilterShimming || isApiLoading;
-  const [visibleCount, setVisibleCount] = useState(INITIAL_PAGE_SIZE);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const filterSkeletonTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const {
+    visibleItems: paginatedPlaces,
+    hasMore: hasMorePlaces,
+    isLoadingMore,
+    loadMore: loadMorePlaces,
+    reset: resetPlacesPagination,
+  } = useClientPagination(processedPlaces, {
+    initialCount: INITIAL_PAGE_SIZE,
+    pageSize: LOAD_MORE_STEP,
+    delayMs: 250,
+    resetKey: `${meetupId}:${sortBy}:${openingFilter}:${weatherPolicy}`,
+  });
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [travelModalVisible, setTravelModalVisible] = useState(false);
+  const [rescheduleSheetVisible, setRescheduleSheetVisible] = useState(false);
+  const [simulateRerunError, setSimulateRerunError] = useState(false);
   const [selectedMapPlace, setSelectedMapPlace] = useState<PlaceItem | null>(null);
+
+  useEffect(() => {
+    void hydrateSchedulingState();
+  }, [hydrateSchedulingState]);
+
+  useEffect(() => {
+    ensureMeetupSchedule(meetupId, {
+      scheduledAt: activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot,
+      previousRunScheduledAt: scheduledAtSnapshot,
+      hasRun: true,
+      placeFinalized: finalizedCandidateKey !== null,
+      voteDeadlineAt: activeMeetupDetail?.voteDeadlineAt ?? null,
+    });
+  }, [
+    meetupId,
+    activeMeetupDetail?.scheduledAt,
+    activeMeetupDetail?.voteDeadlineAt,
+    scheduledAtSnapshot,
+    finalizedCandidateKey,
+    ensureMeetupSchedule,
+  ]);
+
+  useEffect(() => {
+    if (!hasCompletedInitialLoad) return;
+    syncFromServerMeetup({
+      meetupId,
+      detail: activeMeetupDetail ?? null,
+      hasRun: hasServerData ? Boolean(runId) && runStatus !== 'IDLE' : true,
+      contextStatus,
+      runScheduledAtSnapshot: scheduledAtSnapshot,
+      currentMeetupScheduledAt: activeMeetupDetail?.scheduledAt ?? null,
+      placeFinalized:
+        finalizedCandidateKey !== null || activeMeetupDetail?.status === 'selected',
+    });
+  }, [
+    hasCompletedInitialLoad,
+    meetupId,
+    activeMeetupDetail,
+    hasServerData,
+    runId,
+    runStatus,
+    contextStatus,
+    scheduledAtSnapshot,
+    finalizedCandidateKey,
+    syncFromServerMeetup,
+  ]);
+
+  // Poll GET recommendation-runs/:runId automatically while a server run is RUNNING (max ~120s)
+  useEffect(() => {
+    if (!hasServerData || runStatus !== 'RUNNING' || !UUID_REGEX.test(runId)) {
+      return;
+    }
+    let active = true;
+    let pollCount = 0;
+    const timer = setInterval(() => {
+      if (!active) return;
+      pollCount += 1;
+      if (pollCount > 40) {
+        clearInterval(timer);
+        return;
+      }
+      void pollActiveRun(meetupId, runId);
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [hasServerData, runStatus, runId, meetupId, pollActiveRun]);
 
   useEffect(() => {
     let active = true;
@@ -149,8 +286,29 @@ export default function RecommendationScreen() {
   }, [socketStatus, meetupId, joinMeetup]);
 
   useEffect(() => {
-    const handleMeetupEvent = (payload: { meetupId?: string; runId?: string }) => {
+    const handleMeetupEvent = (payload: {
+      meetupId?: string;
+      runId?: string;
+      userId?: string;
+      displayName?: string;
+      status?: string;
+      action?: string;
+      changeType?: string;
+    }) => {
       if (payload?.meetupId && payload.meetupId !== meetupId) return;
+      if (
+        payload?.userId &&
+        (payload.status === 'left' || payload.action === 'left' || payload.changeType === 'left')
+      ) {
+        useMeetupMembershipStore
+          .getState()
+          .applyMemberLeftRealtime(
+            meetupId,
+            payload.userId,
+            payload.displayName ?? t('meetup.member_unknown'),
+            true
+          );
+      }
       void loadRecommendationsForMeetup(meetupId, payload?.runId);
     };
 
@@ -203,6 +361,7 @@ export default function RecommendationScreen() {
     subscribe('MeetupUpdated.v1', handleMeetupEvent);
     subscribe('MeetupMemberChanged.v1', handleMeetupEvent);
     subscribe('PreferenceUpdated.v1', handleMeetupEvent);
+    subscribe('PreferenceCollectionChanged.v1', handleMeetupEvent);
     subscribe('VoteUpdated', handleVoteEvent);
     subscribe('VoteUpdated.v1', handleVoteEvent);
     subscribe('MeetupFinalized', handleFinalizedEvent);
@@ -221,16 +380,25 @@ export default function RecommendationScreen() {
     loadRecommendationsForMeetup,
     applyRealtimeVoteUpdate,
     applyRealtimeMeetupFinalized,
+    t,
   ]);
+
+  useEffect(() => {
+    return () => {
+      if (filterSkeletonTimerRef.current) clearTimeout(filterSkeletonTimerRef.current);
+    };
+  }, []);
 
   // Trigger brief Skeleton shimmer when filter, sort, or travel mode changes
   const triggerFilterSkeleton = useCallback(() => {
-    setVisibleCount(INITIAL_PAGE_SIZE);
+    resetPlacesPagination();
     setIsLoading(true);
-    setTimeout(() => {
+    if (filterSkeletonTimerRef.current) clearTimeout(filterSkeletonTimerRef.current);
+    filterSkeletonTimerRef.current = setTimeout(() => {
+      filterSkeletonTimerRef.current = null;
       setIsLoading(false);
     }, 420);
-  }, []);
+  }, [resetPlacesPagination]);
 
   const handleSelectSortBy = useCallback(
     (nextSort: SortOption) => {
@@ -264,12 +432,166 @@ export default function RecommendationScreen() {
     [setMemberTravelMode, triggerFilterSkeleton]
   );
 
-  const handleRerun = useSinglePress(async () => {
-    setIsLoading(true);
-    await refreshRecommendationRun(meetupId);
-    setVisibleCount(INITIAL_PAGE_SIZE);
-    setIsLoading(false);
-  }, 500);
+  const currentSchedule = useMemo(
+    () =>
+      scheduleRecord ?? {
+        meetupId,
+        scheduledAt: activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot,
+        previousRunScheduledAt: scheduledAtSnapshot,
+        voteDeadlineAt: activeMeetupDetail?.voteDeadlineAt ?? null,
+        hasRun: true,
+        isRunningPreviousRun: false,
+        isSavingTime: false,
+        isUpdatingRecommendations: false,
+        saveError: null,
+        rerunError: null,
+        voteDeadlineConflict: false,
+        roleOverride: 'auto' as const,
+        rescheduleCount: 0,
+        placeFinalized: finalizedCandidateKey !== null,
+        selectingTime: false,
+        updatedAt: '',
+      },
+    [
+      scheduleRecord,
+      meetupId,
+      activeMeetupDetail?.scheduledAt,
+      activeMeetupDetail?.voteDeadlineAt,
+      scheduledAtSnapshot,
+      finalizedCandidateKey,
+    ]
+  );
+
+  const effectiveIsOrganizer = useMemo(() => {
+    if (currentSchedule.roleOverride === 'host') return true;
+    if (currentSchedule.roleOverride === 'member') return false;
+    return !hasServerData || activeMeetupDetail?.organizerId === user?.id;
+  }, [currentSchedule.roleOverride, hasServerData, activeMeetupDetail?.organizerId, user?.id]);
+
+  const rawLifecycleState = deriveScheduleLifecycleState(currentSchedule);
+  const effectiveLifecycleState =
+    hasServerData && runStatus === 'IDLE' && rawLifecycleState !== 'selecting_time'
+      ? 'time_set_no_run'
+      : hasServerData && runStatus === 'RUNNING' && rawLifecycleState !== 'place_finalized'
+        ? 'run_in_progress'
+        : rawLifecycleState === 'run_current' && contextStatus === 'STALE_CONTEXT'
+          ? 'run_stale'
+          : rawLifecycleState;
+
+  const isStaleReferenceMode =
+    effectiveLifecycleState === 'run_stale' || effectiveLifecycleState === 'run_in_progress';
+
+  const handleSaveReschedule = useCallback(
+    async ({
+      newScheduledAtIso,
+      simulateSaveError,
+      simulateVoteDeadlineConflict,
+    }: {
+      newScheduledAtIso: string;
+      simulateSaveError: boolean;
+      simulateVoteDeadlineConflict: boolean;
+    }) => {
+      const serverUpdater = hasServerData
+        ? async () => {
+            await apiClient.patch(`/meetups/${encodeURIComponent(meetupId)}`, {
+              scheduledAt: newScheduledAtIso,
+              invitationDeadlineAt: computeInvitationDeadline(
+                new Date(newScheduledAtIso)
+              ).toISOString(),
+            });
+          }
+        : undefined;
+
+      const res = await saveRescheduledTime(meetupId, newScheduledAtIso, {
+        simulateSaveError,
+        simulateVoteDeadlineConflict,
+        serverUpdater,
+      });
+
+      setRescheduleSheetVisible(false);
+
+      if (!res.ok) {
+        toast.show(t(res.errorKey ?? 'scheduling.errors.save_time_failed'), {
+          tone: 'danger',
+        });
+        return;
+      }
+
+      toast.show(t('scheduling.toast.time_saved'), { tone: 'success' });
+    },
+    [hasServerData, meetupId, saveRescheduledTime, toast, t]
+  );
+
+  const handleUpdateRecommendations = useCallback(async () => {
+    const res = await runRecommendationUpdate(
+      meetupId,
+      async () => {
+        if (hasServerData) {
+          return refreshRecommendationRun(meetupId, { reopenIfLocked: true });
+        }
+        await new Promise((r) => setTimeout(r, 380));
+        rerunForUpdatedContext();
+        return true;
+      },
+      { simulateRerunError }
+    );
+
+    if (res.blockedByInProgress) {
+      toast.show(t('scheduling.errors.previous_run_in_progress'), { tone: 'warning' });
+      return;
+    }
+
+    if (!res.ok) {
+      toast.show(t(res.errorKey ?? 'scheduling.errors.rerun_failed'), {
+        tone: 'danger',
+      });
+      return;
+    }
+
+    resetPlacesPagination();
+    toast.show(t('scheduling.toast.recommendations_updated'), { tone: 'success' });
+  }, [
+    meetupId,
+    runRecommendationUpdate,
+    hasServerData,
+    refreshRecommendationRun,
+    rerunForUpdatedContext,
+    simulateRerunError,
+    resetPlacesPagination,
+    toast,
+    t,
+  ]);
+
+  const handleResolveVoteDeadline = useCallback(
+    (mode: 'clear' | 'adjust') => {
+      resolveVoteDeadlineConflict(meetupId, mode);
+      toast.show(
+        mode === 'clear'
+          ? t('scheduling.toast.deadline_cleared')
+          : t('scheduling.toast.deadline_adjusted'),
+        { tone: 'success' }
+      );
+    },
+    [meetupId, resolveVoteDeadlineConflict, toast, t]
+  );
+
+  const handleSwitchRole = useCallback(
+    (role: SchedulingRoleOverride) => setRoleOverride(meetupId, role),
+    [meetupId, setRoleOverride]
+  );
+
+  const handleSelectScenario = useCallback(
+    (scenario: SchedulingPrototypeScenario) => {
+      setPrototypeScenario(meetupId, scenario);
+      if (scenario === 'normal') setSimulateRerunError(false);
+    },
+    [meetupId, setPrototypeScenario]
+  );
+
+  const handleClearRunningPrev = useCallback(() => {
+    setPreviousRunRunning(meetupId, false);
+    toast.show(t('scheduling.toast.previous_run_ready'), { tone: 'success' });
+  }, [meetupId, setPreviousRunRunning, toast, t]);
 
   const handleRetryLoad = useSinglePress(async () => {
     setIsLoading(true);
@@ -279,6 +601,10 @@ export default function RecommendationScreen() {
 
   const handleOpenChat = useSinglePress(() => {
     router.push(routes.meetupChat(meetupId));
+  }, 600);
+
+  const handleOpenMomentsMedia = useSinglePress(() => {
+    router.push(routes.meetupMomentsMedia(meetupId));
   }, 600);
 
   const handleOpenTravelModal = useSinglePress(() => {
@@ -294,22 +620,10 @@ export default function RecommendationScreen() {
     triggerFilterSkeleton();
   }, [resetAllFiltersAndScenarios, triggerFilterSkeleton]);
 
-  // Slice places for Lazy Loading
-  const paginatedPlaces = useMemo(
-    () => processedPlaces.slice(0, visibleCount),
-    [processedPlaces, visibleCount]
-  );
-
-  const hasMorePlaces = visibleCount < processedPlaces.length;
-
   const handleLoadMore = useCallback(() => {
-    if (isLoading || isRefreshing || isLoadingMore || !hasMorePlaces) return;
-    setIsLoadingMore(true);
-    setTimeout(() => {
-      setVisibleCount((prev) => Math.min(prev + LOAD_MORE_STEP, processedPlaces.length));
-      setIsLoadingMore(false);
-    }, 550);
-  }, [hasMorePlaces, isLoading, isLoadingMore, isRefreshing, processedPlaces.length]);
+    if (isLoading || isRefreshing || !hasMorePlaces) return;
+    loadMorePlaces();
+  }, [hasMorePlaces, isLoading, isRefreshing, loadMorePlaces]);
 
   // FE-22: Tự động ghi nhận RecommendationShown đúng 1 lần cho mỗi runId khi kết quả thực sự hiển thị
   useEffect(() => {
@@ -358,11 +672,21 @@ export default function RecommendationScreen() {
     loadPlaceDetailsForRun,
   ]);
 
-  // Pull-to-Refresh
+  const handleReopenRound = useSinglePress(async () => {
+    const res = await reopenPreferenceCollectionOnServer(meetupId);
+    if (res.ok && res.state) {
+      toast.show(
+        t('fe2.recommendation.reopen_round_success', { round: res.state.preferenceRound }),
+        { tone: 'success' }
+      );
+    }
+  }, 600);
+
+  // Pull-to-Refresh: chỉ đồng bộ lại trạng thái hiện tại, không tự POST run mới
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
-    setVisibleCount(INITIAL_PAGE_SIZE);
-    await refreshRecommendationRun(meetupId);
+    resetPlacesPagination();
+    await loadRecommendationsForMeetup(meetupId);
     setIsRefreshing(false);
   }, 800);
 
@@ -374,10 +698,11 @@ export default function RecommendationScreen() {
     router.push(routes.placeExplanation(place.placeId, place.name))
   );
 
-  const displayedMembers = useMemo(
-    () => (hasServerData ? meetupMembers : MOCK_MEETUP_MEMBERS),
-    [hasServerData, meetupMembers]
-  );
+  const displayedMembers = useMemo(() => {
+    const base = hasServerData ? meetupMembers : MOCK_MEETUP_MEMBERS;
+    if (leftMemberIds.length === 0) return base;
+    return base.filter((m) => !leftMemberIds.includes(m.participantId));
+  }, [hasServerData, meetupMembers, leftMemberIds]);
 
   const currentViewerMember = useMemo(
     () =>
@@ -387,15 +712,24 @@ export default function RecommendationScreen() {
   );
 
   const scheduledTimeLabel = useMemo(() => {
-    const rawScheduledAt = activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
+    const rawScheduledAt =
+      currentSchedule.scheduledAt ?? activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
     if (!rawScheduledAt) return '19:00';
     const parsed = new Date(rawScheduledAt);
     if (Number.isNaN(parsed.getTime())) return '19:00';
-    return parsed.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }, [activeMeetupDetail?.scheduledAt, scheduledAtSnapshot]);
+    return formatMeetupTime(parsed, i18n.language);
+  }, [
+    currentSchedule.scheduledAt,
+    activeMeetupDetail?.scheduledAt,
+    scheduledAtSnapshot,
+    i18n.language,
+  ]);
+
+  const previousRunTimeLabel = useMemo(() => {
+    const rawPrev = currentSchedule.previousRunScheduledAt ?? scheduledAtSnapshot;
+    if (!rawPrev) return '';
+    return formatMeetupDateTime(rawPrev, i18n.language);
+  }, [currentSchedule.previousRunScheduledAt, scheduledAtSnapshot, i18n.language]);
 
   const sortLabel = useMemo(() => {
     if (sortBy === 'rank') return t('fe2.recommendation.sort_rank');
@@ -413,6 +747,28 @@ export default function RecommendationScreen() {
     }
     return t('fe2.recommendation.filter_open_any');
   }, [openingFilter, scheduledTimeLabel, t]);
+
+  const categoryModePillLabel = useMemo(() => {
+    if (categoryMode === 'group_preferences') {
+      return t('fe2.recommendation.category_pill_group');
+    }
+    return selectedLegacyCategories
+      .map((cat) => t(`fe2.recommendation.category_${cat}`))
+      .join(' · ');
+  }, [categoryMode, selectedLegacyCategories, t]);
+
+  const failureErrorText = useMemo(
+    () =>
+      runFailureCode
+        ? getApiErrorText(t, { code: 'unknown', serverCode: runFailureCode })
+        : null,
+    [runFailureCode, t]
+  );
+
+  const isMeetupClosed =
+    activeMeetupDetail?.status === 'cancelled' || activeMeetupDetail?.status === 'finished';
+  const showPreferenceRoundBar =
+    hasServerData && !isMeetupClosed && finalizedCandidateKey === null;
 
   const apiErrorText = useMemo(
     () => (apiError ? getApiErrorText(t, apiError) : null),
@@ -436,73 +792,162 @@ export default function RecommendationScreen() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <TouchableOpacity
-              onPress={handleOpenChat}
-              style={{ padding: 6, marginRight: 4 }}
-              accessibilityLabel={t('fe2.chat.screen_title')}
-            >
-              <MessageSquare size={21} color={colors.primary} />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <TouchableOpacity
+                onPress={handleOpenMomentsMedia}
+                style={{ padding: 6 }}
+                accessibilityLabel={t('screens.meetup_moments_media')}
+              >
+                <Clapperboard size={21} color={colors.purple} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleOpenChat}
+                style={{ padding: 6, marginRight: 4 }}
+                accessibilityLabel={t('fe2.chat.screen_title')}
+              >
+                <MessageSquare size={21} color={colors.primary} />
+              </TouchableOpacity>
+            </View>
           ),
         }}
       />
 
-      {/* Scheduled Time + Travel Mode Bar */}
-      <View style={styles.contextStrip}>
-        <View style={styles.contextLeft}>
-          <Clock
-            size={14}
-            color={contextStatus === 'STALE_CONTEXT' ? colors.danger : colors.primary}
-          />
-          <Text style={styles.contextLabel}>
-            {t('fe2.recommendation.scheduled_at_label')}{' '}
-            <Text
-              style={{
-                fontWeight: '700',
-                color: contextStatus === 'STALE_CONTEXT' ? colors.danger : colors.text,
-              }}
-            >
-              {contextStatus === 'STALE_CONTEXT'
-                ? t('fe2.recommendation.scheduled_time_stale_value')
-                : t('fe2.recommendation.scheduled_time_value')}
-            </Text>
-          </Text>
-        </View>
+      {/* Separated Appointment Schedule Block + Travel Mode */}
+      <ScheduleStatusHeader
+        schedule={currentSchedule}
+        lifecycleState={effectiveLifecycleState}
+        isOrganizer={effectiveIsOrganizer}
+        onOpenReschedule={() => setRescheduleSheetVisible(true)}
+        onSearchPlaces={() => void handleUpdateRecommendations()}
+        onUpdateRecommendations={() => void handleUpdateRecommendations()}
+        onResolveVoteDeadline={handleResolveVoteDeadline}
+        onSwitchRole={handleSwitchRole}
+        onSelectScenario={handleSelectScenario}
+        onClearRunningPrev={handleClearRunningPrev}
+        onOpenTravelMode={handleOpenTravelModal}
+        simulateRerunError={simulateRerunError}
+        onToggleSimulateRerunError={setSimulateRerunError}
+      />
 
-        <TouchableOpacity
-          style={[styles.travelBtn, { borderColor: colors.primary }]}
-          onPress={handleOpenTravelModal}
-        >
-          <Navigation size={13} color={colors.primary} />
-          <Text style={[styles.travelBtnText, { color: colors.primary }]}>
-            {t('fe2.recommendation.travel_mode_btn')}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* STALE_CONTEXT Warning Banner + Re-run CTA */}
-      {contextStatus === 'STALE_CONTEXT' && (
+      {/* Preference Collection Round Status + Organizer Reopen Control (STT 55a) */}
+      {showPreferenceRoundBar && (
         <View
           style={[
-            styles.staleBanner,
-            { backgroundColor: colors.dangerLight, borderBottomColor: colors.danger },
+            styles.roundBar,
+            { backgroundColor: colors.surface, borderBottomColor: colors.border },
           ]}
         >
-          <Text style={[styles.staleBannerTitle, { color: colors.danger }]}>
-            {t('fe2.recommendation.stale_banner_title', { newTime: '21:30' })}
+          <Badge
+            tone={preferenceCollectionStatus === 'COLLECTING' ? 'primary' : 'warning'}
+            label={t(
+              preferenceCollectionStatus === 'COLLECTING'
+                ? 'fe2.recommendation.round_collecting_badge'
+                : 'fe2.recommendation.round_locked_badge',
+              { round: preferenceRound }
+            )}
+          />
+          {effectiveIsOrganizer &&
+            preferenceCollectionStatus === 'LOCKED' &&
+            runStatus !== 'RUNNING' && (
+              <View style={styles.roundActionsRow}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t('fe2.recommendation.reopen_round_btn')}
+                  loading={isReopeningPreferenceRound}
+                  onPress={handleReopenRound}
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={RefreshCw}
+                  label={t('fe2.recommendation.reopen_and_rerun_btn')}
+                  loading={currentSchedule.isUpdatingRecommendations}
+                  onPress={() => void handleUpdateRecommendations()}
+                />
+              </View>
+            )}
+        </View>
+      )}
+
+      {/* Read-only Reference Label when recommendations were computed for old time */}
+      {isStaleReferenceMode && (
+        <View
+          style={[
+            styles.staleReferenceStrip,
+            { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
+          ]}
+        >
+          <AlertTriangle size={15} color={colors.warning} />
+          <Text style={[styles.staleReferenceText, { color: colors.text }]}>
+            {t('scheduling.reference_mode_strip', {
+              oldTime: previousRunTimeLabel || scheduledTimeLabel,
+            })}
           </Text>
-          <Text style={[styles.staleBannerDesc, { color: colors.text }]}>
-            {t('fe2.recommendation.stale_banner_desc', { oldTime: '19:00' })}
+          <Lock size={14} color={colors.warning} />
+        </View>
+      )}
+
+      {/* Legacy Run (preferenceRound === null) Notice */}
+      {hasServerData && runStatus === 'COMPLETED' && runPreferenceRound === null && (
+        <View
+          style={[
+            styles.alertBanner,
+            { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
+          ]}
+        >
+          <Text style={[styles.alertBannerText, { color: colors.warning }]}>
+            {t('fe2.recommendation.run_legacy_locked_notice')}
           </Text>
-          <TouchableOpacity
-            style={[styles.rerunBtn, { backgroundColor: colors.danger }]}
-            onPress={handleRerun}
+        </View>
+      )}
+
+      {/* E3 Adaptive Search Radius Expansion Banner */}
+      {runSearchRadius?.effectiveSearchRadiusMeters !== undefined &&
+        runSearchRadius.effectiveSearchRadiusMeters > runSearchRadius.initialSearchRadiusMeters && (
+          <View
+            style={[
+              styles.alertBanner,
+              { backgroundColor: colors.infoLight, borderBottomColor: colors.info },
+            ]}
           >
-            <RefreshCw size={14} color="#fff" />
-            <Text style={styles.rerunBtnText}>
-              {t('fe2.recommendation.stale_rerun_btn')}
+            <Text style={[styles.alertBannerText, { color: colors.info }]}>
+              {t('fe2.recommendation.search_radius_expanded_banner', {
+                fromKm: formatKm(runSearchRadius.initialSearchRadiusMeters),
+                toKm: formatKm(runSearchRadius.effectiveSearchRadiusMeters),
+              })}
             </Text>
-          </TouchableOpacity>
+          </View>
+        )}
+
+      {/* Fewer results than requested topK notice */}
+      {runWarnings.includes('RESULT_COUNT_BELOW_REQUESTED_K') &&
+        processedPlaces.length > 0 && (
+          <View
+            style={[
+              styles.alertBanner,
+              { backgroundColor: colors.infoLight, borderBottomColor: colors.info },
+            ]}
+          >
+            <Text style={[styles.alertBannerText, { color: colors.info }]}>
+              {t('fe2.recommendation.result_below_k_banner', {
+                count: processedPlaces.length,
+              })}
+            </Text>
+          </View>
+        )}
+
+      {/* WEATHER_DATA_UNAVAILABLE Banner */}
+      {runWarnings.includes('WEATHER_DATA_UNAVAILABLE') && (
+        <View
+          style={[
+            styles.alertBanner,
+            { backgroundColor: colors.surfaceAlt, borderBottomColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.alertBannerText, { color: colors.subtext }]}>
+            {t('fe2.recommendation.weather_unavailable_banner')}
+          </Text>
         </View>
       )}
 
@@ -613,7 +1058,9 @@ export default function RecommendationScreen() {
           <Text style={styles.filterSortTriggerText}>
             {t('fe2.recommendation.filter_sort_btn')}
           </Text>
-          {(openingFilter !== 'OPEN_AT_SCHEDULED_TIME' || weatherPolicy !== 'WARN_ONLY') && (
+          {(openingFilter !== 'OPEN_AT_SCHEDULED_TIME' ||
+            weatherPolicy !== 'WARN_ONLY' ||
+            (effectiveIsOrganizer && categoryMode !== 'group_preferences')) && (
             <View style={styles.activeDot} />
           )}
         </TouchableOpacity>
@@ -630,6 +1077,13 @@ export default function RecommendationScreen() {
               {openingFilterPillLabel}
             </Text>
           </View>
+          {hasServerData && (
+            <View style={[styles.activePill, { backgroundColor: colors.purpleLight }]}>
+              <Text style={[styles.activePillText, { color: colors.purple }]}>
+                {categoryModePillLabel}
+              </Text>
+            </View>
+          )}
         </View>
         <Text style={styles.resultCount}>
           {t('fe2.recommendation.result_count', { count: processedPlaces.length })}
@@ -637,7 +1091,82 @@ export default function RecommendationScreen() {
       </View>
 
       {/* Main Content Area: List (with Skeleton + Lazy Loading + Pull-to-Refresh) or Map */}
-      {viewMode === 'list' ? (
+      {hasServerData && runStatus === 'RUNNING' ? (
+        <View style={styles.list}>
+          <InlineAlert
+            tone="info"
+            title={t('fe2.recommendation.run_status_running_title')}
+            message={t('fe2.recommendation.run_status_running_desc')}
+          />
+          <PlaceCardSkeleton />
+          <PlaceCardSkeleton />
+        </View>
+      ) : hasServerData && runStatus === 'FAILED' ? (
+        <View style={styles.waitingStateContainer}>
+          <View
+            style={[
+              styles.waitingStateCard,
+              { backgroundColor: colors.surface, borderColor: colors.danger },
+            ]}
+          >
+            <AlertTriangle size={32} color={colors.danger} />
+            <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
+              {failureErrorText?.title ?? t('fe2.recommendation.run_status_failed_title')}
+            </Text>
+            <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
+              {failureErrorText?.description ?? t('fe2.recommendation.run_status_failed_desc')}
+            </Text>
+            {effectiveIsOrganizer && (
+              <Button
+                label={t('scheduling.actions.update_recommendations')}
+                icon={RefreshCw}
+                onPress={() => void handleUpdateRecommendations()}
+                loading={currentSchedule.isUpdatingRecommendations}
+              />
+            )}
+          </View>
+        </View>
+      ) : effectiveLifecycleState === 'selecting_time' ||
+        effectiveLifecycleState === 'time_set_no_run' ? (
+        <View style={styles.waitingStateContainer}>
+          <View
+            style={[
+              styles.waitingStateCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <CalendarClock size={32} color={colors.primary} />
+            <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
+              {effectiveLifecycleState === 'selecting_time'
+                ? t('scheduling.notices.selecting_time_title')
+                : hasServerData
+                  ? t('fe2.recommendation.waiting_organizer_run_title')
+                  : t('scheduling.notices.no_run_empty_title')}
+            </Text>
+            <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
+              {effectiveLifecycleState === 'selecting_time'
+                ? t('scheduling.notices.selecting_time_desc')
+                : hasServerData
+                  ? effectiveIsOrganizer
+                    ? t('fe2.recommendation.waiting_organizer_run_host', { round: preferenceRound })
+                    : t('fe2.recommendation.waiting_organizer_run_member', {
+                        round: preferenceRound,
+                      })
+                  : effectiveIsOrganizer
+                    ? t('scheduling.notices.no_run_empty_host')
+                    : t('scheduling.notices.waiting_host_first_run_desc')}
+            </Text>
+            {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
+              <Button
+                label={t('scheduling.actions.find_places')}
+                icon={Search}
+                onPress={() => void handleUpdateRecommendations()}
+                loading={currentSchedule.isUpdatingRecommendations}
+              />
+            )}
+          </View>
+        </View>
+      ) : viewMode === 'list' ? (
         isLoading ? (
           <View style={styles.list}>
             <PlaceCardSkeleton />
@@ -681,20 +1210,19 @@ export default function RecommendationScreen() {
               />
             }
             ListFooterComponent={
-              processedPlaces.length === 0 ? null : isLoadingMore ? (
-                <View style={styles.lazyFooter}>
-                  <Text style={[styles.lazyFooterText, { color: colors.primary }]}>
-                    {t('fe2.recommendation.loading_more_places')}
-                  </Text>
-                  <PlaceCardSkeleton />
-                </View>
-              ) : !hasMorePlaces ? (
-                <Text style={styles.allLoadedText}>
-                  {t('fe2.recommendation.all_places_loaded', {
-                    count: processedPlaces.length,
-                  })}
-                </Text>
-              ) : null
+              <PaginationFooter
+                mode="infinite"
+                hasMore={hasMorePlaces}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={handleLoadMore}
+                itemCount={paginatedPlaces.length}
+                totalCount={processedPlaces.length}
+                loadingLabel={t('fe2.recommendation.loading_more_places')}
+                endLabel={t('fe2.recommendation.all_places_loaded', {
+                  count: processedPlaces.length,
+                })}
+                loadingSkeleton={<PlaceCardSkeleton />}
+              />
             }
             ListEmptyComponent={
               <View style={styles.emptyState}>
@@ -834,6 +1362,11 @@ export default function RecommendationScreen() {
         onSelectOpeningFilter={handleSelectOpeningFilter}
         weatherPolicy={weatherPolicy}
         onSelectWeatherPolicy={handleSelectWeatherPolicy}
+        showCategoryMode={effectiveIsOrganizer}
+        categoryMode={categoryMode}
+        onSelectCategoryMode={setCategoryMode}
+        selectedLegacyCategories={selectedLegacyCategories}
+        onToggleLegacyCategory={toggleLegacyCategory}
         onReset={handleResetFilters}
       />
 
@@ -845,6 +1378,16 @@ export default function RecommendationScreen() {
         onSelectTravelMode={handleSelectTravelMode}
         routingPreference={effectiveRoutingPreference}
       />
+
+      {/* Reschedule Time Modal Sheet */}
+      <RescheduleSheet
+        visible={rescheduleSheetVisible}
+        currentScheduledAt={currentSchedule.scheduledAt}
+        hasExistingOrRunningRun={currentSchedule.hasRun || currentSchedule.isRunningPreviousRun}
+        isSaving={currentSchedule.isSavingTime}
+        onClose={() => setRescheduleSheetVisible(false)}
+        onConfirmSave={handleSaveReschedule}
+      />
     </View>
   );
 }
@@ -852,53 +1395,56 @@ export default function RecommendationScreen() {
 const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['colors']) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    contextStrip: {
+    roundBar: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: c.surface,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
+      flexWrap: 'wrap',
+      gap: 8,
       paddingHorizontal: 16,
       paddingVertical: 8,
-    },
-    contextLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      flex: 1,
-    },
-    contextLabel: {
-      fontSize: 12,
-      color: c.subtext,
-    },
-    travelBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      borderWidth: 1,
-      borderRadius: radius.sm,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      backgroundColor: c.primaryLight,
-    },
-    travelBtnText: {
-      fontSize: 11,
-      fontWeight: '700',
-    },
-    staleBanner: {
       borderBottomWidth: 1,
+    },
+    roundActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    staleReferenceStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
       paddingHorizontal: 16,
-      paddingVertical: 10,
-      gap: 6,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
     },
-    staleBannerTitle: {
-      fontSize: 13,
-      fontWeight: '800',
-    },
-    staleBannerDesc: {
+    staleReferenceText: {
+      flex: 1,
       fontSize: 12,
-      lineHeight: 17,
+      fontWeight: '600',
+    },
+    waitingStateContainer: {
+      flex: 1,
+      padding: 20,
+      justifyContent: 'center',
+    },
+    waitingStateCard: {
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      padding: 20,
+      alignItems: 'center',
+      gap: 10,
+    },
+    waitingStateTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    waitingStateDesc: {
+      fontSize: 13,
+      lineHeight: 19,
+      textAlign: 'center',
     },
     rerunBtn: {
       flexDirection: 'row',
@@ -1020,23 +1566,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     },
     resultCount: { fontSize: 12, color: c.placeholder },
     list: { paddingHorizontal: 16, paddingBottom: 24 },
-    lazyFooter: {
-      paddingTop: 4,
-      paddingBottom: 12,
-      gap: 8,
-    },
-    lazyFooterText: {
-      fontSize: 12,
-      fontWeight: '600',
-      textAlign: 'center',
-    },
-    allLoadedText: {
-      textAlign: 'center',
-      fontSize: 12,
-      color: c.placeholder,
-      paddingVertical: 14,
-      fontStyle: 'italic',
-    },
     emptyState: { paddingVertical: 48, alignItems: 'center' },
     emptyText: {
       textAlign: 'center',

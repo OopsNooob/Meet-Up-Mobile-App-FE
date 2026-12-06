@@ -29,6 +29,7 @@ export type SocketEvent =
   | 'MeetupInviteLinkAccepted.v1'
   | 'PreferenceUpdated'
   | 'PreferenceUpdated.v1'
+  | 'PreferenceCollectionChanged.v1'
   | 'RecommendationReady'
   | 'RecommendationReady.v1'
   | 'VoteUpdated'

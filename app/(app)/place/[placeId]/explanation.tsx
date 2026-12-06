@@ -93,15 +93,26 @@ export default function AiExplanationScreen() {
   }, [openingStatusAtScheduled, t]);
 
   const rawWarnings = place?.explanation.warnings;
+  const hasPossibleRain = place?.weather.weatherWarning?.code === 'POSSIBLE_RAIN';
   const friendlyWarnings = useMemo(() => {
-    return (rawWarnings ?? []).map((code) => {
+    const mapped = (rawWarnings ?? []).map((code) => {
       if (code === 'CLOSING_SOON_AT_MEETUP_TIME') return t('fe2.ai_explanation.warn_closing_soon');
       if (code === 'BAD_WEATHER_OUTDOOR') return t('fe2.ai_explanation.warn_bad_weather');
+      if (code === 'WEATHER_DATA_UNAVAILABLE') {
+        return t('fe2.ai_explanation.warn_weather_unavailable');
+      }
+      if (code === 'RESULT_COUNT_BELOW_REQUESTED_K') {
+        return t('fe2.ai_explanation.warn_result_below_k');
+      }
       if (code === 'OPENING_FROM_REGULAR_HOURS') return t('fe2.ai_explanation.warn_regular_hours');
       if (code === 'OPENING_STATUS_UNKNOWN') return t('fe2.ai_explanation.warn_unknown_hours');
       return code;
     });
-  }, [rawWarnings, t]);
+    if (hasPossibleRain) {
+      mapped.push(t('fe2.ai_explanation.warn_possible_rain'));
+    }
+    return mapped;
+  }, [rawWarnings, hasPossibleRain, t]);
 
   const apiErrorText = useMemo(
     () => (apiError ? getApiErrorText(t, apiError) : null),

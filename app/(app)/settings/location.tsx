@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -31,8 +31,10 @@ import { useSinglePress } from '@/hooks/useSinglePress';
 import { SharingMode } from '@/types/privacy';
 import { FriendSelectionModal } from '@/components/settings/FriendSelectionModal';
 import { InlineAlert } from '@/components/common/InlineAlert';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { LocationSettingsSkeleton } from '@/components/common/Skeleton';
 import { LanguageToggle } from '@/components/common/LanguageToggle';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { getApiErrorText } from '@/utils/apiError';
 
 type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
@@ -61,6 +63,13 @@ export default function LocationSettingsScreen() {
 
   const [friendModalVisible, setFriendModalVisible] = useState(false);
   const [selectedExpiryHours, setSelectedExpiryHours] = useState<number>(0);
+  const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -98,7 +107,8 @@ export default function LocationSettingsScreen() {
 
   const showSavedFeedback = () => {
     setSaveToast(true);
-    setTimeout(() => setSaveToast(false), 2000);
+    if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
+    saveToastTimerRef.current = setTimeout(() => setSaveToast(false), 2000);
   };
 
   const handleRetry = useSinglePress(async () => {
@@ -204,13 +214,6 @@ export default function LocationSettingsScreen() {
     setFriendModalVisible(true);
   }, 400);
 
-  const handleRefresh = useSinglePress(async () => {
-    setIsRefreshing(true);
-    const ok = await fetchPrivacySettings();
-    setIsRefreshing(false);
-    if (ok) showSavedFeedback();
-  }, 800);
-
   const selectedFriends = useMemo(() => {
     return availableFriends.filter((f) => settings.selectedFriendIds.includes(f.id));
   }, [availableFriends, settings.selectedFriendIds]);
@@ -218,6 +221,37 @@ export default function LocationSettingsScreen() {
   const unselectedFriends = useMemo(() => {
     return availableFriends.filter((f) => !settings.selectedFriendIds.includes(f.id));
   }, [availableFriends, settings.selectedFriendIds]);
+
+  const {
+    visibleItems: visibleSelectedFriends,
+    hasMore: hasMoreSelected,
+    loadMore: loadMoreSelected,
+    reset: resetSelectedPagination,
+  } = useClientPagination(selectedFriends, {
+    initialCount: 6,
+    pageSize: 6,
+    delayMs: 0,
+  });
+
+  const {
+    visibleItems: visibleUnselectedFriends,
+    hasMore: hasMoreUnselected,
+    loadMore: loadMoreUnselected,
+    reset: resetUnselectedPagination,
+  } = useClientPagination(unselectedFriends, {
+    initialCount: 5,
+    pageSize: 5,
+    delayMs: 0,
+  });
+
+  const handleRefresh = useSinglePress(async () => {
+    setIsRefreshing(true);
+    resetSelectedPagination();
+    resetUnselectedPagination();
+    const ok = await fetchPrivacySettings();
+    setIsRefreshing(false);
+    if (ok) showSavedFeedback();
+  }, 800);
 
   const effectiveActive = isEffectiveSharingActive() && permission === 'granted';
   const apiErrorText = useMemo(
@@ -455,18 +489,30 @@ export default function LocationSettingsScreen() {
                 {selectedFriends.length === 0 ? (
                   <Text style={styles.emptyNote}>{t('fe2.location.no_selected_friends')}</Text>
                 ) : (
-                  selectedFriends.map((friend) => (
-                    <View key={friend.id} style={styles.friendRow}>
-                      <Image source={{ uri: friend.avatarUrl }} style={styles.friendAvatar} />
-                      <Text style={styles.friendName}>{friend.displayName}</Text>
-                      <TouchableOpacity
-                        style={styles.removeFriendBtn}
-                        onPress={() => handleRemoveFriend(friend.id)}
-                      >
-                        <Trash2 size={16} color={colors.danger} />
-                      </TouchableOpacity>
-                    </View>
-                  ))
+                  <>
+                    {visibleSelectedFriends.map((friend) => (
+                      <View key={friend.id} style={styles.friendRow}>
+                        <Image source={{ uri: friend.avatarUrl }} style={styles.friendAvatar} />
+                        <Text style={styles.friendName}>{friend.displayName}</Text>
+                        <TouchableOpacity
+                          style={styles.removeFriendBtn}
+                          onPress={() => handleRemoveFriend(friend.id)}
+                        >
+                          <Trash2 size={16} color={colors.danger} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                    <PaginationFooter
+                      mode="button"
+                      compact
+                      hasMore={hasMoreSelected}
+                      isLoadingMore={false}
+                      onLoadMore={loadMoreSelected}
+                      itemCount={visibleSelectedFriends.length}
+                      totalCount={selectedFriends.length}
+                      minItemsForEndLabel={7}
+                    />
+                  </>
                 )}
               </View>
 
@@ -474,7 +520,7 @@ export default function LocationSettingsScreen() {
                 <View style={styles.addFriendsSection}>
                   <Text style={styles.addSectionTitle}>{t('fe2.location.add_friend')}</Text>
                   <View style={styles.unselectedChips}>
-                    {unselectedFriends.slice(0, 5).map((f) => (
+                    {visibleUnselectedFriends.map((f) => (
                       <TouchableOpacity
                         key={f.id}
                         style={styles.addChip}
@@ -487,6 +533,16 @@ export default function LocationSettingsScreen() {
                       </TouchableOpacity>
                     ))}
                   </View>
+                  <PaginationFooter
+                    mode="button"
+                    compact
+                    hasMore={hasMoreUnselected}
+                    isLoadingMore={false}
+                    onLoadMore={loadMoreUnselected}
+                    itemCount={visibleUnselectedFriends.length}
+                    totalCount={unselectedFriends.length}
+                    showEndLabel={false}
+                  />
                 </View>
               )}
 

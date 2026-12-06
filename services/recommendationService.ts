@@ -19,6 +19,7 @@ import type {
   RecommendationRunResponse,
   RecordRecommendationFeedbackRequest,
   RecordRecommendationImpressionRequest,
+  ReopenPreferenceCollectionResponse,
   ReplayRecommendationRunResponse,
   UUID,
 } from '@/types/api';
@@ -55,6 +56,20 @@ export const recommendationService = {
     return call(async () => {
       const { data } = await apiClient.post<CandidateSearchResponse>(
         `/meetups/${encodeURIComponent(meetupId)}/recommendations/candidates`
+      );
+      return data;
+    });
+  },
+
+  /** POST /meetups/:meetupId/preference-collection/reopen */
+  reopenPreferenceCollection(
+    meetupId: UUID,
+    expectedRound: number
+  ): Promise<ReopenPreferenceCollectionResponse> {
+    return call(async () => {
+      const { data } = await apiClient.post<ReopenPreferenceCollectionResponse>(
+        `/meetups/${encodeURIComponent(meetupId)}/preference-collection/reopen`,
+        { expectedRound }
       );
       return data;
     });

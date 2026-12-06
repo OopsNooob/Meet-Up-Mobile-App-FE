@@ -9,15 +9,34 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Bell, RefreshCw, BellOff, ChevronRight } from 'lucide-react-native';
+import {
+  Bell,
+  RefreshCw,
+  BellOff,
+  ChevronRight,
+  CalendarClock,
+  Clapperboard,
+  Clock,
+  AlertTriangle,
+} from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
-import { NotifType, scheduleMockNotification, useFCM } from '@/hooks/useFCM';
+import {
+  NotifType,
+  cancelMeetupReminder30m,
+  openSimulatedNotificationPayload,
+  scheduleMeetupReminder30m,
+  scheduleMockNotification,
+  useFCM,
+} from '@/hooks/useFCM';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { recommendationService } from '@/services/recommendationService';
+import { useSchedulingStore } from '@/store/useSchedulingStore';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { InAppNotificationBanner } from '@/components/common/InAppNotificationBanner';
+import { SkeletonBox } from '@/components/common/Skeleton';
 import { routes } from '@/constants/routes';
 import { getApiErrorText } from '@/utils/apiError';
+import { formatMeetupDateTime } from '@/utils/meetup';
 
 type RecentNotifItem = {
   id: string;
@@ -25,10 +44,11 @@ type RecentNotifItem = {
   title: string;
   body: string;
   time: string;
+  scheduledAt?: string;
 };
 
 export default function NotificationsTestScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -46,7 +66,21 @@ export default function NotificationsTestScreen() {
     [registrationError, t]
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [targetMeetupId, setTargetMeetupId] = useState('meetup-1');
+
+  const reminderRecord = useSchedulingStore(
+    (s) => s.remindersByMeetupId[targetMeetupId]
+  );
+  const currentSchedule = useSchedulingStore(
+    (s) => s.byMeetupId[targetMeetupId]
+  );
+  const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
+  const ensureMeetupSchedule = useSchedulingStore((s) => s.ensureMeetupSchedule);
+
+  useEffect(() => {
+    void hydrateSchedulingState();
+  }, [hydrateSchedulingState]);
 
   useEffect(() => {
     let active = true;
@@ -58,17 +92,25 @@ export default function NotificationsTestScreen() {
           setTargetMeetupId(firstId);
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setIsInitialLoading(false);
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    ensureMeetupSchedule(targetMeetupId);
+  }, [targetMeetupId, ensureMeetupSchedule]);
   const [recentList, setRecentList] = useState<RecentNotifItem[]>([]);
   const [bannerInfo, setBannerInfo] = useState<{
     visible: boolean;
     title: string;
     body: string;
     type?: NotifType;
+    scheduledAt?: string;
   } | null>(null);
 
   const handleRefresh = useSinglePress(async () => {
@@ -79,21 +121,20 @@ export default function NotificationsTestScreen() {
     setIsRefreshing(false);
   }, 700);
 
-  const navigateByType = useSinglePress((type?: NotifType) => {
-    if (
-      type === 'recommendation_ready' ||
-      type === 'meetup_finalized' ||
-      type === 'meetup.finalized'
-    ) {
-      router.push(routes.meetupRecommendations(targetMeetupId));
-    } else if (type === 'meetup_reminder') {
-      router.push(routes.meetupChat(targetMeetupId));
-    } else if (type === 'nearby_detected') {
-      router.push(routes.settingsNearby);
-    } else {
+  const navigateByType = useSinglePress(
+    (type?: NotifType, scheduledAt?: string) => {
+      if (type) {
+        openSimulatedNotificationPayload({
+          type,
+          meetupId: targetMeetupId,
+          ...(scheduledAt ? { scheduledAt } : {}),
+        });
+        return;
+      }
       router.push(routes.meetupDetail(targetMeetupId));
-    }
-  }, 600);
+    },
+    600
+  );
 
   const handleRegisterDevice = useSinglePress(async () => {
     const targetToken =
@@ -106,63 +147,117 @@ export default function NotificationsTestScreen() {
     await revokeCurrentDevice();
   }, 400);
 
-  const handleTest = useSinglePress((type: NotifType) => {
-    scheduleMockNotification(type, targetMeetupId);
+  const handleTest = useSinglePress(
+    (type: NotifType, scheduledAtOverride?: string) => {
+      scheduleMockNotification(
+        type,
+        targetMeetupId,
+        scheduledAtOverride ? { scheduledAt: scheduledAtOverride } : undefined
+      );
 
-    const inviteMeta = {
-      title: t('fe2.dev_notifications.invite_title'),
-      body: t('fe2.dev_notifications.invite_body'),
-    };
-    const finalizedMeta = {
-      title: t('fe2.dev_notifications.finalized_title'),
-      body: t('fe2.dev_notifications.finalized_body'),
-    };
-    const cancelledMeta = {
-      title: t('fe2.dev_notifications.cancelled_title'),
-      body: t('fe2.dev_notifications.cancelled_body'),
-    };
-    const nearbyMeta = {
-      title: t('fe2.dev_notifications.nearby_title'),
-      body: t('fe2.dev_notifications.nearby_body'),
-    };
+      const inviteMeta = {
+        title: t('fe2.dev_notifications.invite_title'),
+        body: t('fe2.dev_notifications.invite_body'),
+      };
+      const finalizedMeta = {
+        title: t('fe2.dev_notifications.finalized_title'),
+        body: t('fe2.dev_notifications.finalized_body'),
+      };
+      const cancelledMeta = {
+        title: t('fe2.dev_notifications.cancelled_title'),
+        body: t('fe2.dev_notifications.cancelled_body'),
+      };
+      const nearbyMeta = {
+        title: t('fe2.dev_notifications.nearby_title'),
+        body: t('fe2.dev_notifications.nearby_body'),
+      };
 
-    const TITLES: Record<NotifType, { title: string; body: string }> = {
-      meetup_invite: inviteMeta,
-      'meetup.invited': inviteMeta,
-      'meetup.updated': {
-        title: t('fe2.fcm.meetup_updated_title'),
-        body: t('fe2.fcm.meetup_updated_body'),
-      },
-      meetup_finalized: finalizedMeta,
-      'meetup.finalized': finalizedMeta,
-      meetup_reminder: {
-        title: t('fe2.dev_notifications.reminder_title'),
-        body: t('fe2.dev_notifications.reminder_body'),
-      },
-      meetup_cancelled: cancelledMeta,
-      'meetup.cancelled': cancelledMeta,
-      recommendation_ready: {
-        title: t('fe2.dev_notifications.recommendations_title'),
-        body: t('fe2.dev_notifications.recommendations_body'),
-      },
-      nearby_detected: nearbyMeta,
-      'nearby.friend': nearbyMeta,
-    };
+      const TITLES: Record<NotifType, { title: string; body: string }> = {
+        meetup_invite: inviteMeta,
+        'meetup.invited': inviteMeta,
+        'meetup.updated': {
+          title: t('fe2.fcm.meetup_updated_title'),
+          body: t('fe2.fcm.meetup_updated_body'),
+        },
+        'meetup.time_finalized': {
+          title: t('fe2.fcm.meetup_time_finalized_title'),
+          body: t('fe2.fcm.meetup_time_finalized_body'),
+        },
+        'meetup.time_changed': {
+          title: t('fe2.fcm.meetup_time_changed_title'),
+          body: t('fe2.fcm.meetup_time_changed_body'),
+        },
+        'meetup.reminder_30m': {
+          title: t('fe2.fcm.meetup_reminder_30m_title'),
+          body: t('fe2.fcm.meetup_reminder_30m_body'),
+        },
+        meetup_finalized: finalizedMeta,
+        'meetup.finalized': finalizedMeta,
+        meetup_reminder: {
+          title: t('fe2.dev_notifications.reminder_title'),
+          body: t('fe2.dev_notifications.reminder_body'),
+        },
+        meetup_cancelled: cancelledMeta,
+        'meetup.cancelled': cancelledMeta,
+        recommendation_ready: {
+          title: t('fe2.dev_notifications.recommendations_title'),
+          body: t('fe2.dev_notifications.recommendations_body'),
+        },
+        nearby_detected: nearbyMeta,
+        'nearby.friend': nearbyMeta,
+      };
 
-    const item = TITLES[type];
-    setBannerInfo({
-      visible: true,
-      title: item.title,
-      body: item.body,
-      type,
-    });
+      const item = TITLES[type];
+      setBannerInfo({
+        visible: true,
+        title: item.title,
+        body: item.body,
+        type,
+        scheduledAt: scheduledAtOverride,
+      });
 
-    const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setRecentList((prev) => [
-      { id: `n_${Date.now()}`, type, title: item.title, body: item.body, time: nowStr },
-      ...prev.slice(0, 5),
-    ]);
-  }, 600);
+      const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setRecentList((prev) => [
+        {
+          id: `n_${Date.now()}`,
+          type,
+          title: item.title,
+          body: item.body,
+          time: nowStr,
+          scheduledAt: scheduledAtOverride,
+        },
+        ...prev.slice(0, 5),
+      ]);
+    },
+    600
+  );
+
+  const handleArm30mReminder = useSinglePress(async () => {
+    const targetIso =
+      currentSchedule?.scheduledAt ??
+      new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+    await scheduleMeetupReminder30m(targetMeetupId, 'MeetUp', targetIso);
+    handleTest('meetup.reminder_30m', targetIso);
+  }, 500);
+
+  const handleTestStalePushAfterTimeChange = useSinglePress(async () => {
+    const old18 = new Date(Date.now() + 60 * 60_000);
+    old18.setHours(18, 0, 0, 0);
+    const new21 = new Date(old18.getTime() + 3 * 60 * 60_000);
+    await useSchedulingStore
+      .getState()
+      .saveRescheduledTime(targetMeetupId, new21.toISOString());
+    handleTest('meetup.reminder_30m', old18.toISOString());
+  }, 500);
+
+  const handleTestPushAfterCancel = useSinglePress(async () => {
+    await cancelMeetupReminder30m(targetMeetupId, 'cancelled');
+    handleTest('meetup.cancelled');
+  }, 500);
+
+  const handleOpenMomentsMediaTest = useSinglePress(() => {
+    router.push(routes.meetupMomentsMedia(targetMeetupId));
+  }, 500);
 
   return (
     <View style={styles.container}>
@@ -173,8 +268,9 @@ export default function NotificationsTestScreen() {
         onDismiss={() => setBannerInfo(null)}
         onPress={() => {
           const type = bannerInfo?.type;
+          const scheduledAt = bannerInfo?.scheduledAt;
           setBannerInfo(null);
-          navigateByType(type);
+          navigateByType(type, scheduledAt);
         }}
       />
 
@@ -194,6 +290,13 @@ export default function NotificationsTestScreen() {
         <Text style={styles.subtitle}>{t('fe2.dev_notifications.screen_subtitle')}</Text>
 
         {/* Push Notification Device Status Card */}
+        {isInitialLoading ? (
+          <View style={styles.card}>
+            <SkeletonBox width={160} height={16} borderRadius={6} />
+            <SkeletonBox width="75%" height={14} borderRadius={6} />
+            <SkeletonBox width={140} height={34} borderRadius={10} />
+          </View>
+        ) : (
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Bell size={18} color={deviceRegistered ? colors.success : colors.placeholder} />
@@ -248,6 +351,100 @@ export default function NotificationsTestScreen() {
                 </Text>
               </TouchableOpacity>
             )}
+          </View>
+        </View>
+        )}
+
+        {/* Scheduling & 30-Minute Reminder Push Events */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <CalendarClock size={18} color={colors.primary} />
+            <Text style={styles.cardTitle}>
+              {t('fe2.dev_notifications.scheduling_section')}
+            </Text>
+          </View>
+          <Text style={[styles.statusText, { color: colors.subtext }]}>
+            {reminderRecord?.active
+              ? t('fe2.dev_notifications.reminder_active_status', {
+                  time: formatMeetupDateTime(reminderRecord.scheduledForIso, i18n.language),
+                })
+              : reminderRecord?.cancelReason
+                ? t('fe2.dev_notifications.reminder_cancelled_status', {
+                    reason: t(`scheduling.reminder_cancel_reason.${reminderRecord.cancelReason}`),
+                  })
+                : t('fe2.dev_notifications.reminder_idle_status')}
+          </Text>
+
+          <View style={{ gap: 8 }}>
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.primary }]}
+              onPress={() => handleTest('meetup.time_finalized')}
+            >
+              <Text style={styles.buttonText}>
+                {t('fe2.dev_notifications.btn_time_finalized')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.purple }]}
+              onPress={() => handleTest('meetup.time_changed')}
+            >
+              <Text style={styles.buttonText}>
+                {t('fe2.dev_notifications.btn_time_changed')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.warning }]}
+              onPress={handleArm30mReminder}
+            >
+              <Text style={styles.buttonText}>
+                {t('fe2.dev_notifications.btn_reminder_30m')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.danger }]}
+              onPress={handleTestPushAfterCancel}
+            >
+              <Text style={styles.buttonText}>
+                {t('fe2.dev_notifications.btn_cancelled')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={[styles.staleTestBox, { backgroundColor: colors.surfaceAlt }]}>
+            <View style={styles.cardHeader}>
+              <AlertTriangle size={15} color={colors.warning} />
+              <Text style={[styles.smallBtnText, { color: colors.text }]}>
+                {t('fe2.dev_notifications.stale_push_section')}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.smallBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              onPress={handleTestStalePushAfterTimeChange}
+            >
+              <Clock size={13} color={colors.primary} />
+              <Text style={[styles.smallBtnText, { color: colors.primary }]}>
+                {t('fe2.dev_notifications.btn_test_stale_push')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.smallBtn,
+                { backgroundColor: colors.purpleLight, borderColor: colors.purple },
+              ]}
+              onPress={handleOpenMomentsMediaTest}
+            >
+              <Clapperboard size={13} color={colors.purple} />
+              <Text style={[styles.smallBtnText, { color: colors.purple }]}>
+                {t('fe2.dev_notifications.btn_open_moments_media')}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -305,7 +502,7 @@ export default function NotificationsTestScreen() {
               <TouchableOpacity
                 key={item.id}
                 style={[styles.recentItem, { borderColor: colors.border }]}
-                onPress={() => navigateByType(item.type)}
+                onPress={() => navigateByType(item.type, item.scheduledAt)}
               >
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -380,4 +577,10 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     recentTitle: { fontSize: 13, fontWeight: '700', color: c.text },
     recentTime: { fontSize: 11, color: c.placeholder },
     recentBody: { fontSize: 12, color: c.subtext, lineHeight: 17 },
+    staleTestBox: {
+      borderRadius: 10,
+      padding: 12,
+      gap: 8,
+      marginTop: 4,
+    },
   });

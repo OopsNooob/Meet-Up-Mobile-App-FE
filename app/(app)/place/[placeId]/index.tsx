@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -24,10 +24,12 @@ import {
   Globe,
   RefreshCw,
 } from 'lucide-react-native';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Badge } from '@/components/common/Badge';
 import { InlineAlert } from '@/components/common/InlineAlert';
+import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { ErrorState } from '@/components/common/StateViews';
 import {
   PlaceDetailSkeleton,
@@ -41,7 +43,11 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useToast } from '@/components/common/Toast';
 import { toVoteError } from '@/services/meetupVoteService';
 import { getApiErrorText } from '@/utils/apiError';
-import { getMeetupErrorMessage } from '@/utils/meetup';
+import {
+  formatMeetupDateTime,
+  formatMeetupTime,
+  getMeetupErrorMessage,
+} from '@/utils/meetup';
 import {
   formatOpeningPeriods,
   getBusinessStatusInfo,
@@ -50,12 +56,16 @@ import {
   toSafePhoneUri,
 } from '@/utils/placeDetails';
 import {
+  deriveScheduleLifecycleState,
+  useSchedulingStore,
+} from '@/store/useSchedulingStore';
+import {
   selectComputedRecommendations,
   useRecommendationStore,
 } from '@/store/useRecommendationStore';
 
 export default function PlaceDetailScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const toast = useToast();
   /** Chừa chỗ cho thanh điều hướng hệ thống (Android 3 nút / gesture bar, iPhone home indicator) */
   const insets = useSafeAreaInsets();
@@ -108,10 +118,6 @@ export default function PlaceDetailScreen() {
   const [openedAt] = useState(() => Date.now());
   const [finalizeDialogVisible, setFinalizeDialogVisible] = useState(false);
 
-  // Lazy loading state for Community Reviews
-  const [visibleReviewsCount, setVisibleReviewsCount] = useState(2);
-  const [isLoadingMoreReviews, setIsLoadingMoreReviews] = useState(false);
-
   const allReviews = useMemo(
     () => [
       {
@@ -153,16 +159,18 @@ export default function PlaceDetailScreen() {
     [t]
   );
 
-  const hasMoreReviews = visibleReviewsCount < allReviews.length;
-
-  const handleLoadMoreReviews = useCallback(() => {
-    if (isLoading || isRefreshing || isLoadingMoreReviews || !hasMoreReviews) return;
-    setIsLoadingMoreReviews(true);
-    setTimeout(() => {
-      setVisibleReviewsCount((prev) => Math.min(prev + 2, allReviews.length));
-      setIsLoadingMoreReviews(false);
-    }, 550);
-  }, [allReviews.length, hasMoreReviews, isLoading, isLoadingMoreReviews, isRefreshing]);
+  const {
+    visibleItems: visibleReviews,
+    hasMore: hasMoreReviews,
+    isLoadingMore: isLoadingMoreReviews,
+    loadMore: handleLoadMoreReviews,
+    reset: resetReviews,
+  } = useClientPagination(allReviews, {
+    initialCount: 2,
+    pageSize: 2,
+    delayMs: 250,
+    resetKey: placeId,
+  });
 
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
@@ -172,7 +180,7 @@ export default function PlaceDetailScreen() {
         await loadPlaceDetailsForRun(activeMeetupId, undefined, true);
       }
     }
-    setVisibleReviewsCount(2);
+    resetReviews();
     setIsRefreshing(false);
   }, 800);
 
@@ -203,16 +211,36 @@ export default function PlaceDetailScreen() {
     }
   }, 600);
 
-  const isStale = contextStatus === 'STALE_CONTEXT';
+  const scheduleRecord = useSchedulingStore((s) =>
+    activeMeetupId ? s.byMeetupId[activeMeetupId] : undefined
+  );
+  const scheduleLifecycle = scheduleRecord ? deriveScheduleLifecycleState(scheduleRecord) : null;
+  const isStaleFromSchedule =
+    scheduleLifecycle === 'run_stale' || scheduleLifecycle === 'run_in_progress';
+  const isStale = contextStatus === 'STALE_CONTEXT' || isStaleFromSchedule;
   // FE-12: meetup đã chốt/hủy/kết thúc → khóa vote/chốt; chỉ người tạo được chốt (chế độ demo không có server giữ nguyên)
   const myUserId = useAuthStore((s) => s.user?.id ?? null);
   const meetupStatus = storeState.activeMeetupDetail?.status;
   const meetupLocked = !!meetupStatus && !VOTABLE_MEETUP_STATUSES.includes(meetupStatus);
-  const isOrganizer = !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
+  const isOrganizer =
+    scheduleRecord?.roleOverride === 'host'
+      ? true
+      : scheduleRecord?.roleOverride === 'member'
+        ? false
+        : !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
   const isAnyFinalized = finalizedCandidateKey !== null || meetupLocked;
-  const voteDeadline = storeState.activeMeetupDetail?.voteDeadlineAt;
+  const isLegacyOrInactiveRun =
+    hasServerData &&
+    (storeState.runStatus !== 'COMPLETED' ||
+      storeState.runPreferenceRound === null ||
+      (Boolean(storeState.activeRecommendationRunId) &&
+        storeState.runId !== storeState.activeRecommendationRunId));
+  const voteDeadline =
+    scheduleRecord?.voteDeadlineAt !== undefined
+      ? scheduleRecord.voteDeadlineAt
+      : storeState.activeMeetupDetail?.voteDeadlineAt;
   const voteDeadlinePassed = !!voteDeadline && new Date(voteDeadline).getTime() <= openedAt;
-  const voteClosed = isStale || isAnyFinalized || voteDeadlinePassed;
+  const voteClosed = isStale || isAnyFinalized || voteDeadlinePassed || isLegacyOrInactiveRun;
 
   /** Vote/chốt lỗi: báo lý do rõ ràng; meetup vừa đổi trạng thái (409) → tải lại để khóa đúng */
   const handleActionError = (kind: 'vote' | 'finalize') => {
@@ -240,7 +268,7 @@ export default function PlaceDetailScreen() {
   }, 600);
 
   const handleOpenFinalizeDialog = useSinglePress(() => {
-    if (!place || isStale || isAnyFinalized || !isOrganizer) return;
+    if (!place || isStale || isAnyFinalized || isLegacyOrInactiveRun || !isOrganizer) return;
     setFinalizeDialogVisible(true);
   }, 500);
 
@@ -304,15 +332,19 @@ export default function PlaceDetailScreen() {
   }, 800);
 
   const scheduledTimeLabel = useMemo(() => {
-    const rawScheduledAt = activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
+    const rawScheduledAt =
+      scheduleRecord?.scheduledAt ?? activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot;
     if (!rawScheduledAt) return '19:00';
     const parsed = new Date(rawScheduledAt);
     if (Number.isNaN(parsed.getTime())) return '19:00';
-    return parsed.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  }, [activeMeetupDetail?.scheduledAt, scheduledAtSnapshot]);
+    return formatMeetupTime(parsed, i18n.language);
+  }, [scheduleRecord?.scheduledAt, activeMeetupDetail?.scheduledAt, scheduledAtSnapshot, i18n.language]);
+
+  const previousRunScheduledLabel = useMemo(() => {
+    const rawPrev = scheduleRecord?.previousRunScheduledAt ?? scheduledAtSnapshot;
+    if (!rawPrev) return '';
+    return formatMeetupDateTime(rawPrev, i18n.language);
+  }, [scheduleRecord?.previousRunScheduledAt, scheduledAtSnapshot, i18n.language]);
 
   const openingHoursKeys = place?.opening.hoursKeys;
   const openingHours = useMemo(
@@ -526,11 +558,7 @@ export default function PlaceDetailScreen() {
             <Text style={styles.subMeta}>
               {t('fe2.place_detail.scheduled_check_label')}{' '}
               <Text style={{ fontWeight: '700', color: colors.text }}>
-                {isStale
-                  ? t('fe2.recommendation.scheduled_time_stale_value')
-                  : hasServerData
-                    ? scheduledTimeLabel
-                    : t('fe2.recommendation.scheduled_time_value')}
+                {scheduledTimeLabel}
               </Text>
             </Text>
 
@@ -609,39 +637,41 @@ export default function PlaceDetailScreen() {
           </View>
 
           {/* Weather & Outdoor Exposure Card */}
-          {weatherPolicy !== 'OFF' && (
+          {(weatherPolicy !== 'OFF' || place.weather.weatherWarning?.code === 'POSSIBLE_RAIN') && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>
                 {t('fe2.place_detail.weather_section')}
               </Text>
               <View style={styles.badgeRow}>
-                <View
-                  style={[
-                    styles.badge,
-                    {
-                      backgroundColor:
-                        place.weather.outdoorExposure === 'OUTDOOR'
-                          ? colors.infoLight
-                          : colors.surfaceAlt,
-                    },
-                  ]}
-                >
-                  <Text
+                {place.weather.outdoorExposure !== 'UNKNOWN' && (
+                  <View
                     style={[
-                      styles.badgeText,
+                      styles.badge,
                       {
-                        color:
+                        backgroundColor:
                           place.weather.outdoorExposure === 'OUTDOOR'
-                            ? colors.info
-                            : colors.subtext,
+                            ? colors.infoLight
+                            : colors.surfaceAlt,
                       },
                     ]}
                   >
-                    {place.weather.outdoorExposure === 'OUTDOOR'
-                      ? t('fe2.recommendation.outdoor_badge')
-                      : t('fe2.recommendation.indoor_badge')}
-                  </Text>
-                </View>
+                    <Text
+                      style={[
+                        styles.badgeText,
+                        {
+                          color:
+                            place.weather.outdoorExposure === 'OUTDOOR'
+                              ? colors.info
+                              : colors.subtext,
+                        },
+                      ]}
+                    >
+                      {place.weather.outdoorExposure === 'OUTDOOR'
+                        ? t('fe2.recommendation.outdoor_badge')
+                        : t('fe2.recommendation.indoor_badge')}
+                    </Text>
+                  </View>
+                )}
 
                 {place.weather.dataStatus === 'AVAILABLE' &&
                   place.weather.temperatureCelsius !== null && (
@@ -656,7 +686,25 @@ export default function PlaceDetailScreen() {
                   )}
               </View>
 
-              {place.weather.hasWeatherWarning ? (
+              {place.weather.weatherWarning?.code === 'POSSIBLE_RAIN' ? (
+                <View
+                  style={[
+                    styles.alertBox,
+                    { backgroundColor: colors.dangerLight, borderColor: colors.danger },
+                  ]}
+                >
+                  <Text style={[styles.alertBody, { color: colors.danger, fontWeight: '600' }]}>
+                    {(() => {
+                      const sDate = new Date(place.weather.weatherWarning.forecastWindow.startsAt);
+                      const eDate = new Date(place.weather.weatherWarning.forecastWindow.endsAt);
+                      const valid = !Number.isNaN(sDate.getTime()) && !Number.isNaN(eDate.getTime());
+                      if (!valid) return t('fe2.place_detail.possible_rain_box_no_window');
+                      const windowText = `${formatMeetupTime(sDate, i18n.language)}–${formatMeetupTime(eDate, i18n.language)}`;
+                      return t('fe2.place_detail.possible_rain_box', { window: windowText });
+                    })()}
+                  </Text>
+                </View>
+              ) : place.weather.hasWeatherWarning ? (
                 <View
                   style={[
                     styles.alertBox,
@@ -670,6 +718,10 @@ export default function PlaceDetailScreen() {
                     })}
                   </Text>
                 </View>
+              ) : place.weather.dataStatus === 'UNAVAILABLE' ? (
+                <Text style={styles.hoursText}>
+                  {t('fe2.place_detail.weather_unavailable_box')}
+                </Text>
               ) : (
                 <Text style={styles.hoursText}>
                   {t('fe2.place_detail.weather_safe_box')}
@@ -762,7 +814,7 @@ export default function PlaceDetailScreen() {
           {/* ETA, Travel Mode & Traffic */}
           <View style={styles.card}>
             <View style={styles.sectionTopRow}>
-              <Text style={styles.sectionTitle}>{t('fe2.place_detail.eta_section')}</Text>
+              <Text style={styles.sectionTitle}>{t('fe2.place_detail.eta_section_estimated')}</Text>
               <View
                 style={[
                   styles.smallBadge,
@@ -819,8 +871,9 @@ export default function PlaceDetailScreen() {
             {place.memberEtas.map((m) => {
               const etaMin = Math.round(m.etaSeconds / 60);
               const staticMin = Math.round(m.staticDurationSeconds / 60);
+              const hasTravelMode = m.travelMode === 'DRIVE' || m.travelMode === 'TWO_WHEELER';
               const deltaMin =
-                effectiveRoutingPreference === 'TRAFFIC_AWARE'
+                hasTravelMode && effectiveRoutingPreference === 'TRAFFIC_AWARE'
                   ? Math.max(0, etaMin - staticMin)
                   : 0;
               const modeIcon = m.travelMode === 'DRIVE' ? '🚗' : '🛵';
@@ -832,7 +885,9 @@ export default function PlaceDetailScreen() {
               return (
                 <View key={m.participantId} style={styles.memberRow}>
                   <Text style={styles.memberName}>
-                    {modeIcon} {m.name === 'Bạn' ? t('fe2.common.you') : m.name} • {modeLabel}
+                    {hasTravelMode ? `${modeIcon} ` : ''}
+                    {m.name === 'Bạn' ? t('fe2.common.you') : m.name}
+                    {hasTravelMode ? ` • ${modeLabel}` : ''}
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     {deltaMin > 0 && (
@@ -875,7 +930,7 @@ export default function PlaceDetailScreen() {
             <Text style={styles.sectionTitle}>
               {t('fe2.place_detail.community_reviews_section')}
             </Text>
-            {allReviews.slice(0, visibleReviewsCount).map((rev) => (
+            {visibleReviews.map((rev) => (
               <View
                 key={rev.id}
                 style={[styles.reviewCard, { backgroundColor: colors.surfaceAlt }]}
@@ -890,31 +945,47 @@ export default function PlaceDetailScreen() {
               </View>
             ))}
 
-            {isLoadingMoreReviews ? (
-              <View style={{ gap: 6, marginTop: 4 }}>
-                <Text style={[styles.subMeta, { color: colors.primary, fontWeight: '600' }]}>
-                  {t('fe2.place_detail.loading_more_reviews')}
-                </Text>
-                <ReviewItemSkeleton />
-              </View>
-            ) : hasMoreReviews ? (
-              <TouchableOpacity
-                style={[styles.loadMoreBtn, { borderColor: colors.border }]}
-                onPress={handleLoadMoreReviews}
-              >
-                <Text style={[styles.loadMoreText, { color: colors.primary }]}>
-                  {t('fe2.place_detail.load_more_reviews_btn')}
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <Text style={[styles.noDataHint, { textAlign: 'center', marginTop: 4 }]}>
-                {t('fe2.place_detail.all_reviews_loaded')}
-              </Text>
-            )}
+            <PaginationFooter
+              mode="button"
+              compact
+              hasMore={hasMoreReviews}
+              isLoadingMore={isLoadingMoreReviews}
+              onLoadMore={handleLoadMoreReviews}
+              itemCount={visibleReviews.length}
+              totalCount={allReviews.length}
+              loadMoreLabel={t('fe2.place_detail.load_more_reviews_btn')}
+              loadingLabel={t('fe2.place_detail.loading_more_reviews')}
+              endLabel={t('fe2.place_detail.all_reviews_loaded')}
+              loadingSkeleton={<ReviewItemSkeleton />}
+            />
           </View>
 
+          {/* Legacy / Inactive Run Lock Notice */}
+          {isLegacyOrInactiveRun && !isStale && !isAnyFinalized && (
+            <InlineAlert
+              tone="warning"
+              icon={Lock}
+              title={t('fe2.recommendation.run_legacy_locked_notice')}
+            />
+          )}
+
           {/* Stale Context Lock Notice */}
-          {isStale && <InlineAlert tone="danger" icon={Lock} title={t('fe2.place_detail.stale_locked_hint')} />}
+          {isStale && (
+            <InlineAlert
+              tone="warning"
+              icon={Lock}
+              title={t('scheduling.notices.stale_title')}
+              message={
+                isOrganizer
+                  ? t('scheduling.notices.stale_desc_host', {
+                      oldTime: previousRunScheduledLabel || scheduledTimeLabel,
+                    })
+                  : t('scheduling.notices.stale_desc_member', {
+                      oldTime: previousRunScheduledLabel || scheduledTimeLabel,
+                    })
+              }
+            />
+          )}
 
           {/* FE-12: hết hạn vote (chưa chốt) */}
           {voteDeadlinePassed && !isAnyFinalized && !isStale && (
@@ -977,13 +1048,15 @@ export default function PlaceDetailScreen() {
 
             {(isOrganizer || isFinalized) && (
             <TouchableOpacity
-              disabled={isStale || isAnyFinalized || !isOrganizer}
+              disabled={isStale || isAnyFinalized || isLegacyOrInactiveRun || !isOrganizer}
               style={[
                 styles.actionBtn,
                 isFinalized
                   ? { backgroundColor: colors.successLight, borderColor: colors.success }
                   : { backgroundColor: colors.infoLight, borderColor: colors.info },
-                (isStale || (isAnyFinalized && !isFinalized)) && { opacity: 0.55 },
+                (isStale || isLegacyOrInactiveRun || (isAnyFinalized && !isFinalized)) && {
+                  opacity: 0.55,
+                },
               ]}
               onPress={handleOpenFinalizeDialog}
             >
@@ -1172,14 +1245,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     reviewAuthor: { fontSize: 12, fontWeight: '700', color: c.text },
     reviewTime: { fontSize: 11, color: c.placeholder },
     reviewText: { fontSize: 12, color: c.subtext, lineHeight: 18 },
-    loadMoreBtn: {
-      borderWidth: 1,
-      borderRadius: 8,
-      paddingVertical: 8,
-      alignItems: 'center',
-      marginTop: 4,
-    },
-    loadMoreText: { fontSize: 12, fontWeight: '700' },
     etaSummary: { flexDirection: 'row', gap: 8, marginBottom: 4 },
     etaBox: {
       flex: 1,

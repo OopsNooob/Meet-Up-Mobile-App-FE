@@ -337,7 +337,40 @@
       "confirm": "Kết thúc",
       "keep": "Chưa"
     },
-    "finish_hint": "Có thể kết thúc sau giờ hẹn ({{time}})."
+    "finish_hint": "Có thể kết thúc sau giờ hẹn ({{time}}).",
+    "members_extended": {
+      "active_count_badge": "{{count}} tham gia",
+      "summary_line": "{{accepted}} đã tham gia · {{pendingOrDeclined}} chưa phản hồi/từ chối · {{left}} đã rời",
+      "joined_heading": "Đã tham gia ({{count}})",
+      "joined_empty": "Chưa có thành viên nào xác nhận tham gia.",
+      "joined_via_link": "Vào qua link mời",
+      "direct_pending_heading": "Chưa phản hồi / Đã từ chối ({{count}})",
+      "direct_only_hint": "Chỉ áp dụng cho lời mời đích danh. Người vào qua link chỉ hiển thị sau khi tham gia.",
+      "left_heading": "Đã rời meetup ({{count}})",
+      "link_rule_title": "Lưu ý hiển thị thành viên",
+      "link_rule_desc": "Danh sách Chưa phản hồi / Đã từ chối chỉ áp dụng cho lời mời đích danh. Người tham gia qua link mời sẽ xuất hiện ngay ở nhóm Đã tham gia."
+    },
+    "leave_after_finalize": {
+      "action_btn": "Không tham gia nữa",
+      "confirm_title": "Báo không tham gia nữa?",
+      "confirm_message": "Bạn sẽ rời \"{{title}}\" sau khi địa điểm đã được chốt. Địa điểm đã chốt vẫn giữ nguyên cho các thành viên còn lại.",
+      "effect_title": "Ảnh hưởng sau khi xác nhận",
+      "effect_bullets": "• Dừng chia sẻ và xem vị trí bạn bè theo meetup trên bản đồ\n• Hủy nhắc lịch trước 30 phút cho buổi gặp này\n• Host và thành viên khác thấy cập nhật sĩ số mới",
+      "sim_error_toggle": "Mô phỏng lỗi gửi yêu cầu (kiểm thử Thử lại)",
+      "submitting_btn": "Đang gửi...",
+      "confirm_btn": "Xác nhận không đi",
+      "error_title": "Chưa báo rời được",
+      "error_message": "Không thể cập nhật trạng thái rời meetup lúc này. Vui lòng thử lại.",
+      "error_network": "Mất kết nối mạng khi báo rời meetup. Kiểm tra kết nối và thử lại.",
+      "left_title": "Đã báo không tham gia",
+      "left_banner_title": "Bạn đã báo không tham gia meetup này",
+      "left_message": "Đã dừng chia sẻ/xem vị trí theo meetup và hủy nhắc lịch trước 30 phút. Địa điểm đã chốt vẫn được giữ cho nhóm.",
+      "view_map_btn": "Xem bản đồ",
+      "member_left_notice_title": "{{name}} vừa báo không tham gia nữa",
+      "member_left_notice_place_kept": "Địa điểm đã chốt vẫn giữ nguyên. Marker của thành viên này đã được ẩn khỏi bản đồ nhóm.",
+      "member_left_notice_general": "Sĩ số thành viên tham gia vừa được cập nhật.",
+      "member_left_toast": "{{name}} đã báo không tham gia nữa."
+    }
   },
   "fe2": {
     "common": {
@@ -424,7 +457,8 @@
       "qol_perm_undetermined": "Chưa hỏi",
       "qol_low_accuracy_toggle": "Xem thử cảnh báo khi tín hiệu định vị yếu",
       "loading_more_friends": "Đang tải thêm danh sách bạn bè...",
-      "all_friends_loaded": "Đã hiển thị tất cả {{count}} bạn bè"
+      "all_friends_loaded": "Đã hiển thị tất cả {{count}} bạn bè",
+      "selection_limit_reached": "Chỉ chọn được tối đa {{max}} bạn bè."
     },
     "map": {
       "screen_title": "Bản đồ bạn bè",
@@ -465,7 +499,10 @@
       "gps_denied_toast": "Chưa có quyền vị trí — không thể đưa bản đồ về vị trí của bạn.",
       "gps_unavailable_toast": "Không lấy được vị trí hiện tại. Hãy bật GPS rồi thử lại.",
       "my_location_stale_title": "Vị trí của bạn đã cũ",
-      "my_location_stale_message": "Cập nhật lần cuối lúc {{time}} (hơn 5 phút trước). Bạn bè đang thấy vị trí cũ này."
+      "my_location_stale_message": "Cập nhật lần cuối lúc {{time}} (hơn 5 phút trước). Bạn bè đang thấy vị trí cũ này.",
+      "member_left_removed_toast": "{{name}} vừa rời meetup — đã ẩn marker và dừng chia sẻ theo buổi gặp.",
+      "meetup_sharing_active": "📍 Đang chia sẻ vị trí theo {{count}} meetup đã chốt",
+      "meetup_sharing_stopped": "🔒 Đã dừng chia sẻ vị trí theo meetup sau khi rời buổi gặp"
     },
     "recommendation": {
       "screen_title": "Gợi ý địa điểm",
@@ -567,7 +604,37 @@
       "voted_badge": "Đã bình chọn",
       "finalized_badge": "Đã chốt",
       "loading_more_places": "Đang tải thêm địa điểm phù hợp...",
-      "all_places_loaded": "Đã hiển thị tất cả {{count}} địa điểm phù hợp nhất"
+      "all_places_loaded": "Đã hiển thị tất cả {{count}} địa điểm phù hợp nhất",
+      "round_collecting_badge": "Vòng {{round}} · Đang thu thập sở thích",
+      "round_locked_badge": "Vòng {{round}} · Đã khóa sở thích",
+      "reopen_round_btn": "Mở lại vòng sở thích",
+      "reopen_round_success": "Đã mở lại vòng sở thích #{{round}}",
+      "reopen_and_rerun_btn": "Mở lại & cập nhật gợi ý",
+      "run_status_running_title": "Đang tính toán gợi ý địa điểm...",
+      "run_status_running_desc": "Hệ thống đang tổng hợp vị trí và sở thích nhóm. Kết quả sẽ tự động cập nhật.",
+      "run_status_failed_title": "Lượt gợi ý gặp sự cố",
+      "run_status_failed_desc": "Lượt tìm địa điểm chưa thể hoàn tất. Hãy thử chạy lại hoặc mở lại vòng sở thích.",
+      "run_legacy_locked_notice": "Lượt gợi ý cũ này không hỗ trợ bình chọn hoặc chốt địa điểm. Hãy mở vòng mới và chạy lại gợi ý.",
+      "waiting_organizer_run_title": "Chưa có lượt gợi ý nào",
+      "waiting_organizer_run_host": "Nhóm đang ở vòng thu thập sở thích #{{round}}. Bấm Tìm địa điểm khi mọi người đã sẵn sàng.",
+      "waiting_organizer_run_member": "Đang chờ trưởng nhóm tạo lượt gợi ý đầu tiên cho vòng #{{round}}.",
+      "category_mode_title": "Nguồn nhóm địa điểm",
+      "category_mode_group": "Theo sở thích của nhóm • Khuyên dùng",
+      "category_mode_group_sub": "Tự động tổng hợp từ sở thích các thành viên đã tham gia",
+      "category_mode_legacy": "Chọn loại địa điểm cố định",
+      "category_mode_legacy_sub": "Chọn từ 1 đến 3 nhóm địa điểm cụ thể cho lượt tìm tiếp theo",
+      "category_legacy_limit_hint": "Chọn từ 1 đến 3 loại địa điểm.",
+      "category_restaurant": "Nhà hàng / Ăn uống",
+      "category_cafe": "Quán cà phê",
+      "category_movie_theater": "Rạp chiếu phim",
+      "category_park": "Công viên",
+      "category_bar": "Quán bar / Pub",
+      "category_pill_group": "Theo sở thích nhóm",
+      "search_radius_expanded_banner": "📍 Đã mở rộng vùng tìm từ {{fromKm}} km lên {{toKm}} km để tìm thêm địa điểm phù hợp.",
+      "result_below_k_banner": "ℹ️ Chỉ tìm thấy {{count}} địa điểm phù hợp điều kiện hiện tại. Nhóm vẫn có thể bình chọn và chốt bình thường.",
+      "weather_unavailable_banner": "⛅ Chưa lấy được dữ liệu thời tiết cho giờ hẹn này. Kết quả vẫn hiển thị bình thường.",
+      "possible_rain_badge": "🌧️ Có khả năng mưa quanh giờ hẹn",
+      "estimated_travel_time_label": "Thời gian di chuyển ước tính"
     },
     "recommendation_data": {
       "p1_hours_1": "Thứ 2–6: 07:00 – 22:30",
@@ -609,6 +676,10 @@
       "weather_section": "Thời tiết & Không gian",
       "weather_warning_box": "⚠️ Dự báo lúc hẹn có khả năng mưa lớn {{prob}}%, gió {{wind}} km/h. Khu vực ngoài trời có thể bị ảnh hưởng.",
       "weather_safe_box": "✅ Không gian trong nhà — thoải mái dù thời tiết bên ngoài thay đổi.",
+      "possible_rain_box": "🌧️ Có khả năng mưa quanh giờ hẹn ({{window}}). Khu vực ngoài trời có thể bị ảnh hưởng.",
+      "possible_rain_box_no_window": "🌧️ Có khả năng mưa quanh giờ hẹn. Khu vực ngoài trời có thể bị ảnh hưởng.",
+      "eta_section_estimated": "Thời gian di chuyển ước tính",
+      "weather_unavailable_box": "⛅ Chưa có dữ liệu thời tiết cho khung giờ hẹn này.",
       "viewer_section_title": "Độ phù hợp với bạn",
       "viewer_privacy_note": "🔒 Chỉ hiển thị mức độ phù hợp và sở thích của riêng bạn. Sở thích của các thành viên khác được giữ riêng tư.",
       "utility_travel": "Thuận tiện di chuyển",
@@ -714,6 +785,13 @@
       "meetup_invite_body": "Việt đã mời bạn tham gia buổi hẹn cuối tuần này.",
       "meetup_updated_title": "📝 Lịch hẹn vừa được cập nhật",
       "meetup_updated_body": "Thông tin cuộc hẹn vừa thay đổi. Chạm để xem chi tiết mới nhất.",
+      "meetup_time_finalized_title": "🗓️ Host đã chốt giờ hẹn",
+      "meetup_time_finalized_body": "Giờ gặp chính thức đã được xác nhận. Chạm để xem chi tiết mới nhất.",
+      "meetup_time_changed_title": "🕒 Host đã đổi giờ hẹn",
+      "meetup_time_changed_body": "Giờ hẹn vừa thay đổi. Gợi ý theo giờ cũ đã hết hiệu lực, chạm để xem giờ mới.",
+      "meetup_reminder_30m_title": "⏰ Sắp tới giờ gặp — Nhắc trước 30 phút",
+      "meetup_reminder_30m_body": "Còn 30 phút nữa là đến giờ hẹn tại quán đã chốt. Chuẩn bị xuất phát nhé!",
+      "meetup_reminder_30m_body_named": "Còn 30 phút nữa tới buổi hẹn \"{{title}}\" tại địa điểm đã chốt.",
       "meetup_finalized_title": "📍 Địa điểm hẹn đã được chốt",
       "meetup_finalized_body": "The Coffee House - Nguyễn Huệ đã được chọn làm điểm hẹn chính thức.",
       "meetup_reminder_title": "⏰ Buổi hẹn của bạn sắp bắt đầu",
@@ -754,7 +832,10 @@
       "source_ai_badge": "✨ Giải thích từ Gemini AI",
       "source_fallback_badge": "💡 Giải thích tiêu chuẩn",
       "fetch_fallback_title": "Đang hiển thị tóm tắt tiêu chuẩn",
-      "fetch_fallback_msg": "Chưa thể tải giải thích AI lúc này. Các tiêu chí chính của địa điểm vẫn hiển thị bên dưới."
+      "fetch_fallback_msg": "Chưa thể tải giải thích AI lúc này. Các tiêu chí chính của địa điểm vẫn hiển thị bên dưới.",
+      "warn_result_below_k": "Số địa điểm phù hợp ít hơn số lượng yêu cầu ban đầu.",
+      "warn_weather_unavailable": "Không có dữ liệu thời tiết tại thời điểm tính toán.",
+      "warn_possible_rain": "Có khả năng mưa quanh giờ hẹn đối với không gian ngoài trời."
     },
     "nearby": {
       "screen_title": "Bạn bè ở gần",
@@ -831,7 +912,17 @@
       "nearby_body": "Có bạn bè trong bán kính 1 km. Rủ đi cà phê ngay nhé!",
       "history_title": "Thông báo gần đây • Chạm để mở",
       "recent_section": "Thông báo gần đây • Chạm để mở",
-      "recent_empty": "Chưa có thông báo nào được gửi trong phiên này."
+      "recent_empty": "Chưa có thông báo nào được gửi trong phiên này.",
+      "scheduling_section": "Lịch hẹn & Nhắc trước 30 phút",
+      "reminder_active_status": "🟢 Đang đặt nhắc 30 phút trước giờ hẹn ({{time}})",
+      "reminder_cancelled_status": "⚪ Đã hủy nhắc 30 phút ({{reason}})",
+      "reminder_idle_status": "Chưa có lịch nhắc 30 phút nào đang kích hoạt.",
+      "btn_time_finalized": "🗓️ Đã chốt giờ",
+      "btn_time_changed": "🕒 Đã đổi giờ",
+      "btn_reminder_30m": "⏰ Sắp tới giờ gặp (nhắc 30p)",
+      "stale_push_section": "Kiểm thử bấm Push cũ & Lối tắt Khoảnh khắc",
+      "btn_test_stale_push": "Bấm thử Push 18:00 khi đã đổi sang 21:00",
+      "btn_open_moments_media": "Mở thử Khoảnh khắc Video/Ảnh"
     },
     "dev_performance": {
       "screen_title": "Hiệu năng & Trải nghiệm Nhanh",
@@ -873,7 +964,9 @@
     "empty_title": "Chưa có dữ liệu",
     "updated_at": "cập nhật lúc {{time}}",
     "go_home": "Về trang chủ",
-    "load_more": "Tải thêm"
+    "load_more": "Tải thêm",
+    "back": "Quay lại",
+    "close": "Đóng"
   },
   "status": {
     "live": "Trực tiếp",
@@ -981,7 +1074,8 @@
     "friend_qr": "Mã QR kết bạn",
     "friend_scan": "Quét mã QR",
     "friend_add": "Kết bạn qua QR",
-    "meetup_invite": "Lời mời tham gia Meetup"
+    "meetup_invite": "Lời mời tham gia Meetup",
+    "meetup_moments_media": "Khoảnh khắc (Ảnh & Video)"
   },
   "profile": {
     "dark_mode": "Chế độ tối",
@@ -1166,6 +1260,10 @@
       "title": "Không có quyền thực hiện",
       "description": "Chỉ trưởng nhóm hoặc thành viên hợp lệ mới được thực hiện thao tác này."
     },
+    "MEETUP_INACTIVE": {
+      "title": "Cuộc hẹn không còn hoạt động",
+      "description": "Cuộc hẹn này đã bị hủy hoặc đã kết thúc nên không thể tương tác realtime."
+    },
     "MEETUP_NOT_EDITABLE": {
       "title": "Không thể chỉnh sửa cuộc hẹn",
       "description": "Cuộc hẹn đã chốt địa điểm, bị hủy hoặc đã kết thúc."
@@ -1214,6 +1312,18 @@
       "title": "Dịch vụ phiên AI tạm gián đoạn",
       "description": "Chưa thể lưu bản nháp AI lúc này. Bạn vẫn có thể chọn sở thích thủ công."
     },
+    "PREFERENCE_COLLECTION_CLOSED": {
+      "title": "Vòng thu thập sở thích đã khóa",
+      "description": "Nhóm đã bắt đầu lượt gợi ý. Trưởng nhóm cần mở lại vòng sở thích trước khi chỉnh sửa."
+    },
+    "PREFERENCE_ROUND_MISMATCH": {
+      "title": "Vòng sở thích đã thay đổi",
+      "description": "Trạng thái vòng sở thích của nhóm vừa được cập nhật. Đang đồng bộ lại dữ liệu mới nhất."
+    },
+    "PREFERENCE_DRAFT_RATE_LIMITED": {
+      "title": "Gửi yêu cầu AI quá nhanh",
+      "description": "Bạn đã chạm giới hạn tần suất tạo bản nháp sở thích bằng AI. Vui lòng thử lại sau."
+    },
     "MEETUP_INVITE_LINK_NOT_FOUND": {
       "title": "Liên kết mời không hợp lệ",
       "description": "Liên kết mời đã hết hạn, bị thu hồi hoặc không tồn tại."
@@ -1245,6 +1355,10 @@
     "INVALID_RECOMMENDATION_CONTEXT": {
       "title": "Ngữ cảnh gợi ý chưa sẵn sàng",
       "description": "Cuộc hẹn chưa đủ điều kiện về trạng thái hoặc thành viên để tạo gợi ý."
+    },
+    "CATEGORY_MODE_UNAVAILABLE": {
+      "title": "Chế độ gợi ý theo nhóm chưa khả dụng",
+      "description": "Máy chủ hiện chưa bật chế độ tự chọn nhóm theo sở thích. Hãy chuyển sang chọn loại địa điểm cố định."
     },
     "UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY": {
       "title": "Không hỗ trợ lọc giờ mở cửa cho loại này",
@@ -1293,6 +1407,10 @@
     "RECOMMENDATION_RUN_FAILED": {
       "title": "Tạo gợi ý thất bại",
       "description": "Không thể hoàn tất lượt tìm địa điểm. Vui lòng thử tạo lại."
+    },
+    "RECOMMENDATION_RUN_TIMEOUT": {
+      "title": "Quá thời gian tính toán gợi ý",
+      "description": "Lượt gợi ý trước đã quá thời gian xử lý. Bạn có thể mở lại vòng hoặc chạy lượt mới."
     },
     "RECOMMENDATION_RUN_NOT_FOUND": {
       "title": "Không tìm thấy kết quả gợi ý",
@@ -1349,6 +1467,18 @@
     "INVALID_EVENT_PAYLOAD": {
       "title": "Dữ liệu realtime không hợp lệ",
       "description": "Gói tin đồng bộ realtime chưa đúng định dạng."
+    },
+    "EVENT_SCHEMA_INVALID": {
+      "title": "Định dạng sự kiện đồng bộ không hợp lệ",
+      "description": "Sự kiện realtime không khớp cấu trúc hệ thống."
+    },
+    "EVENT_ALREADY_PROCESSED": {
+      "title": "Sự kiện đã được xử lý trước đó",
+      "description": "Yêu cầu đồng bộ trùng lặp đã được hệ thống bỏ qua an toàn."
+    },
+    "OUTBOX_DELIVERY_FAILED": {
+      "title": "Gửi sự kiện đồng bộ thất bại",
+      "description": "Không thể chuyển tiếp sự kiện cập nhật realtime. Hệ thống sẽ đồng bộ lại sau."
     },
     "RATE_LIMITED": {
       "title": "Thao tác quá nhanh",
@@ -1600,5 +1730,207 @@
       "meta": "Người báo cáo: {{reporter}} · {{time}}",
       "user_locked": "Tài khoản này đang bị khóa"
     }
+  },
+  "scheduling": {
+    "status": {
+      "selecting_time_label": "Đang bình chọn giờ hẹn"
+    },
+    "badge": {
+      "selecting_time": "Chưa chốt giờ",
+      "ready_to_search": "Sẵn sàng tìm địa điểm",
+      "stale_results": "Gợi ý theo giờ cũ",
+      "previous_running": "Lượt cũ đang chạy",
+      "locked_finalized": "Đã khóa giờ hẹn",
+      "synced": "Đúng giờ hẹn"
+    },
+    "header": {
+      "block_title": "Khối giờ hẹn chính thức",
+      "timezone": "Múi giờ hiển thị: {{tz}}"
+    },
+    "actions": {
+      "change_time": "Đổi giờ",
+      "find_places": "Tìm địa điểm",
+      "update_recommendations": "Cập nhật gợi ý",
+      "save_time": "Lưu giờ"
+    },
+    "notices": {
+      "selecting_time_title": "Chốt giờ hẹn để tìm địa điểm",
+      "selecting_time_desc": "Host cần xác nhận giờ gặp chính thức trước khi tìm gợi ý địa điểm cho nhóm.",
+      "waiting_host_first_run_title": "Đã có giờ hẹn chính thức",
+      "waiting_host_first_run_desc": "Đang chờ host bấm Tìm địa điểm để tạo danh sách gợi ý đầu tiên.",
+      "no_run_empty_title": "Chưa tìm địa điểm cho giờ hẹn này",
+      "no_run_empty_host": "Giờ hẹn mới đã được lưu. Hãy bấm Tìm địa điểm khi nhóm đã sẵn sàng.",
+      "stale_title": "Gợi ý theo giờ cũ",
+      "stale_desc_host": "Đang xem danh sách tham khảo của {{oldTime}}. Phiếu chọn và nút chốt đã khóa — bấm Cập nhật gợi ý để tìm theo giờ mới.",
+      "stale_desc_member": "Đang xem danh sách tham khảo của {{oldTime}}. Phiếu chọn đã khóa — đang chờ host cập nhật gợi ý theo giờ mới.",
+      "in_progress_title": "Lượt gợi ý trước vẫn đang xử lý",
+      "in_progress_desc": "Lượt tìm cho {{oldTime}} đang chạy dở. Bạn vẫn thấy giờ mới và có thể bấm Cập nhật gợi ý ngay khi hệ thống sẵn sàng.",
+      "finalized_locked_title": "Giờ hẹn đã khóa",
+      "finalized_locked_desc": "Địa điểm đã được chốt nên không thể đổi giờ hẹn."
+    },
+    "reference_mode_strip": "Gợi ý cho {{oldTime}} — Chế độ tham khảo, đã khóa bình chọn và chốt.",
+    "reschedule": {
+      "title": "Đổi giờ hẹn",
+      "confirm_title": "Xác nhận đổi giờ hẹn?",
+      "confirm_banner_title": "Lưu ý về gợi ý & phiếu chọn hiện tại",
+      "current_label": "Giờ hiện tại: {{time}}",
+      "new_time_label": "Chọn ngày và giờ hẹn mới",
+      "presets_label": "Chọn nhanh mốc giờ",
+      "preset_plus_2h": "+2 giờ nữa",
+      "preset_2100": "21:00 hôm nay/mai",
+      "preset_tomorrow_19": "19:00 ngày mai",
+      "error_past": "Giờ hẹn mới phải nằm trong tương lai.",
+      "error_same": "Hãy chọn giờ khác với giờ hẹn hiện tại.",
+      "next_confirm_btn": "Tiếp tục",
+      "confirm_message": "Giờ hẹn sẽ đổi sang {{time}}. Danh sách gợi ý và phiếu chọn địa điểm hiện tại sẽ hết hiệu lực. Bạn có thể cập nhật gợi ý sau khi lưu.",
+      "no_auto_run_note": "Nút Lưu giờ chỉ lưu lịch hẹn mới — hệ thống sẽ không tự chạy lại gợi ý cho tới khi host bấm Cập nhật gợi ý."
+    },
+    "errors": {
+      "save_time_title": "Chưa lưu được giờ hẹn mới",
+      "save_time_failed": "Lưu giờ hẹn mới thất bại — giờ hẹn cũ vẫn được giữ nguyên.",
+      "save_time_network": "Mất kết nối mạng khi lưu giờ hẹn mới. Vui lòng thử lại.",
+      "locked_finalized": "Không thể đổi giờ sau khi đã chốt địa điểm.",
+      "previous_run_in_progress": "Lượt gợi ý trước đang chạy — hãy đợi hệ thống sẵn sàng rồi thử lại.",
+      "rerun_title": "Cập nhật gợi ý gặp lỗi",
+      "rerun_failed": "Chưa thể tạo lượt gợi ý mới cho giờ hẹn vừa lưu.",
+      "rerun_desc_with_saved": "Giờ hẹn mới ({{savedTime}}) vẫn đã được lưu an toàn, nhưng lượt tìm gợi ý bị gián đoạn. Hãy bấm Thử lại."
+    },
+    "deadline_conflict": {
+      "title": "Hạn vote địa điểm không còn phù hợp",
+      "desc": "Hạn vote địa điểm đã qua hoặc sau giờ hẹn mới. Hãy bỏ hạn hoặc điều chỉnh hạn vote phù hợp.",
+      "clear_btn": "Bỏ hạn bình chọn",
+      "adjust_btn": "Điều chỉnh hạn"
+    },
+    "toast": {
+      "time_saved": "Đã lưu giờ hẹn mới",
+      "recommendations_updated": "Đã cập nhật danh sách gợi ý theo giờ hẹn mới",
+      "deadline_cleared": "Đã bỏ hạn bình chọn địa điểm",
+      "deadline_adjusted": "Đã điều chỉnh hạn bình chọn theo giờ mới",
+      "previous_run_ready": "Hệ thống đã sẵn sàng để cập nhật gợi ý"
+    },
+    "reminder_cancel_reason": {
+      "cancelled": "meetup đã hủy",
+      "time_changed": "đã đổi giờ hẹn",
+      "member_left": "bạn đã rời meetup",
+      "stale": "lịch nhắc đã cũ"
+    },
+    "tester": {
+      "toggle_label": "Chế độ kiểm thử lịch hẹn",
+      "role_heading": "Vai trò xem màn hình",
+      "role_auto": "Tự động",
+      "role_host": "Host",
+      "role_member": "Thành viên",
+      "scenario_heading": "Tình huống trạng thái",
+      "scenario_selecting": "Chờ chốt giờ",
+      "scenario_no_run": "Chưa tìm quán",
+      "scenario_current": "Đúng giờ",
+      "scenario_stale": "Giờ cũ (Stale)",
+      "scenario_running": "Đang chạy lượt cũ",
+      "scenario_finalized": "Đã chốt quán",
+      "finish_prev_run_btn": "Đánh dấu lượt cũ đã xong",
+      "sim_rerun_error_on": "Lỗi cập nhật gợi ý: BẬT",
+      "sim_rerun_error_off": "Lỗi cập nhật gợi ý: TẮT",
+      "sim_save_error": "Mô phỏng lỗi bước Lưu giờ",
+      "sim_deadline_conflict": "Mô phỏng xung đột hạn vote địa điểm"
+    }
+  },
+  "moments": {
+    "sample": {
+      "post_1_caption": "Quán đúng giờ hẹn luôn, góc sân thượng mát rượi! ☕✨",
+      "post_2_caption": "Video đang được máy chủ xử lý hoàn tất sau buổi hẹn 🎬",
+      "post_3_caption": "Mọi người tụ tập đầy đủ đúng giờ, view quán quá đẹp!",
+      "post_4_caption": "Một tấm ảnh nhóm kỷ niệm trước khi chuyển sang tăng hai.",
+      "post_5_caption": "Kết thúc buổi hẹn thật vui, hẹn kèo tuần sau nhé cả nhà!"
+    },
+    "header": {
+      "banner_title": "Khoảnh khắc hỗ trợ Video & Ảnh hỗn hợp",
+      "banner_desc": "Thử chọn nhiều ảnh và video cùng lúc, theo dõi tiến độ tải lên/xử lý và phát video ngay trong thẻ kiểu Locket."
+    },
+    "composer": {
+      "title": "Đăng khoảnh khắc mới",
+      "caption_placeholder": "Viết cảm nghĩ ngắn cho khoảnh khắc này...",
+      "publish_btn": "Đăng khoảnh khắc",
+      "publishing_btn": "Đang tải lên..."
+    },
+    "picker": {
+      "pick_mixed_btn": "Chọn ảnh/video ({{count}}/{{max}})",
+      "add_sample_btn": "+ Thêm mẫu hỗn hợp",
+      "permission_denied": "Cần quyền truy cập thư viện ảnh/video để chọn tệp.",
+      "remove_file": "Bỏ tệp",
+      "add_more": "Thêm tệp",
+      "prototype_limits_note": "Thông số mẫu: tối đa {{maxFiles}} tệp ảnh/video, video tối đa {{maxVideoSec}} giây (sẽ cập nhật theo bàn giao chính thức từ backend)."
+    },
+    "upload": {
+      "status_queued": "Chờ tải",
+      "status_processing": "Đang xử lý",
+      "status_ready": "Sẵn sàng",
+      "status_failed": "Tải lỗi",
+      "processing_hint": "Video đã tải xong và đang chờ máy chủ xử lý phát lại.",
+      "partial_failed_hint": "Tệp này gặp lỗi khi tải lên. Các tệp khác vẫn được giữ — bấm Thử lại."
+    },
+    "video": {
+      "play_label": "Phát video",
+      "pause_label": "Tạm dừng video",
+      "mute_label": "Tắt tiếng",
+      "unmute_label": "Bật tiếng",
+      "fullscreen_label": "Xem toàn màn hình",
+      "processing_title": "Video đang được xử lý",
+      "processing_desc": "Hệ thống đang tối ưu video này. Kéo xuống để làm mới hoặc hoàn tất ngay trong chế độ thử nghiệm.",
+      "upload_failed_title": "Tệp video tải lên chưa xong",
+      "upload_failed_desc": "Bấm Thử lại để tải lại tệp video này.",
+      "playback_error_title": "Không phát được video",
+      "playback_error_desc": "Có sự cố khi tải hoặc giải mã video. Vui lòng thử lại.",
+      "native_rebuild_title": "Đã sẵn sàng trình phát video",
+      "native_rebuild_desc": "Bản Android dev-client hiện tại chưa build kèm native expo-video. Hãy chạy lại expo run:android để xem phát video thật."
+    },
+    "visibility": {
+      "label": "Đối tượng xem bài đăng",
+      "meetup_only": "Chỉ thành viên meetup",
+      "meetup_and_friends": "Thành viên và bạn bè của tôi",
+      "meetup_only_short": "Riêng meetup",
+      "friends_short": "Meetup & Bạn bè"
+    },
+    "card": {
+      "photo_tag": "Ảnh",
+      "video_mixed_badge": "Có video"
+    },
+    "feed": {
+      "title": "Dòng khoảnh khắc ({{count}})",
+      "empty_title": "Chưa có khoảnh khắc nào",
+      "empty_desc": "Hãy chọn ảnh hoặc video ở khung phía trên để lưu giữ kỷ niệm buổi gặp.",
+      "loading_more": "Đang tải thêm khoảnh khắc...",
+      "all_loaded": "Đã hiển thị tất cả {{count}} khoảnh khắc"
+    },
+    "toast": {
+      "published": "Đã đăng khoảnh khắc hỗn hợp ảnh/video",
+      "partial_failed": "Một số tệp tải lỗi — hãy bấm Thử lại ở tệp bị lỗi",
+      "processing_done": "Video đã xử lý xong và sẵn sàng phát"
+    },
+    "errors": {
+      "max_files": "Chỉ chọn tối đa {{max}} tệp trong một bài đăng.",
+      "image_too_large": "Ảnh vượt quá dung lượng cho phép.",
+      "video_too_large": "Video vượt quá dung lượng cho phép.",
+      "duration_exceeded": "Video vượt quá độ dài tối đa {{maxSec}} giây."
+    },
+    "tester": {
+      "toggle_label": "Mô phỏng trạng thái tải & phát video",
+      "sim_partial_failure": "Mô phỏng lỗi tải một phần tệp",
+      "sim_processing": "Mô phỏng video ở trạng thái BE đang xử lý",
+      "sim_playback_error": "Mô phỏng lỗi phát video",
+      "finish_processing_btn": "Hoàn tất xử lý video ngay",
+      "trigger_playback_error_btn": "Thử lỗi phát video",
+      "clear_playback_error_btn": "Khôi phục phát video"
+    }
+  },
+  "pagination": {
+    "load_more": "Xem thêm",
+    "load_more_remaining": "Xem thêm ({{count}} còn lại)",
+    "loading_more": "Đang tải thêm...",
+    "all_loaded": "Đã hiển thị tất cả ({{count}} mục)",
+    "load_older": "Tải nội dung cũ hơn",
+    "loading_older": "Đang tải nội dung cũ hơn...",
+    "all_older_loaded": "Đã tải hết lịch sử cũ",
+    "retry": "Thử lại",
+    "load_more_error": "Không thể tải thêm dữ liệu. Vui lòng thử lại."
   }
 }

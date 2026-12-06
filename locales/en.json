@@ -337,7 +337,40 @@
       "confirm": "Finish",
       "keep": "Not yet"
     },
-    "finish_hint": "You can finish after the scheduled time ({{time}})."
+    "finish_hint": "You can finish after the scheduled time ({{time}}).",
+    "members_extended": {
+      "active_count_badge": "{{count}} joined",
+      "summary_line": "{{accepted}} joined · {{pendingOrDeclined}} pending/declined · {{left}} left",
+      "joined_heading": "Joined ({{count}})",
+      "joined_empty": "No members have joined yet.",
+      "joined_via_link": "Joined via invite link",
+      "direct_pending_heading": "Unresponded / Declined ({{count}})",
+      "direct_only_hint": "Applies only to direct invitations. Link invitees appear once they join.",
+      "left_heading": "Left meetup ({{count}})",
+      "link_rule_title": "Member visibility note",
+      "link_rule_desc": "The Unresponded / Declined list applies only to direct invitations. People joining via invite link appear directly under Joined."
+    },
+    "leave_after_finalize": {
+      "action_btn": "Leave meetup",
+      "confirm_title": "Can no longer attend?",
+      "confirm_message": "You will leave \"{{title}}\" even though a place is finalized. The chosen place stays intact for the remaining members.",
+      "effect_title": "What happens next",
+      "effect_bullets": "• Stops sharing and viewing meetup locations on the map\n• Cancels the 30-minute reminder for this meetup\n• Host and remaining members see updated headcount",
+      "sim_error_toggle": "Simulate request failure (to test Retry)",
+      "submitting_btn": "Sending...",
+      "confirm_btn": "Confirm leaving",
+      "error_title": "Couldn't leave meetup",
+      "error_message": "Unable to update your participation status right now. Please try again.",
+      "error_network": "Network connection lost while leaving meetup. Check your connection and retry.",
+      "left_title": "Marked as not attending",
+      "left_banner_title": "You are no longer attending this meetup",
+      "left_message": "Meetup location sharing/viewing and 30-minute reminders have stopped. The finalized place remains kept for the group.",
+      "view_map_btn": "View Map",
+      "member_left_notice_title": "{{name}} can no longer attend",
+      "member_left_notice_place_kept": "The finalized place remains unchanged. This member's map marker has been removed.",
+      "member_left_notice_general": "Member headcount has been updated.",
+      "member_left_toast": "{{name}} left the meetup."
+    }
   },
   "fe2": {
     "common": {
@@ -424,7 +457,8 @@
       "qol_perm_undetermined": "Not asked",
       "qol_low_accuracy_toggle": "Preview weak location signal warning",
       "loading_more_friends": "Loading more friends...",
-      "all_friends_loaded": "Showing all {{count}} friends"
+      "all_friends_loaded": "Showing all {{count}} friends",
+      "selection_limit_reached": "You can select up to {{max}} friends."
     },
     "map": {
       "screen_title": "Friend Map",
@@ -465,7 +499,10 @@
       "gps_denied_toast": "Location permission is off — cannot center the map on you.",
       "gps_unavailable_toast": "Could not get your current location. Turn on GPS and try again.",
       "my_location_stale_title": "Your location is outdated",
-      "my_location_stale_message": "Last updated at {{time}} (over 5 minutes ago). Friends are seeing this old location."
+      "my_location_stale_message": "Last updated at {{time}} (over 5 minutes ago). Friends are seeing this old location.",
+      "member_left_removed_toast": "{{name}} left the meetup — marker hidden and meetup sharing stopped.",
+      "meetup_sharing_active": "📍 Sharing meetup location for {{count}} finalized meetup(s)",
+      "meetup_sharing_stopped": "🔒 Meetup location sharing stopped after leaving"
     },
     "recommendation": {
       "screen_title": "Place Suggestions",
@@ -567,7 +604,37 @@
       "voted_badge": "Voted",
       "finalized_badge": "Finalized",
       "loading_more_places": "Loading more matching places...",
-      "all_places_loaded": "Showing all {{count}} best matching places"
+      "all_places_loaded": "Showing all {{count}} best matching places",
+      "round_collecting_badge": "Round {{round}} · Collecting preferences",
+      "round_locked_badge": "Round {{round}} · Preferences locked",
+      "reopen_round_btn": "Reopen preferences",
+      "reopen_round_success": "Reopened preference round #{{round}}",
+      "reopen_and_rerun_btn": "Reopen & update suggestions",
+      "run_status_running_title": "Calculating place recommendations...",
+      "run_status_running_desc": "Evaluating group locations and preferences. Results will update automatically.",
+      "run_status_failed_title": "Recommendation run failed",
+      "run_status_failed_desc": "The recommendation run could not complete. Retry or reopen preferences to try again.",
+      "run_legacy_locked_notice": "This legacy run cannot be voted on or finalized. Reopen preferences and run a new search.",
+      "waiting_organizer_run_title": "No recommendations yet",
+      "waiting_organizer_run_host": "Group is in preference round #{{round}}. Tap Find places when everyone is ready.",
+      "waiting_organizer_run_member": "Waiting for the organizer to start recommendations for round #{{round}}.",
+      "category_mode_title": "Place category source",
+      "category_mode_group": "From group preferences • Recommended",
+      "category_mode_group_sub": "Automatically inferred from accepted members' preferences",
+      "category_mode_legacy": "Fixed place categories",
+      "category_mode_legacy_sub": "Pick 1 to 3 fixed categories for the next search run",
+      "category_legacy_limit_hint": "Select between 1 and 3 place categories.",
+      "category_restaurant": "Restaurant",
+      "category_cafe": "Cafe",
+      "category_movie_theater": "Movie theater",
+      "category_park": "Park",
+      "category_bar": "Bar",
+      "category_pill_group": "Group preferences",
+      "search_radius_expanded_banner": "📍 Expanded search area from {{fromKm}} km to {{toKm}} km to find reachable places.",
+      "result_below_k_banner": "ℹ️ Found {{count}} matching place(s) under current conditions. You can still vote and finalize normally.",
+      "weather_unavailable_banner": "⛅ Weather data is unavailable for this schedule. Results are still shown normally.",
+      "possible_rain_badge": "🌧️ Possible rain around meetup time",
+      "estimated_travel_time_label": "Estimated travel time"
     },
     "recommendation_data": {
       "p1_hours_1": "Mon–Fri: 07:00 AM – 10:30 PM",
@@ -609,6 +676,10 @@
       "weather_section": "Weather & Space",
       "weather_warning_box": "⚠️ Forecast shows {{prob}}% chance of rain and {{wind}} km/h wind at meetup time for this outdoor space.",
       "weather_safe_box": "✅ Indoor space — comfortable regardless of outdoor weather.",
+      "possible_rain_box": "🌧️ Possible rain around meetup time ({{window}}). Outdoor seating may be affected.",
+      "possible_rain_box_no_window": "🌧️ Possible rain around meetup time. Outdoor seating may be affected.",
+      "eta_section_estimated": "Estimated travel time",
+      "weather_unavailable_box": "⛅ Weather data is unavailable for this meetup time.",
       "viewer_section_title": "Personal Fit for You",
       "viewer_privacy_note": "🔒 Only your personal match and preferences are shown here. Other members preferences are kept private.",
       "utility_travel": "Travel convenience",
@@ -714,6 +785,13 @@
       "meetup_invite_body": "Viet invited you to join a weekend meetup.",
       "meetup_updated_title": "📝 Meetup details updated",
       "meetup_updated_body": "Your meetup details changed. Tap to see the latest update.",
+      "meetup_time_finalized_title": "🗓️ Meetup time finalized",
+      "meetup_time_finalized_body": "The host confirmed the official meetup time. Tap to view latest details.",
+      "meetup_time_changed_title": "🕒 Meetup time changed",
+      "meetup_time_changed_body": "The schedule was updated. Previous place suggestions are outdated — tap to view the new time.",
+      "meetup_reminder_30m_title": "⏰ Meetup starts in 30 minutes",
+      "meetup_reminder_30m_body": "Your finalized meetup begins in 30 minutes. Get ready to head out!",
+      "meetup_reminder_30m_body_named": "\"{{title}}\" starts in 30 minutes at the finalized place.",
       "meetup_finalized_title": "📍 Meetup place finalized",
       "meetup_finalized_body": "The Coffee House - Nguyen Hue was chosen as the official meetup spot.",
       "meetup_reminder_title": "⏰ Your meetup starts soon",
@@ -754,7 +832,10 @@
       "source_ai_badge": "✨ Gemini AI Summary",
       "source_fallback_badge": "💡 Standard Highlights",
       "fetch_fallback_title": "Showing standard summary",
-      "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below."
+      "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below.",
+      "warn_result_below_k": "Fewer matching places were found than originally requested.",
+      "warn_weather_unavailable": "Weather data was unavailable when recommendations were computed.",
+      "warn_possible_rain": "Possible rain around meetup time for outdoor areas."
     },
     "nearby": {
       "screen_title": "Nearby Friends",
@@ -831,7 +912,17 @@
       "nearby_body": "A friend is within 1 km. Invite them for coffee!",
       "history_title": "Recent Notifications • Tap to open",
       "recent_section": "Recent Notifications • Tap to open",
-      "recent_empty": "No notifications triggered in this session yet."
+      "recent_empty": "No notifications triggered in this session yet.",
+      "scheduling_section": "Schedule & 30-Minute Reminders",
+      "reminder_active_status": "🟢 30-min reminder scheduled ({{time}})",
+      "reminder_cancelled_status": "⚪ 30-min reminder cancelled ({{reason}})",
+      "reminder_idle_status": "No active 30-minute reminder right now.",
+      "btn_time_finalized": "🗓️ Time Finalized",
+      "btn_time_changed": "🕒 Time Changed",
+      "btn_reminder_30m": "⏰ 30-Min Meetup Reminder",
+      "stale_push_section": "Test Stale Push & Moments Shortcut",
+      "btn_test_stale_push": "Tap Old 18:00 Push After Changing to 21:00",
+      "btn_open_moments_media": "Open Moments Video/Mixed Media"
     },
     "dev_performance": {
       "screen_title": "Performance & Quick Walkthrough",
@@ -873,7 +964,9 @@
     "empty_title": "Nothing here yet",
     "updated_at": "updated at {{time}}",
     "go_home": "Go home",
-    "load_more": "Load more"
+    "load_more": "Load more",
+    "back": "Back",
+    "close": "Close"
   },
   "status": {
     "live": "Live",
@@ -981,7 +1074,8 @@
     "friend_qr": "Friend QR code",
     "friend_scan": "Scan QR code",
     "friend_add": "Add friend via QR",
-    "meetup_invite": "Meetup invitation"
+    "meetup_invite": "Meetup invitation",
+    "meetup_moments_media": "Moments (Photos & Video)"
   },
   "profile": {
     "dark_mode": "Dark mode",
@@ -1166,6 +1260,10 @@
       "title": "Action not allowed",
       "description": "Only the organizer or an accepted member can perform this action."
     },
+    "MEETUP_INACTIVE": {
+      "title": "Meetup is no longer active",
+      "description": "This meetup has already been cancelled or finished."
+    },
     "MEETUP_NOT_EDITABLE": {
       "title": "Meetup cannot be edited",
       "description": "This meetup is already finalized, cancelled, or finished."
@@ -1214,6 +1312,18 @@
       "title": "AI draft session unavailable",
       "description": "Could not confirm the AI draft right now. You can still save preferences manually."
     },
+    "PREFERENCE_COLLECTION_CLOSED": {
+      "title": "Preference collection is locked",
+      "description": "Recommendations have already started. The organizer must reopen preferences before editing."
+    },
+    "PREFERENCE_ROUND_MISMATCH": {
+      "title": "Preference round changed",
+      "description": "The group preference round was updated. Refreshing the latest state."
+    },
+    "PREFERENCE_DRAFT_RATE_LIMITED": {
+      "title": "AI draft rate limit reached",
+      "description": "You sent too many AI preference requests. Please try again later."
+    },
     "MEETUP_INVITE_LINK_NOT_FOUND": {
       "title": "Invalid invite link",
       "description": "This invite link has expired, been revoked, or does not exist."
@@ -1245,6 +1355,10 @@
     "INVALID_RECOMMENDATION_CONTEXT": {
       "title": "Recommendation context not ready",
       "description": "The meetup status or member setup is not ready for recommendations."
+    },
+    "CATEGORY_MODE_UNAVAILABLE": {
+      "title": "Group preference mode unavailable",
+      "description": "Group preference inference is disabled on this server. Switch to fixed place categories instead."
     },
     "UNSUPPORTED_OPENING_FILTER_FOR_CATEGORY": {
       "title": "Opening filter not supported",
@@ -1293,6 +1407,10 @@
     "RECOMMENDATION_RUN_FAILED": {
       "title": "Recommendation run failed",
       "description": "Could not complete place recommendations. Please try running again."
+    },
+    "RECOMMENDATION_RUN_TIMEOUT": {
+      "title": "Recommendation run timed out",
+      "description": "The previous run exceeded its processing timeout. Reopen preferences or start a new run."
     },
     "RECOMMENDATION_RUN_NOT_FOUND": {
       "title": "Recommendations not found",
@@ -1349,6 +1467,18 @@
     "INVALID_EVENT_PAYLOAD": {
       "title": "Invalid realtime payload",
       "description": "The realtime message payload did not match the expected format."
+    },
+    "EVENT_SCHEMA_INVALID": {
+      "title": "Invalid realtime event schema",
+      "description": "The realtime synchronization event did not match the expected schema."
+    },
+    "EVENT_ALREADY_PROCESSED": {
+      "title": "Event already processed",
+      "description": "This duplicate synchronization event was safely ignored."
+    },
+    "OUTBOX_DELIVERY_FAILED": {
+      "title": "Realtime delivery failed",
+      "description": "Could not forward the realtime update. State will synchronize on refresh."
     },
     "RATE_LIMITED": {
       "title": "Too many actions",
@@ -1600,5 +1730,207 @@
       "meta": "Reported by {{reporter}} · {{time}}",
       "user_locked": "This account is locked"
     }
+  },
+  "scheduling": {
+    "status": {
+      "selecting_time_label": "Time poll in progress"
+    },
+    "badge": {
+      "selecting_time": "Selecting time",
+      "ready_to_search": "Ready to find places",
+      "stale_results": "Outdated time suggestions",
+      "previous_running": "Previous run in progress",
+      "locked_finalized": "Time locked",
+      "synced": "Synced schedule"
+    },
+    "header": {
+      "block_title": "Official Meetup Schedule",
+      "timezone": "Timezone: {{tz}}"
+    },
+    "actions": {
+      "change_time": "Change time",
+      "find_places": "Find places",
+      "update_recommendations": "Update suggestions",
+      "save_time": "Save time"
+    },
+    "notices": {
+      "selecting_time_title": "Finalize meetup time to search places",
+      "selecting_time_desc": "The host needs to confirm an official meetup time before searching for places.",
+      "waiting_host_first_run_title": "Official meetup time set",
+      "waiting_host_first_run_desc": "Waiting for the host to tap Find places for the first recommendations.",
+      "no_run_empty_title": "No place search run yet",
+      "no_run_empty_host": "Meetup time is saved. Tap Find places when the group is ready.",
+      "stale_title": "Suggestions for previous time",
+      "stale_desc_host": "Showing read-only suggestions for {{oldTime}}. Voting and finalizing are locked — tap Update suggestions for the new time.",
+      "stale_desc_member": "Showing read-only suggestions for {{oldTime}}. Voting is locked while waiting for the host to update suggestions.",
+      "in_progress_title": "Previous suggestion run still executing",
+      "in_progress_desc": "The earlier run for {{oldTime}} is still finishing. The new time is saved and you can run Update suggestions once ready.",
+      "finalized_locked_title": "Schedule locked",
+      "finalized_locked_desc": "A place has been finalized so the meetup time can no longer be changed."
+    },
+    "reference_mode_strip": "Suggestions for {{oldTime}} — Read-only reference; voting and finalizing are locked.",
+    "reschedule": {
+      "title": "Change Meetup Time",
+      "confirm_title": "Confirm time change?",
+      "confirm_banner_title": "Current suggestions & votes will expire",
+      "current_label": "Current time: {{time}}",
+      "new_time_label": "Choose new date & time",
+      "presets_label": "Quick time presets",
+      "preset_plus_2h": "+2 hours",
+      "preset_2100": "21:00 today/next",
+      "preset_tomorrow_19": "Tomorrow 19:00",
+      "error_past": "New meetup time must be in the future.",
+      "error_same": "Please pick a different time from the current meetup schedule.",
+      "next_confirm_btn": "Continue",
+      "confirm_message": "Meetup time will change to {{time}}. Current recommendations and place votes will no longer be valid. You can update recommendations after saving.",
+      "no_auto_run_note": "Save time only updates the schedule — suggestions will not re-run until the host taps Update suggestions."
+    },
+    "errors": {
+      "save_time_title": "Could not save new time",
+      "save_time_failed": "Failed to save the new meetup time — your previous schedule was kept.",
+      "save_time_network": "Network error while saving the new meetup time. Please try again.",
+      "locked_finalized": "Schedule cannot be changed after a place is finalized.",
+      "previous_run_in_progress": "A previous suggestion run is still in progress — please try again once ready.",
+      "rerun_title": "Failed to update suggestions",
+      "rerun_failed": "Could not generate a new recommendation run for the updated time.",
+      "rerun_desc_with_saved": "Your new time ({{savedTime}}) is safely saved, but updating suggestions failed. Tap Retry."
+    },
+    "deadline_conflict": {
+      "title": "Place voting deadline conflict",
+      "desc": "The current place vote deadline has passed or conflicts with the new meetup time. Clear or adjust it below.",
+      "clear_btn": "Clear vote deadline",
+      "adjust_btn": "Adjust deadline"
+    },
+    "toast": {
+      "time_saved": "New meetup time saved",
+      "recommendations_updated": "Suggestions updated for the new time",
+      "deadline_cleared": "Place voting deadline cleared",
+      "deadline_adjusted": "Place voting deadline adjusted to fit new schedule",
+      "previous_run_ready": "System ready to update recommendations"
+    },
+    "reminder_cancel_reason": {
+      "cancelled": "meetup cancelled",
+      "time_changed": "schedule changed",
+      "member_left": "you left meetup",
+      "stale": "outdated reminder"
+    },
+    "tester": {
+      "toggle_label": "Schedule Testing Controls",
+      "role_heading": "Preview Role",
+      "role_auto": "Auto",
+      "role_host": "Host",
+      "role_member": "Member",
+      "scenario_heading": "Lifecycle Scenario",
+      "scenario_selecting": "Selecting time",
+      "scenario_no_run": "No run yet",
+      "scenario_current": "Current",
+      "scenario_stale": "Stale",
+      "scenario_running": "Prev running",
+      "scenario_finalized": "Finalized",
+      "finish_prev_run_btn": "Mark previous run ready",
+      "sim_rerun_error_on": "Rerun Error Sim: ON",
+      "sim_rerun_error_off": "Rerun Error Sim: OFF",
+      "sim_save_error": "Simulate Save Time Error",
+      "sim_deadline_conflict": "Simulate Vote Deadline Conflict"
+    }
+  },
+  "moments": {
+    "sample": {
+      "post_1_caption": "Right on schedule, the rooftop corner feels amazing! ☕✨",
+      "post_2_caption": "Video clip is currently processing on the server after our meetup 🎬",
+      "post_3_caption": "Everyone arrived right on time — love the atmosphere here!",
+      "post_4_caption": "Quick group snapshot before heading to the next stop.",
+      "post_5_caption": "Wrapped up an awesome meetup — see everyone next week!"
+    },
+    "header": {
+      "banner_title": "Moments with Video & Mixed Media",
+      "banner_desc": "Pick multiple photos and videos together, monitor upload and processing progress, and play clips in Locket-style cards."
+    },
+    "composer": {
+      "title": "Post a New Moment",
+      "caption_placeholder": "Add a short caption for this moment...",
+      "publish_btn": "Share Moment",
+      "publishing_btn": "Uploading..."
+    },
+    "picker": {
+      "pick_mixed_btn": "Pick media ({{count}}/{{max}})",
+      "add_sample_btn": "+ Add Mixed Sample",
+      "permission_denied": "Media library access is required to choose photos and videos.",
+      "remove_file": "Remove file",
+      "add_more": "Add media",
+      "prototype_limits_note": "Sample prototype limits: up to {{maxFiles}} files, video up to {{maxVideoSec}}s (final limits will match backend handoff)."
+    },
+    "upload": {
+      "status_queued": "Queued",
+      "status_processing": "Processing",
+      "status_ready": "Ready",
+      "status_failed": "Failed",
+      "processing_hint": "Video uploaded and is currently being processed for playback.",
+      "partial_failed_hint": "This file failed to upload. Other files stayed intact — tap Retry."
+    },
+    "video": {
+      "play_label": "Play video",
+      "pause_label": "Pause video",
+      "mute_label": "Mute audio",
+      "unmute_label": "Unmute audio",
+      "fullscreen_label": "Fullscreen view",
+      "processing_title": "Video is processing",
+      "processing_desc": "The server is preparing this clip. Pull down to refresh or mark ready in testing controls.",
+      "upload_failed_title": "Video upload incomplete",
+      "upload_failed_desc": "Tap Retry to upload this clip again.",
+      "playback_error_title": "Could not play video",
+      "playback_error_desc": "An error occurred while loading or decoding this video. Please retry.",
+      "native_rebuild_title": "Video Player Ready",
+      "native_rebuild_desc": "This Android dev-client binary was built before expo-video was linked. Rebuild with expo run:android for native playback."
+    },
+    "visibility": {
+      "label": "Post audience",
+      "meetup_only": "Meetup members only",
+      "meetup_and_friends": "Members & my friends",
+      "meetup_only_short": "Meetup only",
+      "friends_short": "Meetup & Friends"
+    },
+    "card": {
+      "photo_tag": "Photo",
+      "video_mixed_badge": "Includes video"
+    },
+    "feed": {
+      "title": "Moments Feed ({{count}})",
+      "empty_title": "No moments yet",
+      "empty_desc": "Select photos or videos above to capture memories from this meetup.",
+      "loading_more": "Loading more moments...",
+      "all_loaded": "Showing all {{count}} moments"
+    },
+    "toast": {
+      "published": "Mixed photo/video moment shared",
+      "partial_failed": "Some files failed to upload — tap Retry on failed items",
+      "processing_done": "Video finished processing and is ready to play"
+    },
+    "errors": {
+      "max_files": "You can attach up to {{max}} files per post.",
+      "image_too_large": "Image exceeds the allowed file size.",
+      "video_too_large": "Video exceeds the allowed file size.",
+      "duration_exceeded": "Video exceeds the {{maxSec}}-second duration limit."
+    },
+    "tester": {
+      "toggle_label": "Simulate Upload & Video States",
+      "sim_partial_failure": "Simulate partial upload failure",
+      "sim_processing": "Simulate backend video processing state",
+      "sim_playback_error": "Simulate video playback error",
+      "finish_processing_btn": "Finish processing now",
+      "trigger_playback_error_btn": "Test playback error",
+      "clear_playback_error_btn": "Restore playback"
+    }
+  },
+  "pagination": {
+    "load_more": "Load more",
+    "load_more_remaining": "Load more ({{count}} remaining)",
+    "loading_more": "Loading more...",
+    "all_loaded": "All {{count}} items loaded",
+    "load_older": "Load older",
+    "loading_older": "Loading older...",
+    "all_older_loaded": "All older history loaded",
+    "retry": "Retry",
+    "load_more_error": "Could not load more items. Please try again."
   }
 }
