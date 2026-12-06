@@ -18,6 +18,10 @@ export interface MeetupDateTimeFieldProps {
   disabled?: boolean;
 }
 
+const pad = (n: number) => String(n).padStart(2, '0');
+const toDateInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
 function combine(datePart: Date, timePart: Date): Date {
   const d = new Date(datePart);
   d.setHours(timePart.getHours(), timePart.getMinutes(), 0, 0);
@@ -34,7 +38,51 @@ export function MeetupDateTimeField({ label, value, onChange, minimumDate, error
     <View style={styles.container}>
       <Text style={[styles.label, { color: colors.subtext }]}>{label}</Text>
 
-      {Platform.OS === 'ios' ? (
+      {Platform.OS === 'web' ? (
+        // Web: @expo/ui DateTimePicker không hỗ trợ → giữ nguyên giao diện nút như Android,
+        // phủ ô input ngày/giờ trong suốt của trình duyệt lên trên để bấm là mở lịch/đồng hồ
+        <View style={styles.row}>
+          <View style={[styles.webSlot, styles.flex]}>
+            <Button label={formatMeetupDate(value, locale)} icon={CalendarDays} variant="secondary" disabled={disabled} style={styles.flex} />
+            <input
+              type="date"
+              value={toDateInput(value)}
+              min={toDateInput(minimumDate)}
+              disabled={disabled}
+              aria-label={label}
+              data-testid="meetup-date-input"
+              onClick={openNativePicker}
+              onChange={(e) => {
+                const [y, m, d] = e.target.value.split('-').map(Number);
+                if (!y || !m || !d) return;
+                const next = new Date(value);
+                next.setFullYear(y, m - 1, d);
+                onChange(next);
+              }}
+              style={webOverlayStyle(disabled)}
+            />
+          </View>
+          <View style={styles.webSlot}>
+            <Button label={formatMeetupTime(value, locale)} icon={Clock} variant="secondary" disabled={disabled} />
+            <input
+              type="time"
+              value={toTimeInput(value)}
+              disabled={disabled}
+              aria-label={label}
+              data-testid="meetup-time-input"
+              onClick={openNativePicker}
+              onChange={(e) => {
+                const [h, min] = e.target.value.split(':').map(Number);
+                if (Number.isNaN(h) || Number.isNaN(min)) return;
+                const next = new Date(value);
+                next.setHours(h, min, 0, 0);
+                onChange(next);
+              }}
+              style={webOverlayStyle(disabled)}
+            />
+          </View>
+        </View>
+      ) : Platform.OS === 'ios' ? (
         <View style={styles.row}>
           <DateTimePicker
             value={value}
@@ -99,10 +147,33 @@ export function MeetupDateTimeField({ label, value, onChange, minimumDate, error
   );
 }
 
+/** Mở hộp chọn của trình duyệt khi bấm bất kỳ đâu trên ô (Chrome chỉ mở khi bấm đúng biểu tượng) */
+function openNativePicker(e: { currentTarget: HTMLInputElement }) {
+  try {
+    e.currentTarget.showPicker?.();
+  } catch {
+    // Trình duyệt cũ không có showPicker → vẫn focus vào ô để gõ
+  }
+}
+
+const webOverlayStyle = (disabled?: boolean) =>
+  ({
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    opacity: 0,
+    border: 'none',
+    padding: 0,
+    margin: 0,
+    cursor: disabled ? 'not-allowed' : 'pointer',
+  }) as const;
+
 const styles = StyleSheet.create({
   container: { gap: spacing.xs, alignSelf: 'stretch' },
   label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   flex: { flex: 1 },
+  webSlot: { position: 'relative' },
   helper: { fontSize: fontSize.xs },
 });

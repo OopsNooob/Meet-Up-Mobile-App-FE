@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Ban, CheckCircle2, LogOut, Mail, MapPinOff, Pencil, XCircle } from 'lucide-react-native';
+import { Ban, Camera, CheckCircle2, LogOut, Mail, MapPinOff, Pencil, XCircle } from 'lucide-react-native';
 import { Button, Card, ConfirmDialog, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
 import { ChosenPlaceCard } from '@/components/meetup/ChosenPlaceCard';
 import { InvitationResponseActions } from '@/components/meetup/InvitationResponseActions';
@@ -12,6 +12,7 @@ import { MeetupFeatureLinks } from '@/components/meetup/MeetupFeatureLinks';
 import { MeetupInfoCard } from '@/components/meetup/MeetupInfoCard';
 import { MeetupMembersSection } from '@/components/meetup/MeetupMembersSection';
 import { MeetupPreferenceSection } from '@/components/meetup/MeetupPreferenceSection';
+import { MeetupScheduleSection } from '@/components/meetup/MeetupScheduleSection';
 import { PostFinalizeLeaveModal } from '@/components/meetup/PostFinalizeLeaveModal';
 import {
   canCancelMeetup,
@@ -29,6 +30,7 @@ import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { useMeetupMembers } from '@/hooks/useMeetupMembers';
 import { useMeetupRealtime } from '@/hooks/useMeetupRealtime';
+import { useMeetupTimePoll, useNow } from '@/hooks/useMeetupTimePoll';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
@@ -41,6 +43,7 @@ import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
 import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
 import { formatMeetupDateTime, getMeetupErrorMessage } from '@/utils/meetup';
+import { getTimePollPhase } from '@/utils/timePoll';
 
 type ConfirmAction = 'cancel' | 'leave' | 'finish';
 const EMPTY_STRING_ARRAY: string[] = [];
@@ -77,6 +80,9 @@ export default function MeetupDetailScreen() {
   const applyMemberLeftRealtime = useMeetupMembershipStore((s) => s.applyMemberLeftRealtime);
 
   const { status: socketStatus, on, off } = useSocket();
+  // FE-30: bình chọn giờ (mock) — khối Giờ hẹn tách riêng với khối Địa điểm
+  const { poll: timePoll } = useMeetupTimePoll(meetupId);
+  const now = useNow(15_000);
 
   useEffect(() => {
     void hydrateSchedulingState();
@@ -274,6 +280,8 @@ export default function MeetupDetailScreen() {
   // FE-28: chỉ người tạo, khi meetup còn nhận thành viên
   const showInviteLink = isOrganizer && (meetup.status === 'inviting' || meetup.status === 'choosing');
   // FE-14: đã chốt/kết thúc → dẫn đường + lưu yêu thích (chú ý giữ địa điểm hiển thị ngay cả khi đã rời sau chốt)
+  const timePollPhase = timePoll ? getTimePollPhase(timePoll, now) : null;
+  const timeSelecting = timePollPhase === 'voting' || timePollPhase === 'awaiting_host';
   const showChosenPlace =
     (meetup.status === 'selected' || meetup.status === 'finished') &&
     (isOrganizer || myStatus === 'accepted' || selfLeft);
@@ -364,7 +372,24 @@ export default function MeetupDetailScreen() {
 
       {showChosenPlace && <ChosenPlaceCard meetup={meetup} />}
 
-      <MeetupInfoCard meetup={meetup} organizer={organizer ?? { id: meetup.organizerId, name: organizerName }} isOrganizerMe={isOrganizer} />
+      {timePoll && (
+        <MeetupScheduleSection
+          meetupId={meetup.id}
+          poll={timePoll}
+          myId={myId}
+          isOrganizer={isOrganizer}
+          canParticipate={isOrganizer || myStatus === 'accepted'}
+          active={active}
+          now={now}
+        />
+      )}
+
+      <MeetupInfoCard
+        meetup={meetup}
+        organizer={organizer ?? { id: meetup.organizerId, name: organizerName }}
+        isOrganizerMe={isOrganizer}
+        scheduleText={timeSelecting ? t(`time_poll.phase.${timePollPhase}`) : undefined}
+      />
 
       <MeetupMembersSection
         members={members}
@@ -379,6 +404,17 @@ export default function MeetupDetailScreen() {
       {showInviteLink && <InviteLinkSection meetup={meetup} />}
 
       {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} />}
+      {/* FE-34: meetup đã kết thúc vẫn mở lại được album cho thành viên */}
+      {!active && meetup.status === 'finished' && (isOrganizer || myStatus === 'accepted') && (
+        <Button
+          label={t('screens.meetup_moments')}
+          icon={Camera}
+          variant="secondary"
+          fullWidth
+          onPress={() => router.push(routes.meetupMoments(meetup.id))}
+          testID="meetup-open-moments"
+        />
+      )}
 
       <ConfirmDialog
         visible={confirm === 'cancel'}

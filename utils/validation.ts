@@ -85,3 +85,51 @@ export function validateMeetupForm(
     inviteeIds: input.inviteeIds.length > 0 ? undefined : 'validation.meetup_invitees_required',
   };
 }
+
+/** FE-30 — lỗi tại từng trường của chế độ "Bình chọn giờ rảnh" */
+export interface TimePollFieldErrors {
+  /** Lỗi theo từng khung giờ (cùng thứ tự với options) */
+  options: (string | undefined)[];
+  /** Lỗi chung của danh sách (dưới 2 lựa chọn) */
+  list?: string;
+  deadline?: string;
+}
+
+export function validateTimePoll(
+  input: { options: Date[]; deadline: Date },
+  rules: { minOptionAt: Date; minOptions: number; now?: Date },
+): TimePollFieldErrors {
+  const now = rules.now ?? new Date();
+  const seen = new Map<number, number>();
+  input.options.forEach((d, idx) => {
+    const key = Math.floor(d.getTime() / 60_000);
+    if (!seen.has(key)) seen.set(key, idx);
+  });
+
+  const options = input.options.map((d, idx) => {
+    if (Number.isNaN(d.getTime())) return 'validation.meetup_time_required';
+    if (d.getTime() < rules.minOptionAt.getTime()) return 'validation.time_option_past';
+    // Báo trùng ở dòng xuất hiện sau, giữ nguyên dòng đầu tiên
+    if (seen.get(Math.floor(d.getTime() / 60_000)) !== idx) return 'validation.time_option_duplicate';
+    return undefined;
+  });
+
+  // Chỉ so hạn bình chọn với các khung giờ hợp lệ (khung đã qua đã báo lỗi riêng)
+  const valid = input.options.filter((d) => !Number.isNaN(d.getTime()) && d.getTime() >= rules.minOptionAt.getTime());
+  const earliest = valid.length ? Math.min(...valid.map((d) => d.getTime())) : NaN;
+
+  return {
+    options,
+    list: input.options.length < rules.minOptions ? 'validation.time_options_min' : undefined,
+    deadline: Number.isNaN(input.deadline.getTime())
+      ? 'validation.time_poll_deadline_required'
+      : input.deadline.getTime() <= now.getTime()
+        ? 'validation.time_poll_deadline_past'
+        : Number.isFinite(earliest) && input.deadline.getTime() >= earliest
+          ? 'validation.time_poll_deadline_after_option'
+          : undefined,
+  };
+}
+
+export const hasTimePollErrors = (errors: TimePollFieldErrors) =>
+  !!errors.list || !!errors.deadline || errors.options.some(Boolean);

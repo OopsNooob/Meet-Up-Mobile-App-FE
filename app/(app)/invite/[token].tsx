@@ -137,8 +137,22 @@ export default function MeetupInviteScreen() {
         </Text>
         <View style={styles.row}>
           <CalendarClock size={iconSize.sm} color={colors.subtext} />
-          <Text style={{ color: colors.text }}>{formatMeetupDateTime(data.scheduledAt, i18n.language)}</Text>
+          <Text style={{ color: colors.text }}>
+            {data.timeSelection?.status === 'selecting'
+              ? t('time_poll.phase.voting')
+              : formatMeetupDateTime(data.scheduledAt, i18n.language)}
+          </Text>
         </View>
+        {data.timeSelection?.status === 'selecting' && (
+          <Text style={[styles.note, { color: colors.subtext }]}>
+            {t(
+              new Date(data.timeSelection.voteDeadlineAt).getTime() > openedAt
+                ? 'time_poll.invite.selecting_until'
+                : 'time_poll.invite.selecting_closed',
+              { time: formatMeetupDateTime(data.timeSelection.voteDeadlineAt, i18n.language) },
+            )}
+          </Text>
+        )}
         <View style={styles.row}>
           <Clock size={iconSize.sm} color={expired ? colors.danger : colors.subtext} />
           <Text style={{ color: expired ? colors.danger : colors.subtext }}>
@@ -177,6 +191,7 @@ const styles = StyleSheet.create({
   kicker: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, textTransform: 'uppercase' },
   title: { fontSize: fontSize.xl, fontWeight: fontWeight.bold },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  note: { fontSize: fontSize.sm },
   footer: { flexDirection: 'row', gap: spacing.sm },
   flex: { flex: 1 },
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },

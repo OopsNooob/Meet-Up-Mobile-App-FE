@@ -8,6 +8,8 @@ export type PlaceExplanationParams = { placeId: string; placeName?: string };
 export type MeetupInviteRouteParams = { token: string };
 /** FE-29: QR kết bạn — mã cố định (handle) hoặc QR tạm (token), đúng một trong hai */
 export type FriendAddParams = { handle?: string; token?: string };
+/** FE-34/35: chi tiết một bài Khoảnh khắc */
+export type MomentPostRouteParams = { postId: string };
 
 export const routes = {
   login: '/login',
@@ -16,6 +18,8 @@ export const routes = {
   tabMap: '/',
   tabMeetups: '/meetups',
   tabFriends: '/friends',
+  /** FE-35: Bảng tin Khoảnh khắc */
+  tabFeed: '/feed',
   tabProfile: '/profile',
 
   profileEdit: '/profile/edit',
@@ -38,6 +42,13 @@ export const routes = {
     pathname: '/meetup/[meetupId]/moments-media',
     params: { meetupId },
   }),
+  /** FE-30: bình chọn giờ rảnh + host chốt giờ */
+  meetupTimePoll: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/time-poll', params: { meetupId } }),
+  /** FE-34: album Khoảnh khắc riêng của meetup */
+  meetupMoments: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/moments', params: { meetupId } }),
+  meetupMomentCreate: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/moments/new', params: { meetupId } }),
+  /** FE-34/35: chi tiết bài (ảnh, bình luận) — cũng là đích của link chia sẻ bài */
+  momentPost: (postId: string) => ({ pathname: '/moment/[postId]', params: { postId } }),
   directChat: (peerId: string, peerName?: string) => ({
     pathname: '/chat/[peerId]',
     params: peerName ? { peerId, peerName } : { peerId },
@@ -83,6 +94,8 @@ export const deepLinks = {
   /** FE-29: nội dung mã QR kết bạn → mở app/(app)/friend/add.tsx */
   friendAdd: (target: { handle: string } | { token: string }) =>
     Linking.createURL('/friend/add', { queryParams: target }),
+  /** FE-35: link chia sẻ bài — người nhận mở theo đúng quyền xem của mình */
+  momentPost: (postId: string) => Linking.createURL(`/moment/${encodeURIComponent(postId)}`),
   locationSettings: () => Linking.createURL('/settings/location'),
   nearbySettings: () => Linking.createURL('/settings/nearby'),
 };

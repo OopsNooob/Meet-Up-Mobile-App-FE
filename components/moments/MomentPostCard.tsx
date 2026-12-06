@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   FlatList,
   StyleSheet,
@@ -11,13 +11,19 @@ import { Image } from 'expo-image';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Film,
   Globe2,
   Heart,
   Image as ImageIcon,
   Lock,
   MessageCircle,
+  MoreHorizontal,
+  Share2,
   Sparkles,
+  Trash2,
+  Users,
 } from 'lucide-react-native';
 import { Avatar, Badge, Card } from '@/components/common';
 import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
@@ -34,6 +40,14 @@ export interface MomentPostCardProps {
   onMarkReadyMedia?: (postId: string, mediaId: string) => void;
   onTogglePlaybackError?: (postId: string, mediaId: string) => void;
   onOpenMedia: (post: MomentPost, media: MomentMediaItem) => void;
+  /** FE-34/35: dòng ngữ cảnh (tên meetup với thành viên; "từ buổi gặp của bạn bè" với người ngoài meetup) */
+  contextLabel?: string;
+  /** FE-35: mở chi tiết bình luận */
+  onPressComments?: (post: MomentPost) => void;
+  /** FE-35: chia sẻ link bài */
+  onShare?: (post: MomentPost) => void;
+  /** FE-34: chỉ truyền khi người xem là tác giả → hiện menu Xóa bài */
+  onDelete?: (post: MomentPost) => void;
 }
 
 export function MomentPostCard({
@@ -43,14 +57,28 @@ export function MomentPostCard({
   onMarkReadyMedia,
   onTogglePlaybackError,
   onOpenMedia,
+  contextLabel,
+  onPressComments,
+  onShare,
+  onDelete,
 }: MomentPostCardProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const { width: screenWidth } = useWindowDimensions();
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const listRef = useRef<FlatList<MomentMediaItem>>(null);
 
   // Inner Locket card width: screen horizontal padding (16 * 2) + card internal padding (12 * 2)
-  const frameWidth = Math.max(220, screenWidth - spacing.lg * 2 - spacing.md * 2);
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  // Bề rộng thật của khung media (đo bằng onLayout) — tránh lệch khi màn rộng (web/tablet)
+  const frameWidth = measuredWidth ?? Math.max(220, screenWidth - spacing.lg * 2 - spacing.md * 2);
+
+  const goToSlide = (idx: number) => {
+    const next = Math.max(0, Math.min(post.media.length - 1, idx));
+    listRef.current?.scrollToOffset({ offset: next * frameWidth, animated: true });
+    setActiveSlideIndex(next);
+  };
 
   const handleLike = useSinglePress(() => onToggleLike(post.id), 250);
   const createdTimeLabel = formatMeetupTime(new Date(post.createdAt), i18n.language);
@@ -83,20 +111,70 @@ export function MomentPostCard({
               : t('moments.visibility.meetup_only_short')
           }
         />
+        {onDelete && (
+          <TouchableOpacity
+            onPress={() => setMenuOpen((v) => !v)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={t('moments.post.menu_label')}
+            accessibilityState={{ expanded: menuOpen }}
+            style={styles.moreBtn}
+            testID={`moment-menu-${post.id}`}
+          >
+            <MoreHorizontal size={20} color={colors.subtext} />
+          </TouchableOpacity>
+        )}
       </View>
+
+      {menuOpen && onDelete && (
+        <View style={[styles.menu, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={() => {
+              setMenuOpen(false);
+              onDelete(post);
+            }}
+            accessibilityRole="button"
+            testID={`moment-delete-${post.id}`}
+          >
+            <Trash2 size={16} color={colors.danger} />
+            <Text style={[styles.menuText, { color: colors.danger }]}>{t('moments.post.delete')}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {contextLabel && (
+        <View style={styles.contextRow}>
+          <Users size={12} color={colors.subtext} />
+          <Text style={[styles.contextText, { color: colors.subtext }]} numberOfLines={1}>
+            {contextLabel}
+          </Text>
+        </View>
+      )}
 
       {/* Square Locket Carousel Frame (Mixed Photos + Videos) */}
       {post.media.length > 0 && (
-        <View style={styles.mediaWrapper}>
+        <View
+          style={styles.mediaWrapper}
+          onLayout={(e) => {
+            const w = Math.round(e.nativeEvent.layout.width);
+            if (w > 0 && w !== measuredWidth) setMeasuredWidth(w);
+          }}
+        >
+          <View>
           <FlatList
+            ref={listRef}
             data={post.media}
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             keyExtractor={(m) => m.id}
-            onMomentumScrollEnd={(e) => {
+            // onScroll thay cho onMomentumScrollEnd: web không phát sự kiện momentum
+            scrollEventThrottle={64}
+            onScroll={(e) => {
               const idx = Math.round(e.nativeEvent.contentOffset.x / frameWidth);
-              setActiveSlideIndex(Math.max(0, Math.min(post.media.length - 1, idx)));
+              const clamped = Math.max(0, Math.min(post.media.length - 1, idx));
+              if (clamped !== activeSlideIndex) setActiveSlideIndex(clamped);
             }}
             renderItem={({ item, index }) => (
               <View style={{ width: frameWidth }}>
@@ -135,13 +213,42 @@ export function MomentPostCard({
               </View>
             )}
           />
+          {/* Nút chuyển ảnh: web/chuột không vuốt ngang được */}
+          {post.media.length > 1 && activeSlideIndex > 0 && (
+            <TouchableOpacity
+              style={[styles.navBtn, styles.navLeft]}
+              onPress={() => goToSlide(activeSlideIndex - 1)}
+              accessibilityRole="button"
+              accessibilityLabel={t('moments.card.prev_media')}
+              hitSlop={8}
+            >
+              <ChevronLeft size={20} color="#ffffff" />
+            </TouchableOpacity>
+          )}
+          {post.media.length > 1 && activeSlideIndex < post.media.length - 1 && (
+            <TouchableOpacity
+              style={[styles.navBtn, styles.navRight]}
+              onPress={() => goToSlide(activeSlideIndex + 1)}
+              accessibilityRole="button"
+              accessibilityLabel={t('moments.card.next_media')}
+              hitSlop={8}
+            >
+              <ChevronRight size={20} color="#ffffff" />
+            </TouchableOpacity>
+          )}
+          </View>
 
           {post.media.length > 1 && (
             <View style={styles.carouselFooter}>
               <View style={styles.dotsRow}>
                 {post.media.map((m, idx) => (
-                  <View
+                  <TouchableOpacity
                     key={m.id}
+                    onPress={() => goToSlide(idx)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('moments.card.go_to_media', { n: idx + 1, total: post.media.length })}
+                    accessibilityState={{ selected: idx === activeSlideIndex }}
                     style={[
                       styles.dot,
                       {
@@ -162,7 +269,7 @@ export function MomentPostCard({
 
       {/* Caption Overlay / Pill */}
       {post.caption.length > 0 && (
-        <View style={[styles.captionPill, { backgroundColor: colors.surfaceAlt }]}>
+        <View style={styles.captionPill}>
           <Text style={[styles.captionText, { color: colors.text }]}>
             {post.caption.startsWith('moments.sample.') ? t(post.caption) : post.caption}
           </Text>
@@ -197,7 +304,11 @@ export function MomentPostCard({
           </Text>
         </TouchableOpacity>
 
-        <View
+        <TouchableOpacity
+          disabled={!onPressComments}
+          onPress={() => onPressComments?.(post)}
+          accessibilityRole="button"
+          accessibilityLabel={t('moments.post.comments_label', { count: post.commentCount })}
           style={[
             styles.reactionBtn,
             { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
@@ -207,7 +318,22 @@ export function MomentPostCard({
           <Text style={[styles.reactionText, { color: colors.text }]}>
             {post.commentCount}
           </Text>
-        </View>
+        </TouchableOpacity>
+
+        {onShare && (
+          <TouchableOpacity
+            onPress={() => onShare(post)}
+            accessibilityRole="button"
+            accessibilityLabel={t('moments.post.share')}
+            style={[
+              styles.reactionBtn,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            ]}
+            testID={`moment-share-${post.id}`}
+          >
+            <Share2 size={15} color={colors.subtext} />
+          </TouchableOpacity>
+        )}
 
         {hasVideo && (
           <View style={styles.videoMetaChip}>
@@ -291,6 +417,38 @@ const styles = StyleSheet.create({
   authorMeta: {
     flex: 1,
   },
+  moreBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menu: {
+    alignSelf: 'flex-end',
+    borderWidth: 1,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+  },
+  menuText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
+  contextRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  contextText: {
+    flex: 1,
+    fontSize: fontSize.xs,
+  },
   authorName: {
     fontSize: fontSize.md,
     fontWeight: fontWeight.bold,
@@ -325,6 +483,19 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
   },
+  navBtn: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navLeft: { left: spacing.sm },
+  navRight: { right: spacing.sm },
   carouselFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -345,10 +516,9 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
   },
+  // Caption là chữ thường của bài (không nền/khung) để không bị nhầm với ô nhập bình luận
   captionPill: {
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xxs,
   },
   captionText: {
     fontSize: fontSize.md,

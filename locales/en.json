@@ -44,13 +44,20 @@
     "meetup_time_too_soon": "Meetup time must be at least {{minutes}} minutes from now",
     "meetup_place_type_required": "Please choose a place type",
     "meetup_radius_required": "Please choose a search radius",
-    "meetup_invitees_required": "Please invite at least 1 friend"
+    "meetup_invitees_required": "Please invite at least 1 friend",
+    "time_option_past": "This time has passed or is too soon (at least 10 minutes from now)",
+    "time_option_duplicate": "Same as another time option",
+    "time_options_min": "Add at least {{min}} time options",
+    "time_poll_deadline_required": "Choose a poll deadline",
+    "time_poll_deadline_past": "The poll deadline must be in the future",
+    "time_poll_deadline_after_option": "The poll deadline must be before the earliest time option"
   },
   "tabs": {
     "map": "Map",
     "meetups": "Meetups",
     "friends": "Friends",
-    "profile": "Profile"
+    "profile": "Profile",
+    "feed": "Feed"
   },
   "meetup": {
     "create": "Create Meetup",
@@ -1075,7 +1082,11 @@
     "friend_scan": "Scan QR code",
     "friend_add": "Add friend via QR",
     "meetup_invite": "Meetup invitation",
-    "meetup_moments_media": "Moments (Photos & Video)"
+    "meetup_moments_media": "Moments (Photos & Video)",
+    "meetup_time_poll": "Time poll",
+    "meetup_moments": "Moments",
+    "moment_create": "New moment",
+    "moment_post": "Post"
   },
   "profile": {
     "dark_mode": "Dark mode",
@@ -1840,7 +1851,14 @@
       "post_2_caption": "Video clip is currently processing on the server after our meetup 🎬",
       "post_3_caption": "Everyone arrived right on time — love the atmosphere here!",
       "post_4_caption": "Quick group snapshot before heading to the next stop.",
-      "post_5_caption": "Wrapped up an awesome meetup — see everyone next week!"
+      "post_5_caption": "Wrapped up an awesome meetup — see everyone next week!",
+      "friend_post_1_caption": "Hot pot after our evening hike, so full! 🍲",
+      "friend_post_2_caption": "Group-only photo, meetup members only.",
+      "friend_post_3_caption": "Book café today, so calm and cozy.",
+      "friend_post_4_caption": "Riverside sunset after the meetup 🌅",
+      "comment_1": "So pretty!",
+      "comment_2": "Invite me next time 😆",
+      "comment_3": "Where is this place?"
     },
     "header": {
       "banner_title": "Moments with Video & Mixed Media",
@@ -1888,11 +1906,16 @@
       "meetup_only": "Meetup members only",
       "meetup_and_friends": "Members & my friends",
       "meetup_only_short": "Meetup only",
-      "friends_short": "Meetup & Friends"
+      "friends_short": "Meetup & Friends",
+      "meetup_only_desc": "Only people who joined this meetup can see the post.",
+      "meetup_and_friends_desc": "Also your friends in the Feed — they will not see private meetup details."
     },
     "card": {
       "photo_tag": "Photo",
-      "video_mixed_badge": "Includes video"
+      "video_mixed_badge": "Includes video",
+      "prev_media": "Previous photo/video",
+      "next_media": "Next photo/video",
+      "go_to_media": "Show item {{n}} of {{total}}"
     },
     "feed": {
       "title": "Moments Feed ({{count}})",
@@ -1919,7 +1942,68 @@
       "sim_playback_error": "Simulate video playback error",
       "finish_processing_btn": "Finish processing now",
       "trigger_playback_error_btn": "Test playback error",
-      "clear_playback_error_btn": "Restore playback"
+      "clear_playback_error_btn": "Restore playback",
+      "sim_load_error": "Simulate network error (album/feed load, comments)",
+      "clear_album": "Empty the album (testing)",
+      "friend_hide_post": "Friend makes post members-only",
+      "friend_delete_post": "Friend deletes post",
+      "open_shared_link": "Open shared post link",
+      "open_deleted_link": "Open deleted post link"
+    },
+    "album": {
+      "compose": "Post a moment",
+      "loading": "Loading album…",
+      "empty_title": "No moments yet",
+      "empty_description": "Post the first text or photo to keep memories of this meetup.",
+      "load_failed_title": "Could not load the album",
+      "load_failed_message": "Check your connection and try again. Posted moments are not lost.",
+      "no_access_title": "You can no longer view this album",
+      "no_access_description": "The album is only for members who joined the meetup. You may have left or been removed.",
+      "privacy_hint": "Private meetup album — only members see it, except posts the author shares with friends.",
+      "open_from_history": "View moments"
+    },
+    "compose": {
+      "caption_label": "Post text",
+      "caption_placeholder": "Write a few lines about the meetup (optional if you add photos)…",
+      "empty_hint": "Write something or pick at least one photo to post.",
+      "partial_title": "{{count}} file(s) failed to upload",
+      "partial_message": "Your text and other files are kept. Tap Retry on each failed file, or remove it, then post again.",
+      "publish_again": "Post again"
+    },
+    "post": {
+      "menu_label": "Post options",
+      "delete": "Delete post",
+      "delete_confirm_title": "Delete this post?",
+      "delete_confirm_message": "The post and its comments will be removed for everyone, and shared links will stop working.",
+      "delete_failed": "Could not delete the post. Try again.",
+      "deleted_toast": "Post deleted",
+      "deleted_title": "This post is no longer available",
+      "deleted_description": "The author deleted this post or the link is wrong.",
+      "no_permission_title": "You do not have access to this post",
+      "no_permission_description": "The author shares this post with meetup members only, or just changed who can see it.",
+      "comments_label": "{{count}} comments",
+      "share": "Share post link"
+    },
+    "share": {
+      "message": "See this moment on MeetUp: {{link}}"
+    },
+    "comments": {
+      "title": "Comments ({{count}})",
+      "empty": "No comments yet. Be the first!",
+      "placeholder": "Write a comment…",
+      "send": "Send comment",
+      "sending": "Sending…",
+      "failed": "Failed to send — check your connection"
+    },
+    "newsfeed": {
+      "privacy_hint": "Posts from your meetups and posts your friends share with friends.",
+      "empty_title": "Your feed is empty",
+      "empty_description": "Join meetups and post moments to see them here.",
+      "load_failed_title": "Could not load the feed",
+      "load_failed_message": "Check your connection and pull to retry.",
+      "context_meetup": "In meetup: {{title}}",
+      "context_friend": "From one of {{name}}'s meetups",
+      "go_feed": "Back to Feed"
     }
   },
   "pagination": {
@@ -1932,5 +2016,105 @@
     "all_older_loaded": "All older history loaded",
     "retry": "Retry",
     "load_more_error": "Could not load more items. Please try again."
+  },
+  "time_poll": {
+    "timezone_note": "Times in {{tz}}",
+    "load_failed": "Could not load the time poll",
+    "no_poll_title": "This meetup has a fixed time",
+    "no_poll_description": "This meetup does not use a time poll. The meetup time is shown on the detail screen.",
+    "inactive_title": "This meetup is no longer active",
+    "not_member_title": "Join the meetup to vote on times",
+    "not_member_message": "Accept the invitation to mark the times you can make.",
+    "expired_unsaved_title": "The time poll has closed",
+    "expired_unsaved_message": "Voting closed at {{time}}. Your unsaved choices were not counted — the list below shows what you saved before.",
+    "waiting_host_message": "Voting has closed. The host will pick the official time and you will see it here.",
+    "all_past_title": "All time options have passed",
+    "all_past_message": "There is no future time left to pick. Edit the meetup time to set a new one.",
+    "host_pick_title": "Pick one time",
+    "host_pick_message": "Vote counts are for reference only. Only future times can be picked.",
+    "finalized_title": "Meetup time confirmed",
+    "finalized_message": "The host can tap Find places to get suggestions for this time.",
+    "join_anyway_note": "Availability only helps the host decide — you can still join even if you pick no time or the host picks another one.",
+    "responders": "{{count}} people responded",
+    "form": {
+      "mode_label": "How to set the time",
+      "mode_fixed": "Set one time now",
+      "mode_poll": "Poll for free times",
+      "mode_fixed_hint": "You set the time now and can look for places as soon as the meetup is ready.",
+      "mode_poll_hint": "Offer 2 or more times and members mark the ones they can make. After the deadline you pick one, then look for places.",
+      "options_label": "Time options",
+      "option_n": "Option {{n}}",
+      "remove_option": "Remove option {{n}}",
+      "add_option": "Add a time ({{count}}/{{max}})",
+      "deadline_label": "Time poll deadline",
+      "deadline_hint": "Only for choosing the time — separate from the invitation and place-vote deadlines. Must be before the earliest option."
+    },
+    "phase": {
+      "voting": "Choosing time",
+      "awaiting_host": "Waiting for host to pick",
+      "finalized": "Time confirmed"
+    },
+    "section": {
+      "title": "Meetup time",
+      "options_count": "{{count}} time options in the poll",
+      "deadline_until": "Poll closes: {{time}} ({{tz}})",
+      "deadline_passed": "Poll closed at {{time}} ({{tz}})",
+      "my_count": "You picked {{count}} time(s)",
+      "my_none": "You have not responded — you can still join",
+      "place_after_time": "Confirm the meetup time to look for places.",
+      "waiting_host": "Waiting for the host to pick the official time."
+    },
+    "action": {
+      "vote": "Vote on free times",
+      "finalize": "Confirm time",
+      "view_results": "View poll results",
+      "save": "Save choices",
+      "clear_all": "Clear all"
+    },
+    "option": {
+      "chosen": "✓ Confirmed time",
+      "past": "Passed",
+      "mine": "✓ You can make it",
+      "votes": "{{count}} can make it"
+    },
+    "save_status": {
+      "saving": "Saving…",
+      "unsaved": "Unsaved changes",
+      "saved": "Choices saved",
+      "saved_at": "Saved at {{time}}"
+    },
+    "confirm": {
+      "title": "Confirm meetup time?",
+      "message": "Official time: {{time}} ({{count}} can make it). After confirming, members can no longer vote on times."
+    },
+    "card": {
+      "voting_until": "Choosing time · closes {{time}}",
+      "awaiting_host": "Waiting for host to pick a time"
+    },
+    "invite": {
+      "selecting_until": "The group is voting on a time (closes {{time}}). You can join right away.",
+      "selecting_closed": "Time voting has closed — you can still join, the host will confirm the time."
+    },
+    "toast": {
+      "finalized": "Meetup time confirmed",
+      "sync_failed": "Time confirmed, but the meetup time could not be updated on the server yet. Pull to refresh later.",
+      "create_failed": "Meetup created, but the time poll could not be created."
+    },
+    "errors": {
+      "time_poll_not_found": "This meetup has no time poll.",
+      "time_poll_closed": "The poll has closed — your choices were not saved.",
+      "time_poll_not_closed": "The poll is still open, the time cannot be confirmed yet.",
+      "time_poll_finalized": "The meetup time is already confirmed.",
+      "time_option_past": "This time has passed. Pick a future time.",
+      "not_organizer": "Only the host can confirm the time.",
+      "save_failed": "Could not save. Check your connection and try again."
+    },
+    "tester": {
+      "title": "Test tools (sample data)",
+      "add_votes": "+ Sample votes",
+      "expire_now": "Close poll now",
+      "fail_next_save": "Fail next save",
+      "fail_next_save_on": "The next save will fail"
+    }
   }
 }

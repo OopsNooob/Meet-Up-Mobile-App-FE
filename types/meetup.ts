@@ -1,6 +1,7 @@
 import type { ApiError } from '@/services/apiClient';
 import type { MeetupMemberStatus, MeetupStatus } from '@/types/domain';
 import type { FriendUser } from '@/types/friend';
+import type { MeetupScheduleMode } from '@/types/timePoll';
 
 export type { MeetupMemberStatus, MeetupStatus };
 
@@ -56,6 +57,12 @@ export interface MeetupFormValues {
   placeType: string | null;
   searchRadiusM: number;
   inviteeIds: string[];
+  /** FE-30 (chỉ khi tạo): 'fixed' = hẹn ngay một giờ, 'poll' = bình chọn giờ rảnh */
+  scheduleMode?: MeetupScheduleMode;
+  /** FE-30: các khung giờ đưa ra bình chọn (≥ 2) */
+  timeOptions?: Date[];
+  /** FE-30: hạn bình chọn giờ — trước khung giờ sớm nhất */
+  timePollDeadline?: Date;
 }
 
 export const MEETUP_ERROR_CODES = [
