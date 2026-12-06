@@ -13,10 +13,23 @@ import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Button } from '@/components/common/Button';
 import { radius, spacing } from '@/theme';
-import type { OpeningFilterMode, WeatherPolicy } from '@/types/recommendation';
+import type {
+  OpeningFilterMode,
+  RecommendationCategoryMode,
+  WeatherPolicy,
+} from '@/types/recommendation';
+import type { LegacyRecommendationCategory } from '@/types/api';
 import type { SortOption } from '@/store/useRecommendationStore';
 
 export type { SortOption };
+
+const LEGACY_CATEGORIES: { id: LegacyRecommendationCategory; labelKey: string }[] = [
+  { id: 'restaurant', labelKey: 'fe2.recommendation.category_restaurant' },
+  { id: 'cafe', labelKey: 'fe2.recommendation.category_cafe' },
+  { id: 'movie_theater', labelKey: 'fe2.recommendation.category_movie_theater' },
+  { id: 'park', labelKey: 'fe2.recommendation.category_park' },
+  { id: 'bar', labelKey: 'fe2.recommendation.category_bar' },
+];
 
 interface FilterSortModalProps {
   visible: boolean;
@@ -27,6 +40,11 @@ interface FilterSortModalProps {
   onSelectOpeningFilter: (mode: OpeningFilterMode) => void;
   weatherPolicy: WeatherPolicy;
   onSelectWeatherPolicy: (policy: WeatherPolicy) => void;
+  showCategoryMode?: boolean;
+  categoryMode?: RecommendationCategoryMode;
+  onSelectCategoryMode?: (mode: RecommendationCategoryMode) => void;
+  selectedLegacyCategories?: LegacyRecommendationCategory[];
+  onToggleLegacyCategory?: (category: LegacyRecommendationCategory) => void;
   onReset: () => void;
 }
 
@@ -39,6 +57,11 @@ export function FilterSortModal({
   onSelectOpeningFilter,
   weatherPolicy,
   onSelectWeatherPolicy,
+  showCategoryMode = false,
+  categoryMode = 'group_preferences',
+  onSelectCategoryMode,
+  selectedLegacyCategories = ['cafe'],
+  onToggleLegacyCategory,
   onReset,
 }: FilterSortModalProps) {
   const { t } = useTranslation();
@@ -192,6 +215,40 @@ export function FilterSortModal({
           borderColor: colors.primary,
           backgroundColor: colors.primary,
         },
+        legacyWrap: {
+          marginTop: 8,
+          gap: 6,
+        },
+        legacyHint: {
+          fontSize: 12,
+          color: colors.subtext,
+        },
+        legacyChipsRow: {
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+        },
+        legacyChip: {
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: radius.pill,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surfaceAlt,
+        },
+        legacyChipActive: {
+          borderColor: colors.primary,
+          backgroundColor: colors.primaryLight,
+        },
+        legacyChipText: {
+          fontSize: 12,
+          fontWeight: '600',
+          color: colors.subtext,
+        },
+        legacyChipTextActive: {
+          color: colors.primary,
+          fontWeight: '700',
+        },
         footer: {
           flexDirection: 'row',
           paddingHorizontal: spacing.lg,
@@ -223,6 +280,84 @@ export function FilterSortModal({
           </View>
 
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+            {/* Category Source Mode (Organizer: Group Preferences vs Legacy 1-3 Categories) */}
+            {showCategoryMode && onSelectCategoryMode && (
+              <View>
+                <Text style={styles.sectionTitle}>
+                  {t('fe2.recommendation.category_mode_title')}
+                </Text>
+                <View style={styles.group}>
+                  {(
+                    [
+                      {
+                        id: 'group_preferences' as RecommendationCategoryMode,
+                        titleKey: 'fe2.recommendation.category_mode_group',
+                        subKey: 'fe2.recommendation.category_mode_group_sub',
+                      },
+                      {
+                        id: 'legacy' as RecommendationCategoryMode,
+                        titleKey: 'fe2.recommendation.category_mode_legacy',
+                        subKey: 'fe2.recommendation.category_mode_legacy_sub',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const isSelected = categoryMode === opt.id;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        style={[styles.optionItem, isSelected && styles.optionItemSelected]}
+                        onPress={() => onSelectCategoryMode(opt.id)}
+                      >
+                        <View style={styles.optionTextWrap}>
+                          <Text
+                            style={[
+                              styles.optionTitle,
+                              isSelected && styles.optionTitleSelected,
+                            ]}
+                          >
+                            {t(opt.titleKey)}
+                          </Text>
+                          <Text style={styles.optionSub}>{t(opt.subKey)}</Text>
+                        </View>
+                        <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                          {isSelected && <Check size={12} color="#fff" strokeWidth={3} />}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {categoryMode === 'legacy' && onToggleLegacyCategory && (
+                  <View style={styles.legacyWrap}>
+                    <Text style={styles.legacyHint}>
+                      {t('fe2.recommendation.category_legacy_limit_hint')}
+                    </Text>
+                    <View style={styles.legacyChipsRow}>
+                      {LEGACY_CATEGORIES.map((cat) => {
+                        const active = selectedLegacyCategories.includes(cat.id);
+                        return (
+                          <TouchableOpacity
+                            key={cat.id}
+                            style={[styles.legacyChip, active && styles.legacyChipActive]}
+                            onPress={() => onToggleLegacyCategory(cat.id)}
+                          >
+                            <Text
+                              style={[
+                                styles.legacyChipText,
+                                active && styles.legacyChipTextActive,
+                              ]}
+                            >
+                              {t(cat.labelKey)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+              </View>
+            )}
+
             {/* FE-23: Opening Filter Mode */}
             <View>
               <Text style={styles.sectionTitle}>

@@ -22,6 +22,25 @@ export type RoutingPreference = 'TRAFFIC_AWARE' | 'TRAFFIC_UNAWARE';
 
 export type WeatherPolicy = 'OFF' | 'WARN_ONLY' | 'FILTER_OUTDOOR';
 
+export type RecommendationRunStatus = 'IDLE' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+
+export type RecommendationCategoryMode = 'group_preferences' | 'legacy';
+
+export interface RecommendationSearchRadiusInfo {
+  searchPolicyVersion: string;
+  initialSearchRadiusMeters: number;
+  effectiveSearchRadiusMeters?: number;
+  radiusExpansionCount?: number;
+}
+
+export interface PlaceWeatherWarning {
+  code: 'POSSIBLE_RAIN';
+  forecastWindow: {
+    startsAt: string;
+    endsAt: string;
+  };
+}
+
 export type OutdoorExposure = 'INDOOR' | 'OUTDOOR' | 'UNKNOWN';
 
 export type RecommendationContextStatus = 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
@@ -37,6 +56,7 @@ export type RecommendationWarningCode =
   | 'WEATHER_OUT_OF_RANGE'
   | 'WEATHER_FILTER_RELAXED'
   | 'BAD_WEATHER_OUTDOOR'
+  | 'RESULT_COUNT_BELOW_REQUESTED_K'
   | 'FEWER_CANDIDATES_THAN_REQUESTED';
 
 export interface PlaceOpeningInfo {
@@ -69,6 +89,7 @@ export interface PlaceWeatherSummary {
   windSpeedKmh: number | null;
   hasWeatherWarning: boolean;
   warningCode?: 'BAD_WEATHER_OUTDOOR';
+  weatherWarning?: PlaceWeatherWarning;
 }
 
 export interface MemberEtaItem {
@@ -79,7 +100,8 @@ export interface MemberEtaItem {
   /** Thời gian di chuyển tĩnh khi không tính kẹt xe (giây) */
   staticDurationSeconds: number;
   distanceMeters: number;
-  travelMode: TravelMode;
+  /** Phương tiện riêng tư: chỉ có cho người đang xem hoặc trong mock; null với thành viên khác trên server */
+  travelMode: TravelMode | null;
   routeStatus: 'OK';
 }
 

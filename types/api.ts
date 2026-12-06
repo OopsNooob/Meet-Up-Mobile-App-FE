@@ -99,6 +99,8 @@ export interface ActivityTagResponse {
   code: string;
   displayName: string;
   isActive: boolean;
+  parentActivityTagId?: number;
+  aliases?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -284,6 +286,23 @@ export interface MeetupParticipantResponse {
   joinedAt: ISODateTime | null;
   leftAt: ISODateTime | null;
   budgetVnd?: number | null;
+  maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
+  preferences?: (MeetupPreferenceInput & { source: 'meetup_input'; updatedAt: ISODateTime })[];
+}
+
+export interface PreferenceCollectionState {
+  preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
+  preferenceRound: number;
+  activeRecommendationRunId: UUID | null;
+}
+
+export interface ReopenPreferenceCollectionRequest {
+  expectedRound: number;
+}
+
+export interface ReopenPreferenceCollectionResponse extends PreferenceCollectionState {
+  meetupId: UUID;
 }
 
 export interface MeetupSummaryResponse {
@@ -305,10 +324,12 @@ export interface MeetupSummaryResponse {
   chosenRunId: UUID | null;
   chosenById: UUID | null;
   chosenAt: ISODateTime | null;
+  preferenceCollectionStatus?: 'COLLECTING' | 'LOCKED';
+  preferenceRound?: number;
+  activeRecommendationRunId?: UUID | null;
   /**
-   * ĐỀ XUẤT cho Backend (FE-12, chưa có trong BE): run gợi ý mới nhất của meetup, để mọi thành viên xem/vote CÙNG một run.
-   * Thiếu trường này mỗi người mở Gợi ý sẽ tạo run riêng → phiếu bị chia ra nhiều run.
-   * TODO BE: xác nhận tên/kiểu trường; hiện chỉ mock trả về.
+   * Legacy/mock field; Backend v8.8 returns `activeRecommendationRunId` instead.
+   * Kept optional for backwards-compatibility until FE1 migrates `meetupService.ts`.
    */
   latestRecommendationRunId?: UUID | null;
 }
@@ -343,9 +364,13 @@ export interface MeetupPreferenceInput {
   level: PreferenceLevel;
 }
 
+export type MeetupTravelMode = 'TWO_WHEELER' | 'DRIVE';
+
 export interface SetMeetupPreferencesRequest {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;
+  maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   aiSuggestionId?: UUID;
   aiSuggestionRevision?: number;
 }
@@ -381,9 +406,19 @@ export interface SuggestMeetupPreferencesResponse {
   effectivePreferences: MeetupPreferenceInput[];
   budgetVnd: number | null;
   budgetAction: 'keep' | 'set' | 'clear';
+  maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
+  travelLimitAction?: 'keep' | 'set' | 'clear';
+  travelModeAction?: 'keep' | 'set' | 'clear';
+  /** BE v8.8 also supports `'travel_limit' | 'travel_mode'` when FE1 extends `PreferenceDraftClarification`. */
   clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
   saved: false;
-  availableTags: { activityTagId: number; tagCode: string; displayName: string }[];
+  availableTags: {
+    activityTagId: number;
+    tagCode: string;
+    displayName: string;
+    parentActivityTagId?: number;
+  }[];
   transcript?: string;
   fallbackReason?: string;
   // Present only for proposal. PUT only after explicit user review/confirmation.
@@ -400,10 +435,17 @@ export interface MeetupMemberPreferenceResponse {
   participantId: UUID;
   userId: UUID;
   budgetVnd: number | null;
+  maxTravelSeconds?: number | null;
+  travelMode?: MeetupTravelMode | null;
   hasExplicitMeetupPreference: boolean;
   tags: MeetupPreferenceTagResponse[];
 }
 
+/**
+ * NOTE (BE v8.8 privacy contract): server omits `submittedCount`, `fallbackCount`,
+ * and other participants' private preference/travel/budget fields at runtime.
+ * Kept required here until FE1 updates `types/preference.ts` & `meetupPreferenceService.ts`.
+ */
 export interface MeetupPreferenceSummaryResponse {
   meetupId: UUID;
   totalParticipants: number;
@@ -413,6 +455,8 @@ export interface MeetupPreferenceSummaryResponse {
     participantId: UUID;
     userId: UUID;
     budgetVnd: number | null;
+    maxTravelSeconds?: number | null;
+    travelMode?: MeetupTravelMode | null;
     status: ParticipantStatus;
     hasExplicitMeetupPreference: boolean;
     source: 'meetup_input' | 'profile_fallback';
@@ -455,11 +499,39 @@ export interface AcceptMeetupInviteResponse {
 export type OpeningFilter = 'ANY' | 'OPEN_AT_REQUEST_TIME' | 'OPEN_AT_SCHEDULED_TIME';
 export type ContextStatus = 'CURRENT_CONTEXT' | 'STALE_CONTEXT';
 
-export interface CreateRecommendationRunRequest {
+export type LegacyRecommendationCategory =
+  | 'restaurant'
+  | 'cafe'
+  | 'movie_theater'
+  | 'park'
+  | 'bar';
+
+interface RecommendationRunRequestBase {
   requestId?: UUID;
   topK: number;
-  filters: { categories: string[]; openingFilter: OpeningFilter; radiusMeters: number };
 }
+
+interface RecommendationRunFilters {
+  openingFilter: OpeningFilter;
+  /** Fixed for medoid search, initial radius for adaptive group search. */
+  radiusMeters: number;
+}
+
+export interface LegacyRecommendationRunRequest extends RecommendationRunRequestBase {
+  categoryMode?: never;
+  filters: RecommendationRunFilters & {
+    categories: LegacyRecommendationCategory[];
+  };
+}
+
+export interface GroupPreferenceRecommendationRunRequest extends RecommendationRunRequestBase {
+  categoryMode: 'group_preferences';
+  filters: RecommendationRunFilters & { categories?: never };
+}
+
+export type CreateRecommendationRunRequest =
+  | LegacyRecommendationRunRequest
+  | GroupPreferenceRecommendationRunRequest;
 
 export interface RecommendationRunHeaders { 'Idempotency-Key'?: UUID }
 
@@ -574,6 +646,10 @@ export interface RecommendationResultResponse {
     categories?: string[];
   };
   memberEtas: { participantId: UUID; etaSeconds: number }[];
+  weatherWarning?: {
+    code: 'POSSIBLE_RAIN';
+    forecastWindow: { startsAt: ISODateTime; endsAt: ISODateTime };
+  };
   viewerFeature: null | {
     participantId: UUID;
     matchedTags: unknown[];
@@ -588,8 +664,19 @@ export interface RecommendationResultResponse {
 export interface RecommendationRunResponse {
   id: UUID; meetupId: UUID; requestId: UUID;
   status: 'RUNNING' | 'COMPLETED' | 'FAILED';
+  preferenceRound?: number | null;
+  failureCode?: string | null;
+  /** Average-center policies only. Effective radius and count are present on completion. */
+  searchRadius?: {
+    searchPolicyVersion: string;
+    initialSearchRadiusMeters: number;
+    effectiveSearchRadiusMeters?: number;
+    radiusExpansionCount?: number;
+  };
   requestedAt: ISODateTime; scheduledAtSnapshot: ISODateTime;
   openingFilter: OpeningFilter; openingEvaluatorVersion: string;
+  providerMappingVersion?: string;
+  featureSchemaVersion?: string;
   routingPreferenceRequested: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
   routingPreferenceEffective: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
   weatherPolicyRequested: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
@@ -812,6 +899,7 @@ export interface RealtimeError { code:'UNAUTHORIZED'|'FORBIDDEN'|'INVALID_EVENT_
 export type IntegrationEventName =
   | 'MeetupCreated.v1' | 'MeetupUpdated.v1' | 'MeetupCancelled.v1'
   | 'MeetupFinished.v1' | 'MeetupMemberChanged.v1' | 'PreferenceUpdated.v1'
+  | 'PreferenceCollectionChanged.v1'
   | 'LocationUpdated.v1' | 'RecommendationReady.v1' | 'VoteUpdated.v1'
   | 'MeetupFinalized.v1' | 'MeetupInviteLinkAccepted.v1'
   | 'MeetupChatMessageCreated.v1' | 'DirectChatMessageCreated.v1';
@@ -822,7 +910,7 @@ export interface EventMetadata<T extends IntegrationEventName> {
 export interface MeetupCreatedV1 extends EventMetadata<'MeetupCreated.v1'> {
   meetupId:UUID;organizerId:UUID;inviteeIds:UUID[];
 }
-export interface MeetupLifecycleV1 extends EventMetadata<'MeetupUpdated.v1'|'MeetupCancelled.v1'|'MeetupFinished.v1'> { meetupId:UUID }
+export interface MeetupLifecycleV1 extends EventMetadata<'MeetupUpdated.v1'|'MeetupCancelled.v1'|'MeetupFinished.v1'|'PreferenceCollectionChanged.v1'> { meetupId:UUID }
 export interface MeetupMemberChangedV1 extends EventMetadata<'MeetupMemberChanged.v1'> {meetupId:UUID;userId:UUID;membershipStatus:string}
 export interface PreferenceUpdatedV1 extends EventMetadata<'PreferenceUpdated.v1'> {meetupId:UUID;participantId:UUID}
 export interface LocationUpdatedV1 extends EventMetadata<'LocationUpdated.v1'> {ownerId:UUID;meetupId?:UUID;location:{visibility:'exact'|'approximate'|'hidden'}}
