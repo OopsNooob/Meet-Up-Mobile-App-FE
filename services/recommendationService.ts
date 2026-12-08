@@ -14,6 +14,7 @@ import type {
   ISODateTime,
   MeetupDetailResponse,
   MeetupListResponse,
+  MeetupMemberPreferenceResponse,
   MeetupPageParams,
   RecommendationEventReceiptResponse,
   RecommendationPlaceDetailsResponse,
@@ -22,6 +23,7 @@ import type {
   RecordRecommendationImpressionRequest,
   ReopenPreferenceCollectionResponse,
   ReplayRecommendationRunResponse,
+  SetMeetupPreferencesRequest,
   UUID,
 } from '@/types/api';
 
@@ -56,7 +58,9 @@ export const recommendationService = {
   searchCandidates(meetupId: UUID): Promise<CandidateSearchResponse> {
     return call(async () => {
       const { data } = await apiClient.post<CandidateSearchResponse>(
-        `/meetups/${encodeURIComponent(meetupId)}/recommendations/candidates`
+        `/meetups/${encodeURIComponent(meetupId)}/recommendations/candidates`,
+        undefined,
+        { timeout: 8_000 }
       );
       return data;
     });
@@ -95,6 +99,7 @@ export const recommendationService = {
           requestId: payload.requestId ?? key,
         },
         {
+          timeout: 45_000,
           headers: {
             'Idempotency-Key': key,
           },
@@ -108,7 +113,8 @@ export const recommendationService = {
   getRun(meetupId: UUID, runId: UUID): Promise<RecommendationRunResponse> {
     return call(async () => {
       const { data } = await apiClient.get<RecommendationRunResponse>(
-        `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}`
+        `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}`,
+        { timeout: 30_000 }
       );
       return data;
     });
@@ -168,7 +174,32 @@ export const recommendationService = {
   getAiExplanations(meetupId: UUID, runId: UUID): Promise<AiExplanationListResponse> {
     return call(async () => {
       const { data } = await apiClient.get<AiExplanationListResponse>(
-        `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}/ai-explanations`
+        `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}/ai-explanations`,
+        { timeout: 30_000 }
+      );
+      return data;
+    });
+  },
+
+  /** GET /meetups/:meetupId/preferences (FE2 travelMode read) */
+  getMyMeetupPreferences(meetupId: UUID): Promise<MeetupMemberPreferenceResponse> {
+    return call(async () => {
+      const { data } = await apiClient.get<MeetupMemberPreferenceResponse>(
+        `/meetups/${encodeURIComponent(meetupId)}/preferences`
+      );
+      return data;
+    });
+  },
+
+  /** PUT /meetups/:meetupId/preferences (FE2 travelMode update, preserving tags & budget) */
+  saveMyMeetupPreferences(
+    meetupId: UUID,
+    payload: SetMeetupPreferencesRequest
+  ): Promise<MeetupMemberPreferenceResponse> {
+    return call(async () => {
+      const { data } = await apiClient.put<MeetupMemberPreferenceResponse>(
+        `/meetups/${encodeURIComponent(meetupId)}/preferences`,
+        payload
       );
       return data;
     });

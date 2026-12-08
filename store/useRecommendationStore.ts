@@ -73,7 +73,12 @@ function mapApiResultToPlaceItem(
 ): RecommendationPlaceItem {
   const warnings = (result.explanation.warnings ?? []) as RecommendationWarningCode[];
   const facts = (result.explanation.facts ?? []) as RecommendationExplanationFact[];
-  const placeId = result.recommendationPlaceId ?? result.candidate.providerPlaceId;
+  const validRecommendationPlaceId =
+    typeof result.recommendationPlaceId === 'string' &&
+    UUID_REGEX.test(result.recommendationPlaceId)
+      ? result.recommendationPlaceId
+      : null;
+  const placeId = validRecommendationPlaceId ?? result.candidate.providerPlaceId;
   const candDetail = candidateDetailsByProviderId.get(result.candidate.providerPlaceId);
 
   const probFact = facts.find((f) => f.unit === 'PROBABILITY_0_1' && typeof f.value === 'number');
@@ -81,7 +86,13 @@ function mapApiResultToPlaceItem(
   const closeEv = result.closingEvidence ?? {};
 
   // Privacy contract (BE v8.8): only read actor's own travelMode; never invent other members' vehicle
-  const callerParticipant = meetup.participants.find((p) => p.userId === viewerUserId);
+  const authUserId = useAuthStore.getState().user?.id;
+  const callerParticipant = meetup.participants.find(
+    (p) =>
+      p.userId.toLowerCase() === viewerUserId.toLowerCase() ||
+      p.id.toLowerCase() === viewerUserId.toLowerCase() ||
+      (authUserId ? p.userId.toLowerCase() === authUserId.toLowerCase() : false)
+  );
   const callerTravelMode: TravelMode = callerParticipant?.travelMode ?? 'TWO_WHEELER';
 
   const resolveMemberName = (participantId: string) =>
@@ -146,6 +157,7 @@ function mapApiResultToPlaceItem(
 
   return {
     placeId,
+    recommendationPlaceId: validRecommendationPlaceId,
     canonicalCandidateKey: result.candidate.canonicalCandidateKey,
     providerPlaceId: result.candidate.providerPlaceId,
     rank: result.rank,
@@ -1187,6 +1199,7 @@ function makeUuidLike(prefix: string): string {
 interface RecommendationState {
   // Server sync state
   activeMeetupId: string | null;
+  activeViewerUserId: string | null;
   activeMeetupDetail: MeetupDetailResponse | null;
   participantNamesById: Record<string, string>;
   meetupMembers: MeetupMemberProfile[];
@@ -1238,6 +1251,10 @@ interface RecommendationState {
   sortBy: SortOption;
 
   // Travel Mode & Traffic (FE-24)
+  myTravelMode: TravelMode | null;
+  isLoadingMyTravelMode: boolean;
+  isSavingTravelMode: boolean;
+  travelModeError: ApiError | null;
   memberTravelModes: Record<string, TravelMode>;
   requestedRoutingPreference: RoutingPreference;
   effectiveRoutingPreference: RoutingPreference;
@@ -1297,6 +1314,12 @@ interface RecommendationState {
   setCurrentViewerId: (viewerId: string) => void;
 
   // Real Backend API Actions
+  clearTravelModeError: () => void;
+  loadMyTravelModeFromServer: (meetupId: string) => Promise<void>;
+  updateMyTravelModeOnServer: (
+    meetupId: string,
+    mode: TravelMode
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
   loadRecommendationsForMeetup: (meetupId: string, runId?: string) => Promise<boolean>;
   refreshRecommendationRun: (
     meetupId: string,
@@ -1381,6 +1404,7 @@ interface RecommendationState {
 
 export const useRecommendationStore = create<RecommendationState>((set, get) => ({
   activeMeetupId: null,
+  activeViewerUserId: null,
   activeMeetupDetail: null,
   participantNamesById: {},
   meetupMembers: MOCK_MEETUP_MEMBERS,
@@ -1421,6 +1445,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   openingFilter: 'OPEN_AT_SCHEDULED_TIME',
   sortBy: 'rank',
 
+  myTravelMode: null,
+  isLoadingMyTravelMode: false,
+  isSavingTravelMode: false,
+  travelModeError: null,
   memberTravelModes: {
     u1: 'TWO_WHEELER',
     u2: 'TWO_WHEELER',
@@ -1503,6 +1531,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       const nextPlaces = state.basePlaces.map((place) => {
         const matches =
           place.placeId === payload.placeId ||
+          place.recommendationPlaceId === payload.placeId ||
           place.canonicalCandidateKey === payload.placeId ||
           place.providerPlaceId === payload.placeId;
         if (!matches) return place;
@@ -1524,7 +1553,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         (p) =>
           (payload.canonicalCandidateKey &&
             p.canonicalCandidateKey === payload.canonicalCandidateKey) ||
-          (payload.placeId && (p.placeId === payload.placeId || p.providerPlaceId === payload.placeId))
+          (payload.placeId &&
+            (p.placeId === payload.placeId ||
+              p.recommendationPlaceId === payload.placeId ||
+              p.providerPlaceId === payload.placeId))
       );
       const nextFinalizedKey =
         matched?.canonicalCandidateKey ??
@@ -1535,16 +1567,157 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       };
     }),
 
+  clearTravelModeError: () => set({ travelModeError: null }),
+
+  loadMyTravelModeFromServer: async (meetupId: string) => {
+    if (!UUID_REGEX.test(meetupId)) return;
+    set({ isLoadingMyTravelMode: true, travelModeError: null });
+    try {
+      const pref = await recommendationService.getMyMeetupPreferences(meetupId);
+      const viewerId = useAuthStore.getState().user?.id ?? get().currentViewerId;
+      const mode: TravelMode = pref.travelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
+      set((state) => ({
+        isLoadingMyTravelMode: false,
+        myTravelMode: pref.travelMode ?? 'TWO_WHEELER',
+        memberTravelModes: {
+          ...state.memberTravelModes,
+          [viewerId]: mode,
+        },
+      }));
+    } catch (err) {
+      set({
+        isLoadingMyTravelMode: false,
+        travelModeError: normalizeApiError(err),
+      });
+    }
+  },
+
+  updateMyTravelModeOnServer: async (meetupId: string, mode: TravelMode) => {
+    if (!UUID_REGEX.test(meetupId)) {
+      return { ok: false };
+    }
+    set({ isSavingTravelMode: true, travelModeError: null });
+    try {
+      const state = get();
+      const detail = state.activeMeetupDetail;
+      const expectedCollectionCycle = detail?.collectionCycle ?? state.collectionCycle ?? 1;
+      const expectedPreferenceRound = detail?.preferenceRound ?? state.preferenceRound ?? 1;
+
+      const currentPref = await recommendationService.getMyMeetupPreferences(meetupId);
+      const explicitPrefs = currentPref.hasExplicitMeetupPreference
+        ? currentPref.tags
+            .filter((tag) => tag.source === 'meetup_input')
+            .map((tag) => ({ activityTagId: tag.activityTagId, level: tag.level }))
+        : [];
+
+      const updated = await recommendationService.saveMyMeetupPreferences(meetupId, {
+        preferences: explicitPrefs,
+        budgetVnd: currentPref.budgetVnd ?? null,
+        ...(currentPref.maxTravelSeconds !== undefined
+          ? { maxTravelSeconds: currentPref.maxTravelSeconds }
+          : {}),
+        travelMode: mode,
+        expectedCollectionCycle,
+        expectedPreferenceRound,
+      });
+
+      const viewerId = updated.userId || useAuthStore.getState().user?.id || get().currentViewerId;
+      const participantEntityId = updated.participantId || get().currentViewerId;
+      const resolvedMode: TravelMode = updated.travelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
+
+      set((curr) => ({
+        isSavingTravelMode: false,
+        travelModeError: null,
+        myTravelMode: resolvedMode,
+        memberTravelModes: {
+          ...curr.memberTravelModes,
+          [viewerId]: resolvedMode,
+          ...(participantEntityId ? { [participantEntityId]: resolvedMode } : {}),
+          ...(curr.currentViewerId ? { [curr.currentViewerId]: resolvedMode } : {}),
+        },
+        activeMeetupDetail: curr.activeMeetupDetail
+          ? {
+              ...curr.activeMeetupDetail,
+              participants: curr.activeMeetupDetail.participants.map((p) =>
+                p.userId.toLowerCase() === viewerId.toLowerCase() ||
+                p.id.toLowerCase() === participantEntityId.toLowerCase()
+                  ? { ...p, travelMode: resolvedMode }
+                  : p
+              ),
+            }
+          : curr.activeMeetupDetail,
+        basePlaces: curr.basePlaces.map((place) => {
+          const prevViewer = place.viewerFeaturesByMember[curr.currentViewerId];
+          return {
+            ...place,
+            memberEtas: place.memberEtas.map((m) =>
+              m.participantId.toLowerCase() === participantEntityId.toLowerCase() ||
+              m.participantId.toLowerCase() === viewerId.toLowerCase()
+                ? { ...m, travelMode: resolvedMode }
+                : m
+            ),
+            ...(prevViewer
+              ? {
+                  viewerFeaturesByMember: {
+                    ...place.viewerFeaturesByMember,
+                    [curr.currentViewerId]: {
+                      ...prevViewer,
+                      travelMode: resolvedMode,
+                    },
+                  },
+                }
+              : {}),
+          };
+        }),
+      }));
+
+      return { ok: true };
+    } catch (err) {
+      const normalized = normalizeApiError(err);
+      set({
+        isSavingTravelMode: false,
+        travelModeError: normalized,
+      });
+      if (
+        normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_COLLECTION_CYCLE_MISMATCH' ||
+        normalized.serverCode === 'PREFERENCE_COLLECTION_CLOSED' ||
+        normalized.serverCode === 'PREFERENCE_COLLECTION_CLOSED_EARLY' ||
+        normalized.serverCode === 'PREFERENCE_DEADLINE_PASSED'
+      ) {
+        void get().loadRecommendationsForMeetup(meetupId);
+      }
+      return { ok: false, error: normalized };
+    }
+  },
+
   loadRecommendationsForMeetup: async (meetupId: string, explicitRunId?: string) => {
     const prev = get();
-    const isSameMeetup = prev.activeMeetupId === meetupId;
+    const authUserId = useAuthStore.getState().user?.id;
+    const isSameMeetup =
+      prev.activeMeetupId === meetupId &&
+      (!authUserId ||
+        prev.activeViewerUserId?.toLowerCase() === authUserId.toLowerCase());
     set({
       isApiLoading: true,
       apiError: null,
       activeMeetupId: meetupId,
+      activeViewerUserId: authUserId ?? null,
       ...(isSameMeetup
         ? {}
         : {
+            activeMeetupDetail: null,
+            runId: '',
+            lastSyncedRunId: null,
+            runStatus: 'IDLE',
+            runPreferenceRound: null,
+            runScheduleRevisionSnapshot: null,
+            runCollectionCycleSnapshot: null,
+            scheduledAtSnapshot: '',
+            currentMeetupScheduledAt: '',
+            contextStatus: 'CURRENT_CONTEXT',
+            myTravelMode: null,
+            travelModeError: null,
             basePlaces: [],
             meetupMembers: [],
             missingLocationMemberNames: [],
@@ -1597,18 +1770,25 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       // IMPORTANT (BE v8.8): Never auto-POST createRun when entering a meetup without an active run;
       // members would receive 403 and organizers would prematurely lock COLLECTING preferences.
       if (!candidateRunId) {
-        const authUserId = useAuthStore.getState().user?.id ?? state.currentViewerId;
+        const idleViewerId = authUserId ?? state.currentViewerId;
         const latestNames = get().participantNamesById;
         const { meetupMembers, missingLocationMemberNames } =
           await fetchCandidateDetailsAndMemberLocations(
             meetupId,
             meetup,
-            authUserId,
+            idleViewerId,
             latestNames,
             false
           );
+        const idleTravelMode =
+          meetup.participants.find(
+            (p) =>
+              (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
+              p.id.toLowerCase() === idleViewerId.toLowerCase()
+          )?.travelMode ?? null;
         set({
           activeMeetupId: meetupId,
+          activeViewerUserId: authUserId ?? null,
           activeMeetupDetail: meetup,
           meetupMembers,
           missingLocationMemberNames,
@@ -1632,7 +1812,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           scheduledAtSnapshot: meetup.scheduledAt ?? '',
           currentMeetupScheduledAt: meetup.scheduledAt ?? '',
           contextStatus: 'CURRENT_CONTEXT',
-          currentViewerId: authUserId,
+          myTravelMode: idleTravelMode,
+          currentViewerId: idleViewerId,
           basePlaces: [],
           votedCandidateKey: null,
           finalizedCandidateKey: null,
@@ -1674,9 +1855,18 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           )
         : [];
 
+      const callerTravelModeFromMeetup =
+        meetup.participants.find(
+          (p) =>
+            (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
+            p.id.toLowerCase() === (viewerParticipantId ?? '').toLowerCase()
+        )?.travelMode ?? null;
+
       const finalizedPlace = meetup.chosenRecommendationPlaceId
         ? mappedPlaces.find(
-            (p) => p.placeId === meetup.chosenRecommendationPlaceId
+            (p) =>
+              p.recommendationPlaceId === meetup.chosenRecommendationPlaceId ||
+              p.placeId === meetup.chosenRecommendationPlaceId
           )?.canonicalCandidateKey ?? null
         : null;
 
@@ -1684,6 +1874,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       const keepPlaceDetailsCache = get().placeDetailsRunId === run.id;
       set({
         activeMeetupId: meetupId,
+        activeViewerUserId: authUserId ?? null,
         activeMeetupDetail: meetup,
         meetupMembers,
         missingLocationMemberNames,
@@ -1713,6 +1904,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         requestedRoutingPreference: run.routingPreferenceRequested,
         effectiveRoutingPreference: run.routingPreferenceEffective,
         weatherPolicy: run.weatherPolicyEffective,
+        myTravelMode: callerTravelModeFromMeetup,
         currentViewerId: viewerParticipantId,
         basePlaces: mappedPlaces,
         finalizedCandidateKey: finalizedPlace,
@@ -2202,11 +2394,28 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       return false;
     }
 
+    const votePlaceId =
+      place.recommendationPlaceId && UUID_REGEX.test(place.recommendationPlaceId)
+        ? place.recommendationPlaceId
+        : UUID_REGEX.test(place.placeId)
+          ? place.placeId
+          : null;
+    if (!votePlaceId) {
+      set({
+        apiError: {
+          code: 'unknown',
+          status: 400,
+          serverCode: 'INVALID_INPUT',
+        },
+      });
+      return false;
+    }
+
     try {
       const res = await recommendationService.castVote(
         meetupId,
         state.runId,
-        place.placeId
+        votePlaceId
       );
       const actionType: Exclude<FeedbackActionType, 'RecommendationShown'> =
         state.votedCandidateKey ? 'VoteChanged' : 'PlaceVoted';
@@ -2246,12 +2455,29 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     const targetPlace = canonicalCandidateKey
       ? state.basePlaces.find((p) => p.canonicalCandidateKey === canonicalCandidateKey)
       : undefined;
+    const targetRecommendationPlaceId =
+      targetPlace?.recommendationPlaceId && UUID_REGEX.test(targetPlace.recommendationPlaceId)
+        ? targetPlace.recommendationPlaceId
+        : targetPlace && UUID_REGEX.test(targetPlace.placeId)
+          ? targetPlace.placeId
+          : undefined;
+
+    if (targetPlace && !targetRecommendationPlaceId) {
+      set({
+        apiError: {
+          code: 'unknown',
+          status: 400,
+          serverCode: 'INVALID_INPUT',
+        },
+      });
+      return false;
+    }
 
     try {
       const res = await recommendationService.finalizeMeetup(
         meetupId,
         state.runId,
-        targetPlace?.placeId
+        targetRecommendationPlaceId
       );
       get().recordFeedbackEvent('MeetupPlaceSelected', res.canonicalCandidateKey, rank);
       set({

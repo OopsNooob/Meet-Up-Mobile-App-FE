@@ -82,7 +82,6 @@ Notifications?.setNotificationHandler({
     const data = notification.request.content.data as Record<string, unknown> | undefined;
     if (shouldSuppressForegroundChatBanner(data)) {
       return {
-        shouldShowAlert: false,
         shouldPlaySound: false,
         shouldSetBadge: false,
         shouldShowBanner: false,
@@ -90,7 +89,6 @@ Notifications?.setNotificationHandler({
       };
     }
     return {
-      shouldShowAlert: true,
       shouldPlaySound: true,
       shouldSetBadge: true,
       shouldShowBanner: true,

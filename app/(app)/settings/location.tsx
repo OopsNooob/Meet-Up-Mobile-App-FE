@@ -62,8 +62,27 @@ export default function LocationSettingsScreen() {
   const { state: friendsState, friends: loadedFriends } = useFriends();
 
   const [friendModalVisible, setFriendModalVisible] = useState(false);
-  const [selectedExpiryHours, setSelectedExpiryHours] = useState<number>(0);
+  const [manualExpiryChoice, setManualExpiryChoice] = useState<{
+    expiresAt: string | null;
+    hours: number;
+  } | null>(null);
   const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const selectedExpiryHours = useMemo(() => {
+    if (!settings.sharingExpiresAt) return 0;
+    if (
+      manualExpiryChoice &&
+      manualExpiryChoice.expiresAt === settings.sharingExpiresAt
+    ) {
+      return manualExpiryChoice.hours;
+    }
+    const baseMs = settings.updatedAt
+      ? new Date(settings.updatedAt).getTime()
+      : new Date(settings.sharingExpiresAt).getTime();
+    const durationHours =
+      (new Date(settings.sharingExpiresAt).getTime() - baseMs) / 3600_000;
+    return [1, 4, 8, 24].find((h) => Math.abs(durationHours - h) <= 0.5) ?? 0;
+  }, [settings.sharingExpiresAt, settings.updatedAt, manualExpiryChoice]);
 
   useEffect(() => {
     return () => {
@@ -136,7 +155,7 @@ export default function LocationSettingsScreen() {
 
   const handleMasterToggle = async (val: boolean) => {
     if (!val) {
-      setSelectedExpiryHours(0);
+      setManualExpiryChoice({ expiresAt: null, hours: 0 });
       const ok = await savePrivacySettingsToServer({
         sharingMode: 'off',
         sharingExpiresAt: null,
@@ -185,9 +204,9 @@ export default function LocationSettingsScreen() {
   ];
 
   const handleSelectExpiry = useSinglePress(async (hours: number) => {
-    setSelectedExpiryHours(hours);
     const nextExpiresAt =
       hours === 0 ? null : new Date(Date.now() + hours * 3600 * 1000).toISOString();
+    setManualExpiryChoice({ expiresAt: nextExpiresAt, hours });
     const ok = await savePrivacySettingsToServer({ sharingExpiresAt: nextExpiresAt });
     if (ok) showSavedFeedback();
   }, 400);
@@ -458,6 +477,31 @@ export default function LocationSettingsScreen() {
               })}
             </View>
           )}
+
+          {/* === Hiển thị marker trực tiếp trên bản đồ bạn bè (Decision A3) === */}
+          {isSharingActive &&
+            permission === 'granted' &&
+            (settings.sharingMode === 'friends' ||
+              settings.sharingMode === 'selected_friends') && (
+              <View style={styles.card}>
+                <View style={styles.row}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.label}>{t('fe2.location.friend_live_map_title')}</Text>
+                    <Text style={styles.sublabel}>{t('fe2.location.friend_live_map_desc')}</Text>
+                  </View>
+                  <Switch
+                    value={settings.friendLiveLocationEnabled}
+                    onValueChange={async (val) => {
+                      const ok = await savePrivacySettingsToServer({
+                        friendLiveLocationEnabled: val,
+                      });
+                      if (ok) showSavedFeedback();
+                    }}
+                    trackColor={{ false: colors.border, true: colors.primary }}
+                  />
+                </View>
+              </View>
+            )}
 
           {/* === Quản lý bạn bè được chọn === */}
           {isSharingActive && settings.sharingMode === 'selected_friends' && (

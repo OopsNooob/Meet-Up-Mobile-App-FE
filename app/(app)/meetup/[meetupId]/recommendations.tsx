@@ -4,11 +4,13 @@ import {
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from '@/components/map/NativeMap';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { useTranslation } from 'react-i18next';
 import {
   List,
@@ -51,7 +53,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { ErrorState } from '@/components/common/StateViews';
-import { PlaceCardSkeleton } from '@/components/common/Skeleton';
+import { PlaceCardSkeleton, SkeletonBox } from '@/components/common/Skeleton';
 import { useToast } from '@/components/common/Toast';
 import { routes } from '@/constants/routes';
 import { radius } from '@/theme';
@@ -103,9 +105,12 @@ export default function RecommendationScreen() {
   const setRoleOverride = useSchedulingStore((s) => s.setRoleOverride);
   const setPrototypeScenario = useSchedulingStore((s) => s.setPrototypeScenario);
   const setPreviousRunRunning = useSchedulingStore((s) => s.setPreviousRunRunning);
+  const clearScheduleErrors = useSchedulingStore((s) => s.clearScheduleErrors);
   const leftMemberIds = useMeetupMembershipStore(
     (s) => s.leftMemberIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
   );
+
+  const isRealMeetup = UUID_REGEX.test(meetupId) && !USE_MOCK_API;
 
   const { friends } = useFriends();
   const user = useAuthStore((s) => s.user);
@@ -142,6 +147,10 @@ export default function RecommendationScreen() {
     openingFilter,
     weatherPolicy,
     sortBy,
+    myTravelMode,
+    isLoadingMyTravelMode,
+    isSavingTravelMode,
+    travelModeError,
     memberTravelModes,
     effectiveRoutingPreference,
     currentViewerId,
@@ -150,6 +159,8 @@ export default function RecommendationScreen() {
     placeDetailsRunId,
     isPlaceDetailsLoading,
     placeDetailsError,
+    clearApiError,
+    clearTravelModeError,
     setParticipantNames,
     applyRealtimeVoteUpdate,
     applyRealtimeMeetupFinalized,
@@ -159,6 +170,8 @@ export default function RecommendationScreen() {
     setCategoryMode,
     toggleLegacyCategory,
     setMemberTravelMode,
+    loadMyTravelModeFromServer,
+    updateMyTravelModeOnServer,
     loadRecommendationsForMeetup,
     refreshRecommendationRun,
     reopenPreferenceCollectionOnServer,
@@ -192,7 +205,9 @@ export default function RecommendationScreen() {
     [storeState]
   );
 
-  const [hasCompletedInitialLoad, setHasCompletedInitialLoad] = useState(false);
+  const currentLoadKey = `${meetupId}:${paramRunId ?? ''}`;
+  const [completedLoadKey, setCompletedLoadKey] = useState<string | null>(null);
+  const hasCompletedInitialLoad = completedLoadKey === currentLoadKey;
   const [isFilterShimming, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isLoading = !hasCompletedInitialLoad || isFilterShimming || isApiLoading;
@@ -224,6 +239,7 @@ export default function RecommendationScreen() {
   }, [hydrateSchedulingState]);
 
   useEffect(() => {
+    if (isRealMeetup && !hasServerData) return;
     ensureMeetupSchedule(meetupId, {
       scheduledAt: activeMeetupDetail?.scheduledAt ?? (scheduledAtSnapshot || null),
       previousRunScheduledAt: scheduledAtSnapshot || null,
@@ -232,6 +248,8 @@ export default function RecommendationScreen() {
       voteDeadlineAt: activeMeetupDetail?.voteDeadlineAt ?? null,
     });
   }, [
+    isRealMeetup,
+    hasServerData,
     meetupId,
     activeMeetupDetail?.scheduledAt,
     activeMeetupDetail?.voteDeadlineAt,
@@ -292,13 +310,13 @@ export default function RecommendationScreen() {
     let active = true;
     const init = async () => {
       await loadRecommendationsForMeetup(meetupId, paramRunId);
-      if (active) setHasCompletedInitialLoad(true);
+      if (active) setCompletedLoadKey(currentLoadKey);
     };
     void init();
     return () => {
       active = false;
     };
-  }, [meetupId, paramRunId, loadRecommendationsForMeetup]);
+  }, [meetupId, paramRunId, currentLoadKey, loadRecommendationsForMeetup]);
 
   useEffect(() => {
     if (socketStatus === 'connected') {
@@ -447,12 +465,28 @@ export default function RecommendationScreen() {
     [setWeatherPolicy, triggerFilterSkeleton]
   );
 
-  const handleSelectTravelMode = useCallback(
-    (participantId: string, mode: TravelMode) => {
-      setMemberTravelMode(participantId, mode);
+  const handleSelectMyTravelMode = useCallback(
+    async (mode: TravelMode) => {
+      if (isRealMeetup) {
+        const res = await updateMyTravelModeOnServer(meetupId, mode);
+        if (res.ok) {
+          toast.show(t('fe2.travel_mode.saved_toast'), { tone: 'success' });
+        }
+        return;
+      }
+      setMemberTravelMode(currentViewerId, mode);
       triggerFilterSkeleton();
     },
-    [setMemberTravelMode, triggerFilterSkeleton]
+    [
+      isRealMeetup,
+      meetupId,
+      updateMyTravelModeOnServer,
+      toast,
+      t,
+      setMemberTravelMode,
+      currentViewerId,
+      triggerFilterSkeleton,
+    ]
   );
 
   const currentSchedule = useMemo(
@@ -485,14 +519,36 @@ export default function RecommendationScreen() {
     ]
   );
 
+  const organizerId = activeMeetupDetail?.organizerId;
+  const authUserId = user?.id;
+  const participants = activeMeetupDetail?.participants;
+
   const effectiveIsOrganizer = useMemo(() => {
+    if (isRealMeetup) {
+      return Boolean(
+        hasServerData &&
+          organizerId &&
+          authUserId &&
+          organizerId.toLowerCase() === authUserId.toLowerCase()
+      );
+    }
     if (hasServerData) {
-      return activeMeetupDetail?.organizerId === user?.id;
+      return Boolean(
+        organizerId &&
+          authUserId &&
+          organizerId.toLowerCase() === authUserId.toLowerCase()
+      );
     }
     if (currentSchedule.roleOverride === 'host') return true;
     if (currentSchedule.roleOverride === 'member') return false;
     return true;
-  }, [hasServerData, activeMeetupDetail?.organizerId, user?.id, currentSchedule.roleOverride]);
+  }, [
+    isRealMeetup,
+    hasServerData,
+    organizerId,
+    authUserId,
+    currentSchedule.roleOverride,
+  ]);
 
   const rawLifecycleState = deriveScheduleLifecycleState(currentSchedule);
   const hasScopeMismatchFromServer =
@@ -607,7 +663,12 @@ export default function RecommendationScreen() {
           rerunForUpdatedContext();
           return true;
         },
-        { simulateRerunError }
+        {
+          simulateRerunError,
+          ...(hasServerData
+            ? { getServerError: () => useRecommendationStore.getState().apiError }
+            : {}),
+        }
       );
 
       if (res.blockedByInProgress) {
@@ -770,6 +831,7 @@ export default function RecommendationScreen() {
   }, [meetupId, setPreviousRunRunning, toast, t]);
 
   const handleRetryLoad = useSinglePress(async () => {
+    clearScheduleErrors(meetupId);
     setIsLoading(true);
     await loadRecommendationsForMeetup(meetupId, paramRunId);
     setIsLoading(false);
@@ -783,8 +845,18 @@ export default function RecommendationScreen() {
     router.push(routes.meetupMomentsMedia(meetupId));
   }, 600);
 
+  const handleOpenReschedule = useSinglePress(() => {
+    clearApiError();
+    clearScheduleErrors(meetupId);
+    setRescheduleSheetVisible(true);
+  }, 400);
+
   const handleOpenTravelModal = useSinglePress(() => {
+    clearTravelModeError();
     setTravelModalVisible(true);
+    if (isRealMeetup) {
+      void loadMyTravelModeFromServer(meetupId);
+    }
   }, 400);
 
   const handleOpenFilterModal = useSinglePress(() => {
@@ -849,6 +921,7 @@ export default function RecommendationScreen() {
   ]);
 
   const handleOpenReopenModal = useSinglePress(() => {
+    clearApiError();
     setReopenModalVisible(true);
   }, 400);
 
@@ -857,11 +930,13 @@ export default function RecommendationScreen() {
   }, []);
 
   const handleOpenStartNewSheet = useCallback(() => {
+    clearApiError();
     setStartNewSheetVisible(true);
-  }, []);
+  }, [clearApiError]);
 
   // Pull-to-Refresh: chỉ đồng bộ lại trạng thái hiện tại, không tự POST run mới
   const handleRefresh = useSinglePress(async () => {
+    clearScheduleErrors(meetupId);
     setIsRefreshing(true);
     resetPlacesPagination();
     await loadRecommendationsForMeetup(meetupId);
@@ -877,10 +952,10 @@ export default function RecommendationScreen() {
   );
 
   const displayedMembers = useMemo(() => {
-    const base = hasServerData ? meetupMembers : MOCK_MEETUP_MEMBERS;
+    const base = isRealMeetup || hasServerData ? meetupMembers : MOCK_MEETUP_MEMBERS;
     if (leftMemberIds.length === 0) return base;
     return base.filter((m) => !leftMemberIds.includes(m.participantId));
-  }, [hasServerData, meetupMembers, leftMemberIds]);
+  }, [isRealMeetup, hasServerData, meetupMembers, leftMemberIds]);
 
   const currentViewerMember = useMemo(
     () =>
@@ -948,6 +1023,52 @@ export default function RecommendationScreen() {
   const showPreferenceRoundBar =
     hasServerData && !isMeetupClosed && finalizedCandidateKey === null;
 
+  const myServerTravelMode: TravelMode = useMemo(() => {
+    if (!isRealMeetup) {
+      return memberTravelModes[currentViewerId] ?? 'TWO_WHEELER';
+    }
+    const participantMode = participants?.find(
+      (p) =>
+        (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
+        p.id.toLowerCase() === currentViewerId.toLowerCase()
+    )?.travelMode;
+    return myTravelMode ?? participantMode ?? 'TWO_WHEELER';
+  }, [
+    isRealMeetup,
+    memberTravelModes,
+    currentViewerId,
+    myTravelMode,
+    participants,
+    authUserId,
+  ]);
+
+  const canEditTravelMode = useMemo(() => {
+    if (!isRealMeetup) return true;
+    return (
+      hasServerData &&
+      !isMeetupClosed &&
+      finalizedCandidateKey === null &&
+      preferenceCollectionStatus === 'COLLECTING' &&
+      !preferenceClosedAt &&
+      !preferenceDeadlinePassed
+    );
+  }, [
+    isRealMeetup,
+    hasServerData,
+    isMeetupClosed,
+    finalizedCandidateKey,
+    preferenceCollectionStatus,
+    preferenceClosedAt,
+    preferenceDeadlinePassed,
+  ]);
+
+  const hasInlineScheduleError = Boolean(
+    currentSchedule.saveError ||
+      currentSchedule.saveApiError ||
+      currentSchedule.rerunError ||
+      currentSchedule.rerunApiError
+  );
+
   const apiErrorText = useMemo(
     () => (apiError ? getApiErrorText(t, apiError) : null),
     [apiError, t]
@@ -965,43 +1086,109 @@ export default function RecommendationScreen() {
     };
   }, [displayedMembers, processedPlaces]);
 
-  return (
-    <View style={styles.container}>
-      <Stack.Screen
-        options={{
-          headerRight: () => (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <TouchableOpacity
-                onPress={handleOpenMomentsMedia}
-                style={{ padding: 6 }}
-                accessibilityLabel={t('screens.meetup_moments_media')}
-              >
-                <Clapperboard size={21} color={colors.purple} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleOpenChat}
-                style={{ padding: 6, marginRight: 4 }}
-                accessibilityLabel={t('fe2.chat.screen_title')}
-              >
-                <MessageSquare size={21} color={colors.primary} />
-              </TouchableOpacity>
-            </View>
-          ),
-        }}
-      />
+  const isRealInitialBlockingLoad =
+    isRealMeetup && !hasServerData && (!hasCompletedInitialLoad || isApiLoading);
+  const isRealInitialBlockingError =
+    isRealMeetup && !hasServerData && hasCompletedInitialLoad && !isApiLoading && Boolean(apiError);
 
+  const controlsAndSummaryBlock = (
+    <>
+      {/* Control Bar: View Mode Segment + Filter/Policy Trigger */}
+      <View style={styles.controlBar}>
+        <View style={styles.segmentContainer}>
+          <TouchableOpacity
+            style={[styles.segmentBtn, viewMode === 'list' && styles.segmentBtnActive]}
+            onPress={() => setViewMode('list')}
+          >
+            <List
+              size={16}
+              color={viewMode === 'list' ? colors.primary : colors.placeholder}
+            />
+            <Text
+              style={[
+                styles.segmentText,
+                viewMode === 'list' && { color: colors.primary, fontWeight: '700' },
+              ]}
+            >
+              {t('fe2.recommendation.view_list')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.segmentBtn, viewMode === 'map' && styles.segmentBtnActive]}
+            onPress={() => setViewMode('map')}
+          >
+            <MapIcon
+              size={16}
+              color={viewMode === 'map' ? colors.primary : colors.placeholder}
+            />
+            <Text
+              style={[
+                styles.segmentText,
+                viewMode === 'map' && { color: colors.primary, fontWeight: '700' },
+              ]}
+            >
+              {t('fe2.recommendation.view_map')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity
+          style={styles.filterSortTrigger}
+          onPress={handleOpenFilterModal}
+        >
+          <SlidersHorizontal size={15} color={colors.primary} />
+          <Text style={styles.filterSortTriggerText}>
+            {t('fe2.recommendation.filter_sort_btn')}
+          </Text>
+          {(openingFilter !== 'OPEN_AT_SCHEDULED_TIME' ||
+            weatherPolicy !== 'WARN_ONLY' ||
+            (effectiveIsOrganizer && categoryMode !== 'group_preferences')) && (
+            <View style={styles.activeDot} />
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Filter & Context summary pills bar */}
+      <View style={styles.summaryBar}>
+        <View style={styles.pillRow}>
+          <View style={styles.activePill}>
+            <Text style={styles.activePillText}>{sortLabel}</Text>
+          </View>
+          <View style={[styles.activePill, { backgroundColor: colors.successLight }]}>
+            <Text style={[styles.activePillText, { color: colors.success }]}>
+              {openingFilterPillLabel}
+            </Text>
+          </View>
+          {hasServerData && (
+            <View style={[styles.activePill, { backgroundColor: colors.purpleLight }]}>
+              <Text style={[styles.activePillText, { color: colors.purple }]}>
+                {categoryModePillLabel}
+              </Text>
+            </View>
+          )}
+        </View>
+        <Text style={styles.resultCount}>
+          {t('fe2.recommendation.result_count', { count: processedPlaces.length })}
+        </Text>
+      </View>
+    </>
+  );
+
+  const listHeaderContent = (
+    <View>
       {/* Separated Appointment Schedule Block + Travel Mode */}
       <ScheduleStatusHeader
         schedule={currentSchedule}
         lifecycleState={effectiveLifecycleState}
         isOrganizer={effectiveIsOrganizer}
-        showPrototypeTools={!hasServerData}
+        showPrototypeTools={!isRealMeetup && !hasServerData}
         preferenceStatusKind={hasServerData ? preferenceStatusKind : undefined}
         preferenceDeadlineAt={hasServerData ? preferenceDeadlineAt : undefined}
         preferenceClosedAt={hasServerData ? preferenceClosedAt : undefined}
         isClosingEarly={isClosingPreferenceEarly}
         isStartingNew={isStartingNewCollection}
-        onOpenReschedule={() => setRescheduleSheetVisible(true)}
+        onOpenReschedule={handleOpenReschedule}
         onSearchPlaces={() => void handleUpdateRecommendations('find')}
         onUpdateRecommendations={() => void handleUpdateRecommendations('refresh')}
         onClosePreferencesEarly={hasServerData ? handleOpenCloseEarlyDialog : undefined}
@@ -1016,7 +1203,7 @@ export default function RecommendationScreen() {
         onToggleSimulateRerunError={setSimulateRerunError}
       />
 
-      {/* Preference Collection Round Status + Organizer Controls (STT 55a & Phase 9.1–9.3) */}
+      {/* Preference Collection Round Status + Organizer Controls */}
       {showPreferenceRoundBar && (
         <View
           style={[
@@ -1171,20 +1358,22 @@ export default function RecommendationScreen() {
       )}
 
       {/* Missing Location Banner */}
-      {!apiError && (!hasServerData || missingLocationMemberNames.length > 0) && (
-        <View style={styles.missingBanner}>
-          <Text style={styles.missingText}>
-            {t('fe2.recommendation.missing_location', {
-              name: hasServerData
-                ? missingLocationMemberNames.join(', ')
-                : MISSING_LOCATION_MEMBER,
-              count: hasServerData ? meetupMembers.length : MOCK_MEETUP_MEMBERS.length,
-            })}
-          </Text>
-        </View>
-      )}
+      {!apiError &&
+        ((!isRealMeetup && !hasServerData) ||
+          (hasServerData && missingLocationMemberNames.length > 0)) && (
+          <View style={styles.missingBanner}>
+            <Text style={styles.missingText}>
+              {t('fe2.recommendation.missing_location', {
+                name: hasServerData
+                  ? missingLocationMemberNames.join(', ')
+                  : MISSING_LOCATION_MEMBER,
+                count: hasServerData ? meetupMembers.length : MOCK_MEETUP_MEMBERS.length,
+              })}
+            </Text>
+          </View>
+        )}
 
-      {apiError && apiErrorText && processedPlaces.length > 0 && (
+      {apiError && apiErrorText && !hasInlineScheduleError && processedPlaces.length > 0 && (
         <View style={{ paddingHorizontal: 12, paddingTop: 8, gap: 6 }}>
           <InlineAlert
             tone="danger"
@@ -1201,198 +1390,194 @@ export default function RecommendationScreen() {
         </View>
       )}
 
-      {/* Control Bar: View Mode Segment + Filter/Policy Trigger */}
-      <View style={styles.controlBar}>
-        <View style={styles.segmentContainer}>
-          <TouchableOpacity
-            style={[styles.segmentBtn, viewMode === 'list' && styles.segmentBtnActive]}
-            onPress={() => setViewMode('list')}
-          >
-            <List
-              size={16}
-              color={viewMode === 'list' ? colors.primary : colors.placeholder}
-            />
-            <Text
-              style={[
-                styles.segmentText,
-                viewMode === 'list' && { color: colors.primary, fontWeight: '700' },
-              ]}
-            >
-              {t('fe2.recommendation.view_list')}
-            </Text>
-          </TouchableOpacity>
+      {controlsAndSummaryBlock}
+    </View>
+  );
 
-          <TouchableOpacity
-            style={[styles.segmentBtn, viewMode === 'map' && styles.segmentBtnActive]}
-            onPress={() => setViewMode('map')}
-          >
-            <MapIcon
-              size={16}
-              color={viewMode === 'map' ? colors.primary : colors.placeholder}
-            />
-            <Text
-              style={[
-                styles.segmentText,
-                viewMode === 'map' && { color: colors.primary, fontWeight: '700' },
-              ]}
-            >
-              {t('fe2.recommendation.view_map')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity
-          style={styles.filterSortTrigger}
-          onPress={handleOpenFilterModal}
-        >
-          <SlidersHorizontal size={15} color={colors.primary} />
-          <Text style={styles.filterSortTriggerText}>
-            {t('fe2.recommendation.filter_sort_btn')}
-          </Text>
-          {(openingFilter !== 'OPEN_AT_SCHEDULED_TIME' ||
-            weatherPolicy !== 'WARN_ONLY' ||
-            (effectiveIsOrganizer && categoryMode !== 'group_preferences')) && (
-            <View style={styles.activeDot} />
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Filter & Context summary pills bar */}
-      <View style={styles.summaryBar}>
-        <View style={styles.pillRow}>
-          <View style={styles.activePill}>
-            <Text style={styles.activePillText}>{sortLabel}</Text>
-          </View>
-          <View style={[styles.activePill, { backgroundColor: colors.successLight }]}>
-            <Text style={[styles.activePillText, { color: colors.success }]}>
-              {openingFilterPillLabel}
-            </Text>
-          </View>
-          {hasServerData && (
-            <View style={[styles.activePill, { backgroundColor: colors.purpleLight }]}>
-              <Text style={[styles.activePillText, { color: colors.purple }]}>
-                {categoryModePillLabel}
-              </Text>
+  return (
+    <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <TouchableOpacity
+                onPress={handleOpenMomentsMedia}
+                style={{ padding: 6 }}
+                accessibilityLabel={t('screens.meetup_moments_media')}
+              >
+                <Clapperboard size={21} color={colors.purple} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleOpenChat}
+                style={{ padding: 6, marginRight: 4 }}
+                accessibilityLabel={t('fe2.chat.screen_title')}
+              >
+                <MessageSquare size={21} color={colors.primary} />
+              </TouchableOpacity>
             </View>
-          )}
-        </View>
-        <Text style={styles.resultCount}>
-          {t('fe2.recommendation.result_count', { count: processedPlaces.length })}
-        </Text>
-      </View>
+          ),
+        }}
+      />
 
-      {/* Main Content Area: List (with Skeleton + Lazy Loading + Pull-to-Refresh) or Map */}
-      {hasServerData && runStatus === 'RUNNING' ? (
-        <View style={styles.list}>
-          <InlineAlert
-            tone="info"
-            title={t('fe2.recommendation.run_status_running_title')}
-            message={t('fe2.recommendation.run_status_running_desc')}
-          />
-          <PlaceCardSkeleton />
-          <PlaceCardSkeleton />
-        </View>
-      ) : hasServerData && runStatus === 'FAILED' ? (
-        <View style={styles.waitingStateContainer}>
-          <View
-            style={[
-              styles.waitingStateCard,
-              { backgroundColor: colors.surface, borderColor: colors.danger },
-            ]}
-          >
-            <AlertTriangle size={32} color={colors.danger} />
-            <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
-              {failureErrorText?.title ?? t('fe2.recommendation.run_status_failed_title')}
-            </Text>
-            <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
-              {failureErrorText?.description ?? t('fe2.recommendation.run_status_failed_desc')}
-            </Text>
-            {effectiveIsOrganizer && (
-              <Button
-                label={t('scheduling.actions.update_recommendations')}
-                icon={RefreshCw}
-                onPress={() => void handleUpdateRecommendations()}
-                loading={currentSchedule.isUpdatingRecommendations}
-              />
-            )}
+      {isRealInitialBlockingLoad ? (
+        <ScrollView contentContainerStyle={styles.skeletonScreen}>
+          <View style={[styles.skeletonHeaderCard, { backgroundColor: colors.surface }]}>
+            <SkeletonBox width={140} height={12} borderRadius={4} />
+            <SkeletonBox width="70%" height={20} borderRadius={6} />
+            <SkeletonBox width="50%" height={12} borderRadius={4} />
           </View>
-        </View>
-      ) : effectiveLifecycleState === 'selecting_time' ||
-        effectiveLifecycleState === 'time_set_no_run' ? (
-        <View style={styles.waitingStateContainer}>
-          <View
-            style={[
-              styles.waitingStateCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <CalendarClock size={32} color={colors.primary} />
-            <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
-              {effectiveLifecycleState === 'selecting_time'
-                ? t('scheduling.notices.selecting_time_title')
-                : hasServerData
-                  ? t('fe2.recommendation.waiting_organizer_run_title')
-                  : t('scheduling.notices.no_run_empty_title')}
-            </Text>
-            <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
-              {effectiveLifecycleState === 'selecting_time'
-                ? t('scheduling.notices.selecting_time_desc')
-                : hasServerData
-                  ? effectiveIsOrganizer
-                    ? t('fe2.recommendation.waiting_organizer_run_host', { round: preferenceRound })
-                    : t('fe2.recommendation.waiting_organizer_run_member', {
-                        round: preferenceRound,
-                      })
-                  : effectiveIsOrganizer
-                    ? t('scheduling.notices.no_run_empty_host')
-                    : t('scheduling.notices.waiting_host_first_run_desc')}
-            </Text>
-            {effectiveLifecycleState === 'selecting_time' && hasServerData && (
-              <Button
-                label={t('scheduling.actions.open_time_poll')}
-                icon={Clock}
-                onPress={handleOpenTimePoll}
-              />
-            )}
-            {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
-              preferenceStatusKind === 'collecting' && hasServerData ? (
+          <PlaceCardSkeleton />
+          <PlaceCardSkeleton />
+          <PlaceCardSkeleton />
+        </ScrollView>
+      ) : isRealInitialBlockingError && apiError ? (
+        <ErrorState
+          error={apiError}
+          title={apiErrorText?.title}
+          message={apiErrorText?.description}
+          onRetry={handleRetryLoad}
+        />
+      ) : hasServerData && runStatus === 'RUNNING' ? (
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+        >
+          {listHeaderContent}
+          <View style={styles.paddedSection}>
+            <InlineAlert
+              tone="info"
+              title={t('fe2.recommendation.run_status_running_title')}
+              message={t('fe2.recommendation.run_status_running_desc')}
+            />
+            <PlaceCardSkeleton />
+            <PlaceCardSkeleton />
+          </View>
+        </ScrollView>
+      ) : hasServerData && runStatus === 'FAILED' ? (
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+        >
+          {listHeaderContent}
+          <View style={styles.waitingStateContainer}>
+            <View
+              style={[
+                styles.waitingStateCard,
+                { backgroundColor: colors.surface, borderColor: colors.danger },
+              ]}
+            >
+              <AlertTriangle size={32} color={colors.danger} />
+              <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
+                {failureErrorText?.title ?? t('fe2.recommendation.run_status_failed_title')}
+              </Text>
+              <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
+                {failureErrorText?.description ?? t('fe2.recommendation.run_status_failed_desc')}
+              </Text>
+              {effectiveIsOrganizer && (
                 <Button
-                  label={t('scheduling.actions.close_early')}
-                  icon={Lock}
-                  variant="secondary"
-                  onPress={handleOpenCloseEarlyDialog}
-                  loading={isClosingPreferenceEarly}
-                />
-              ) : (
-                <Button
-                  label={t('scheduling.actions.find_places')}
-                  icon={Search}
-                  onPress={() => void handleUpdateRecommendations('find')}
+                  label={t('scheduling.actions.update_recommendations')}
+                  icon={RefreshCw}
+                  onPress={() => void handleUpdateRecommendations()}
                   loading={currentSchedule.isUpdatingRecommendations}
                 />
-              )
-            )}
+              )}
+            </View>
           </View>
-        </View>
+        </ScrollView>
+      ) : effectiveLifecycleState === 'selecting_time' ||
+        effectiveLifecycleState === 'time_set_no_run' ? (
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+        >
+          {listHeaderContent}
+          <View style={styles.waitingStateContainer}>
+            <View
+              style={[
+                styles.waitingStateCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <CalendarClock size={32} color={colors.primary} />
+              <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
+                {effectiveLifecycleState === 'selecting_time'
+                  ? t('scheduling.notices.selecting_time_title')
+                  : hasServerData
+                    ? t('fe2.recommendation.waiting_organizer_run_title')
+                    : t('scheduling.notices.no_run_empty_title')}
+              </Text>
+              <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
+                {effectiveLifecycleState === 'selecting_time'
+                  ? t('scheduling.notices.selecting_time_desc')
+                  : hasServerData
+                    ? effectiveIsOrganizer
+                      ? t('fe2.recommendation.waiting_organizer_run_host', { round: preferenceRound })
+                      : t('fe2.recommendation.waiting_organizer_run_member', {
+                          round: preferenceRound,
+                        })
+                    : effectiveIsOrganizer
+                      ? t('scheduling.notices.no_run_empty_host')
+                      : t('scheduling.notices.waiting_host_first_run_desc')}
+              </Text>
+              {effectiveLifecycleState === 'selecting_time' && hasServerData && (
+                <Button
+                  label={t('scheduling.actions.open_time_poll')}
+                  icon={Clock}
+                  onPress={handleOpenTimePoll}
+                />
+              )}
+              {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
+                preferenceStatusKind === 'collecting' && hasServerData ? (
+                  <Button
+                    label={t('scheduling.actions.close_early')}
+                    icon={Lock}
+                    variant="secondary"
+                    onPress={handleOpenCloseEarlyDialog}
+                    loading={isClosingPreferenceEarly}
+                  />
+                ) : (
+                  <Button
+                    label={t('scheduling.actions.find_places')}
+                    icon={Search}
+                    onPress={() => void handleUpdateRecommendations('find')}
+                    loading={currentSchedule.isUpdatingRecommendations}
+                  />
+                )
+              )}
+            </View>
+          </View>
+        </ScrollView>
       ) : viewMode === 'list' ? (
-        isLoading ? (
-          <View style={styles.list}>
-            <PlaceCardSkeleton />
-            <PlaceCardSkeleton />
-            <PlaceCardSkeleton />
-          </View>
-        ) : apiError && processedPlaces.length === 0 ? (
-          <ErrorState
-            error={apiError}
-            title={apiErrorText?.title}
-            message={apiErrorText?.description}
-            onRetry={handleRetryLoad}
-          />
-        ) : (
-          <FlatList
-            data={paginatedPlaces}
-            keyExtractor={(item) => item.placeId}
-            renderItem={({ item }) => (
+        <FlatList
+          data={isLoading || (apiError && processedPlaces.length === 0) ? [] : paginatedPlaces}
+          keyExtractor={(item) => item.placeId}
+          ListHeaderComponent={listHeaderContent}
+          renderItem={({ item }) => (
+            <View style={styles.listItemWrap}>
               <PlaceCard
                 place={item}
                 scheduledTimeText={scheduledTimeLabel}
@@ -1404,46 +1589,68 @@ export default function RecommendationScreen() {
                 onPress={handlePlacePress}
                 onWhyPress={handleWhyPress}
               />
-            )}
-            contentContainerStyle={styles.list}
-            onEndReached={handleLoadMore}
-            onEndReachedThreshold={0.35}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={handleRefresh}
-                colors={[colors.primary]}
-                tintColor={colors.primary}
-                progressBackgroundColor={colors.surface}
-              />
-            }
-            ListFooterComponent={
-              <PaginationFooter
-                mode="infinite"
-                hasMore={hasMorePlaces}
-                isLoadingMore={isLoadingMore}
-                onLoadMore={handleLoadMore}
-                itemCount={paginatedPlaces.length}
-                totalCount={processedPlaces.length}
-                loadingLabel={t('fe2.recommendation.loading_more_places')}
-                endLabel={t('fe2.recommendation.all_places_loaded', {
-                  count: processedPlaces.length,
-                })}
-                loadingSkeleton={<PlaceCardSkeleton />}
-              />
-            }
-            ListEmptyComponent={
+            </View>
+          )}
+          contentContainerStyle={styles.listContent}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.35}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+          ListFooterComponent={
+            !isLoading && !(apiError && processedPlaces.length === 0) ? (
+              <View style={styles.listItemWrap}>
+                <PaginationFooter
+                  mode="infinite"
+                  hasMore={hasMorePlaces}
+                  isLoadingMore={isLoadingMore}
+                  onLoadMore={handleLoadMore}
+                  itemCount={paginatedPlaces.length}
+                  totalCount={processedPlaces.length}
+                  loadingLabel={t('fe2.recommendation.loading_more_places')}
+                  endLabel={t('fe2.recommendation.all_places_loaded', {
+                    count: processedPlaces.length,
+                  })}
+                  loadingSkeleton={<PlaceCardSkeleton />}
+                />
+              </View>
+            ) : null
+          }
+          ListEmptyComponent={
+            isLoading ? (
+              <View style={styles.paddedSection}>
+                <PlaceCardSkeleton />
+                <PlaceCardSkeleton />
+                <PlaceCardSkeleton />
+              </View>
+            ) : apiError && processedPlaces.length === 0 ? (
+              <View style={styles.paddedSection}>
+                <ErrorState
+                  error={apiError}
+                  title={apiErrorText?.title}
+                  message={apiErrorText?.description}
+                  onRetry={handleRetryLoad}
+                />
+              </View>
+            ) : (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyText}>
                   {t('fe2.recommendation.empty_filtered')}
                 </Text>
               </View>
-            }
-          />
-        )
+            )
+          }
+        />
       ) : (
-        /* Map View */
+        /* Map View — compact controls above MapView for generous map viewport */
         <View style={styles.mapContainer}>
+          {controlsAndSummaryBlock}
           <MapView
             ref={mapRef}
             provider={PROVIDER_GOOGLE}
@@ -1461,6 +1668,7 @@ export default function RecommendationScreen() {
                   key={m.participantId}
                   coordinate={{ latitude: m.lat, longitude: m.lng }}
                   title={`${t('fe2.recommendation.map_member_label')}: ${displayName}`}
+                  tracksViewChanges={false}
                 >
                   <View style={styles.memberPin}>
                     <Text style={styles.memberPinText}>{(displayName[0] ?? '?').toUpperCase()}</Text>
@@ -1475,9 +1683,10 @@ export default function RecommendationScreen() {
               const isSelected = selectedMapPlace?.placeId === place.placeId;
               return (
                 <Marker
-                  key={place.placeId}
+                  key={`${place.placeId}:${isSelected ? 'sel' : 'std'}`}
                   coordinate={{ latitude: place.lat, longitude: place.lng }}
                   onPress={() => setSelectedMapPlace(place)}
+                  tracksViewChanges={false}
                 >
                   <View
                     style={[
@@ -1582,8 +1791,13 @@ export default function RecommendationScreen() {
       <TravelModeModal
         visible={travelModalVisible}
         onClose={() => setTravelModalVisible(false)}
-        memberTravelModes={memberTravelModes}
-        onSelectTravelMode={handleSelectTravelMode}
+        currentMode={myServerTravelMode}
+        canEdit={canEditTravelMode}
+        lockedReasonText={!canEditTravelMode ? t('fe2.travel_mode.locked_notice') : undefined}
+        isLoading={isLoadingMyTravelMode}
+        isSaving={isSavingTravelMode}
+        error={travelModeError}
+        onSelectMode={handleSelectMyTravelMode}
         routingPreference={effectiveRoutingPreference}
       />
 
@@ -1593,7 +1807,7 @@ export default function RecommendationScreen() {
         currentScheduledAt={currentSchedule.scheduledAt}
         currentVoteDeadlineAt={currentSchedule.voteDeadlineAt}
         hasExistingOrRunningRun={currentSchedule.hasRun || currentSchedule.isRunningPreviousRun}
-        showSimulationTools={!hasServerData}
+        showSimulationTools={!isRealMeetup && !hasServerData}
         deadlineConflict={currentSchedule.voteDeadlineConflict}
         serverError={currentSchedule.saveApiError}
         isSaving={currentSchedule.isSavingTime}
@@ -1809,8 +2023,12 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       color: c.primary,
     },
     resultCount: { fontSize: 12, color: c.placeholder },
-    list: { paddingHorizontal: 16, paddingBottom: 24 },
-    emptyState: { paddingVertical: 48, alignItems: 'center' },
+    listContent: { paddingBottom: 24 },
+    listItemWrap: { paddingHorizontal: 16 },
+    paddedSection: { paddingHorizontal: 16, gap: 12 },
+    skeletonScreen: { padding: 16, gap: 12 },
+    skeletonHeaderCard: { borderRadius: 14, padding: 16, gap: 8 },
+    emptyState: { paddingVertical: 48, paddingHorizontal: 16, alignItems: 'center' },
     emptyText: {
       textAlign: 'center',
       color: c.placeholder,

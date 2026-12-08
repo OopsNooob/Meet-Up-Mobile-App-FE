@@ -75,8 +75,6 @@ export default function AppLayout() {
 
         <Stack.Screen name="dev/components" options={{ title: t('screens.dev_components') }} />
         <Stack.Screen name="dev/auth" options={{ title: 'Auth session (FE-01)' }} />
-        <Stack.Screen name="dev/notifications" options={{ title: t('fe2.dev_notifications.screen_title') }} />
-        <Stack.Screen name="dev/performance" options={{ title: t('fe2.dev_performance.screen_title') }} />
       </Stack>
       {/* FE-19: báo mất mạng / mất realtime cho mọi màn đã đăng nhập */}
       <ConnectivityBanner />

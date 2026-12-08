@@ -4,7 +4,7 @@
  * - Precise: ghim chính xác với độ chính xác gốc
  * - Approximate: làm tròn 2 số thập phân (~1.1 km), hiển thị huy hiệu khiên bảo mật
  */
-import { useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Marker } from 'react-native-maps';
 import { useTranslation } from 'react-i18next';
@@ -33,13 +33,22 @@ const FRESH_COLOR = '#3b82f6';
 const STALE_COLOR = '#f97316';
 const APPROX_COLOR = '#8b5cf6'; // Tím cho approximate privacy location
 
-export function FriendMarker({ friend, onPress }: Props) {
+export const FriendMarker = memo(function FriendMarker({ friend, onPress }: Props) {
   const { t } = useTranslation();
   const handlePress = useSinglePress(() => onPress?.(friend), 600);
-  const [now] = useState(() => Date.now());
+  const [tracksChanges, setTracksChanges] = useState(true);
+  const now = Date.now();
+  const visualKey = `${friend.name}|${friend.updatedAt.getTime()}|${friend.isStale}|${friend.precision ?? ''}|${Math.round(friend.accuracy)}|${t('fe2.common.stale_label')}`;
+
+  useEffect(() => {
+    if (!visualKey) return;
+    setTracksChanges(true);
+    const timer = setTimeout(() => setTracksChanges(false), 250);
+    return () => clearTimeout(timer);
+  }, [visualKey]);
 
   function formatUpdatedAt(date: Date): string {
-    const diffMs = now - date.getTime();
+    const diffMs = Math.max(0, now - date.getTime());
     const diffMin = Math.floor(diffMs / 60000);
     if (diffMin < 1) return t('fe2.map.just_updated');
     if (diffMin < 60) return t('fe2.map.minutes_ago', { count: diffMin });
@@ -56,6 +65,7 @@ export function FriendMarker({ friend, onPress }: Props) {
     <Marker
       coordinate={{ latitude: friend.lat, longitude: friend.lng }}
       onPress={handlePress}
+      tracksViewChanges={tracksChanges}
     >
       <View style={styles.container}>
         <View style={[styles.bubble, { backgroundColor: bubbleColor }]}>
@@ -82,7 +92,7 @@ export function FriendMarker({ friend, onPress }: Props) {
       </View>
     </Marker>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: { alignItems: 'center' },

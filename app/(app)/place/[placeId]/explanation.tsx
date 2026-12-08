@@ -48,7 +48,13 @@ export default function AiExplanationScreen() {
   );
 
   const place = useMemo(
-    () => places.find((p) => p.placeId === placeId) ?? places[0],
+    () =>
+      places.find(
+        (p) =>
+          p.placeId === placeId ||
+          p.recommendationPlaceId === placeId ||
+          p.providerPlaceId === placeId
+      ) ?? places[0],
     [places, placeId]
   );
 
@@ -183,7 +189,7 @@ export default function AiExplanationScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.placeName} numberOfLines={1}>
+        <Text style={styles.placeName}>
           #{place.rank} • {placeName ?? place.name}
         </Text>
 
@@ -219,16 +225,28 @@ export default function AiExplanationScreen() {
                 />
               )}
               {aiExplanationError && !serverAiExplanation && (
-                <InlineAlert
-                  tone="warning"
-                  title={
-                    aiExplanationErrorText?.title ?? t('fe2.ai_explanation.fetch_fallback_title')
-                  }
-                  message={
-                    aiExplanationErrorText?.description ??
-                    t('fe2.ai_explanation.fetch_fallback_msg')
-                  }
-                />
+                <View style={{ gap: 8 }}>
+                  <InlineAlert
+                    tone="warning"
+                    title={
+                      aiExplanationErrorText?.title ?? t('fe2.ai_explanation.fetch_fallback_title')
+                    }
+                    message={
+                      aiExplanationErrorText?.description ??
+                      t('fe2.ai_explanation.fetch_fallback_msg')
+                    }
+                  />
+                  {hasServerData && activeMeetupId && (
+                    <TouchableOpacity
+                      style={[styles.retryAiBtn, { borderColor: colors.primary }]}
+                      onPress={handleRefresh}
+                    >
+                      <Text style={[styles.retryAiBtnText, { color: colors.primary }]}>
+                        {t('fe2.ai_explanation.retry_ai')}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               )}
               <View style={{ gap: 8 }}>
                 <View style={[styles.aiBadge, { backgroundColor: badgeConfig.bg }]}>
@@ -349,7 +367,19 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontSize: 13,
       color: c.placeholder,
       fontWeight: '600',
+      lineHeight: 19,
       marginBottom: 14,
+    },
+    retryAiBtn: {
+      alignSelf: 'flex-start',
+      borderWidth: 1,
+      borderRadius: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    retryAiBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
     },
     aiBadge: {
       borderRadius: 8,

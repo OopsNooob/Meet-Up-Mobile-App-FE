@@ -184,7 +184,10 @@ interface SchedulingStoreState {
   runRecommendationUpdate: (
     meetupId: string,
     rerunFn: () => Promise<boolean>,
-    options?: { simulateRerunError?: boolean }
+    options?: {
+      simulateRerunError?: boolean;
+      getServerError?: () => ApiError | null;
+    }
   ) => Promise<{ ok: boolean; blockedByInProgress?: boolean; errorKey?: string }>;
   setPreviousRunRunning: (meetupId: string, running: boolean) => void;
   setRoleOverride: (meetupId: string, role: SchedulingRoleOverride) => void;
@@ -632,6 +635,7 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
           ...(state.byMeetupId[meetupId] ?? current),
           isUpdatingRecommendations: true,
           rerunError: null,
+          rerunApiError: null,
         },
       },
     }));
@@ -663,6 +667,7 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
       ok = false;
     }
 
+    const serverErr = ok ? null : (options?.getServerError?.() ?? null);
     set((state) => {
       const latest = state.byMeetupId[meetupId] ?? current;
       const byMeetupId = {
@@ -675,12 +680,14 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
               isUpdatingRecommendations: false,
               previousRunScheduledAt: latest.scheduledAt,
               rerunError: null,
+              rerunApiError: null,
               updatedAt: new Date().toISOString(),
             }
           : {
               ...latest,
               isUpdatingRecommendations: false,
-              rerunError: 'scheduling.errors.rerun_failed',
+              rerunError: serverErr ? null : 'scheduling.errors.rerun_failed',
+              rerunApiError: serverErr,
               updatedAt: new Date().toISOString(),
             },
       };
@@ -834,7 +841,9 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
         [meetupId]: {
           ...current,
           saveError: null,
+          saveApiError: null,
           rerunError: null,
+          rerunApiError: null,
           updatedAt: new Date().toISOString(),
         },
       };

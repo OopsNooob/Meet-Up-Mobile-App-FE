@@ -116,6 +116,7 @@ export interface SavePrivacySettingsRequest {
   sharingExpiresAt: ISODateTime | null;
   useApproximateLocation: boolean;
   nearbyFeatureEnabled: boolean;
+  friendLiveLocationEnabled: boolean;
   selectedFriendIds: UUID[];
 }
 

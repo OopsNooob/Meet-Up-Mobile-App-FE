@@ -154,6 +154,7 @@ export interface RecommendationExplanation {
 
 export interface RecommendationPlaceItem {
   placeId: string;
+  recommendationPlaceId?: string | null;
   canonicalCandidateKey: string;
   providerPlaceId: string;
   rank: number;

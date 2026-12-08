@@ -4,7 +4,7 @@ import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useTranslation } from 'react-i18next';
 import { LocateFixed, ShieldCheck, Radar, RefreshCw, MapPinOff, Radio, X } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useFriends } from '@/hooks/useFriends';
@@ -69,6 +69,8 @@ export default function FriendMapScreen() {
   const [hasLoadedLiveLocations, setHasLoadedLiveLocations] = useState(false);
   const [selectedFriend, setSelectedFriend] = useState<Friend | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+  const [isMapFocused, setIsMapFocused] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const { status: socketStatus, on, off } = useSocket();
   const { settings, fetchPrivacySettings, isEffectiveSharingActive } = usePrivacyStore();
   const hiddenMapUserIds = useMeetupMembershipStore((s) => s.hiddenMapUserIds);
@@ -94,8 +96,11 @@ export default function FriendMapScreen() {
     publishSingleSample,
     startSharing,
     stopSharing,
-  } = useLocation();
-  const isSharingEnabled = isEffectiveSharingActive();
+  } = useLocation({ enabled: isMapFocused });
+  const isSharingEnabled =
+    settings.sharingMode !== 'off' &&
+    (!settings.sharingExpiresAt ||
+      new Date(settings.sharingExpiresAt).getTime() > nowMs);
 
   const friendMetaById = useMemo(() => {
     const map = new Map<string, string>();
@@ -104,6 +109,10 @@ export default function FriendMapScreen() {
     }
     return map;
   }, [friendList]);
+  const friendMetaByIdRef = useRef(friendMetaById);
+  useEffect(() => {
+    friendMetaByIdRef.current = friendMetaById;
+  }, [friendMetaById]);
 
   const displayedFriends = useMemo(() => {
     const hiddenSet = new Set(hiddenMapUserIds);
@@ -132,7 +141,7 @@ export default function FriendMapScreen() {
   }, [fetchPrivacySettings]);
 
   useEffect(() => {
-    if (!isSharingEnabled) {
+    if (!isMapFocused || !isSharingEnabled) {
       stopSharing();
       return;
     }
@@ -146,7 +155,7 @@ export default function FriendMapScreen() {
       cancelled = true;
       stopSharing();
     };
-  }, [isSharingEnabled, startSharing, stopSharing]);
+  }, [isMapFocused, isSharingEnabled, startSharing, stopSharing]);
 
   const loadFriendLocations = useCallback(async () => {
     try {
@@ -160,6 +169,17 @@ export default function FriendMapScreen() {
       setIsInitialLoading(false);
     }
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsMapFocused(true);
+      void fetchPrivacySettings();
+      void loadFriendLocations();
+      return () => {
+        setIsMapFocused(false);
+      };
+    }, [fetchPrivacySettings, loadFriendLocations])
+  );
 
   useEffect(() => {
     let active = true;
@@ -185,10 +205,11 @@ export default function FriendMapScreen() {
 
   useEffect(() => {
     const expiryTimer = setInterval(() => {
-      const nowMs = Date.now();
+      const currentMs = Date.now();
+      setNowMs(currentMs);
       setFriends((prev) => {
         const active = prev.filter(
-          (f) => nowMs - f.updatedAt.getTime() <= FRIEND_LOCATION_TTL_MS
+          (f) => currentMs - f.updatedAt.getTime() <= FRIEND_LOCATION_TTL_MS
         );
         return active.length === prev.length ? prev : active;
       });
@@ -286,7 +307,9 @@ export default function FriendMapScreen() {
       }
       const targetUserId = payload.userId;
       const displayName =
-        payload.displayName ?? friendMetaById.get(targetUserId) ?? t('meetup.member_unknown');
+        payload.displayName ??
+        friendMetaByIdRef.current.get(targetUserId) ??
+        t('meetup.member_unknown');
       setFriends((prev) => prev.filter((f) => f.userId !== targetUserId));
       setSelectedFriend((prev) => (prev?.userId === targetUserId ? null : prev));
       applyMemberLeftRealtime(payload.meetupId ?? 'meetup', targetUserId, displayName, true);
@@ -312,7 +335,7 @@ export default function FriendMapScreen() {
     return () => {
       registered.forEach((event) => off(event));
     };
-  }, [on, off, socketStatus, applyMemberLeftRealtime, friendMetaById, toast, t]);
+  }, [on, off, socketStatus, applyMemberLeftRealtime, toast, t]);
 
   const handleFriendPress = useSinglePress((friend: Friend) => {
     setSelectedFriend(friend);
@@ -392,8 +415,12 @@ export default function FriendMapScreen() {
 
   const handleRefreshLocations = useSinglePress(async () => {
     clearSyncError();
+    await fetchPrivacySettings();
     await refreshFriends();
     await loadFriendLocations();
+    if (usePrivacyStore.getState().isEffectiveSharingActive()) {
+      await publishSingleSample();
+    }
   }, 500);
 
   const STATUS_LABEL: Record<typeof socketStatus, string> = {
@@ -422,12 +449,12 @@ export default function FriendMapScreen() {
     : null;
 
   const myPrivacyLabel = useMemo(() => {
-    if (!isEffectiveSharingActive()) return t('fe2.map.my_status_off');
+    if (!isSharingEnabled) return t('fe2.map.my_status_off');
     // FE-19: bật chia sẻ nhưng không có GPS → không ghi "Chính xác" như thể đang chia sẻ
     if (gpsBlockedOrDenied || gpsUnavailable) return t('fe2.map.my_status_no_gps');
     if (settings.useApproximateLocation) return t('fe2.map.my_status_approx');
     return t('fe2.map.my_status_precise');
-  }, [isEffectiveSharingActive, settings.useApproximateLocation, gpsBlockedOrDenied, gpsUnavailable, t]);
+  }, [isSharingEnabled, settings.useApproximateLocation, gpsBlockedOrDenied, gpsUnavailable, t]);
 
   return (
     <View style={styles.container}>

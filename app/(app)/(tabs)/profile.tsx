@@ -46,12 +46,6 @@ export default function ProfileTab() {
   const devLinks: MenuLink[] = [
     { label: t('screens.dev_components'), href: routes.devComponents },
     { label: 'Auth session (FE-01)', href: routes.devAuth },
-    { label: 'Notifications (FE-13)', href: routes.devNotifications },
-    { label: 'Performance (FE-20)', href: routes.devPerformance },
-    { label: 'Recommendation (FE-10)', href: routes.meetupRecommendations('demo-meetup') },
-    { label: 'Group Chat (FE-15)', href: routes.meetupChat('demo-meetup') },
-    { label: 'Place Detail (FE-11)', href: routes.placeDetail('p1') },
-    { label: 'AI Explanation (FE-16)', href: routes.placeExplanation('p1', 'Test Place') },
   ];
 
   const renderLinks = (links: MenuLink[]) =>
