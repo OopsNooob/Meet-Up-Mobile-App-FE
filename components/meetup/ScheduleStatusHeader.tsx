@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
   CalendarClock,
+  CalendarPlus,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -12,7 +13,6 @@ import {
   Lock,
   Navigation,
   RefreshCw,
-  Search,
   Sliders,
 } from 'lucide-react-native';
 import { Badge, Button, Card, InlineAlert } from '@/components/common';
@@ -25,15 +25,32 @@ import type {
   SchedulingPrototypeScenario,
   SchedulingRoleOverride,
 } from '@/types/scheduling';
+import { getApiErrorText } from '@/utils/apiError';
 import { formatMeetupDateTime } from '@/utils/meetup';
+
+export type PreferenceStatusKind =
+  | 'collecting'
+  | 'deadline_passed'
+  | 'closed_early'
+  | 'locked'
+  | 'legacy';
 
 export interface ScheduleStatusHeaderProps {
   schedule: MeetupScheduleState;
   lifecycleState: ScheduleLifecycleState;
   isOrganizer: boolean;
+  showPrototypeTools?: boolean;
+  preferenceStatusKind?: PreferenceStatusKind;
+  preferenceDeadlineAt?: string | null;
+  preferenceClosedAt?: string | null;
+  isClosingEarly?: boolean;
+  isStartingNew?: boolean;
   onOpenReschedule: () => void;
   onSearchPlaces: () => void;
   onUpdateRecommendations: () => void;
+  onClosePreferencesEarly?: () => void;
+  onOpenStartNew?: () => void;
+  onOpenTimePoll?: () => void;
   onResolveVoteDeadline: (mode: 'clear' | 'adjust') => void;
   onSwitchRole: (role: SchedulingRoleOverride) => void;
   onSelectScenario: (scenario: SchedulingPrototypeScenario) => void;
@@ -64,9 +81,18 @@ export function ScheduleStatusHeader({
   schedule,
   lifecycleState,
   isOrganizer,
+  showPrototypeTools = true,
+  preferenceStatusKind,
+  preferenceDeadlineAt,
+  preferenceClosedAt,
+  isClosingEarly = false,
+  isStartingNew = false,
   onOpenReschedule,
   onSearchPlaces,
   onUpdateRecommendations,
+  onClosePreferencesEarly,
+  onOpenStartNew,
+  onOpenTimePoll,
   onResolveVoteDeadline,
   onSwitchRole,
   onSelectScenario,
@@ -82,10 +108,37 @@ export function ScheduleStatusHeader({
   const handleOpenReschedule = useSinglePress(onOpenReschedule, 450);
   const handleSearchPlaces = useSinglePress(onSearchPlaces, 500);
   const handleUpdateRecs = useSinglePress(onUpdateRecommendations, 500);
+  const handleCloseEarly = useSinglePress(() => onClosePreferencesEarly?.(), 500);
+  const handleOpenStartNew = useSinglePress(() => onOpenStartNew?.(), 500);
+  const handleOpenTimePoll = useSinglePress(() => onOpenTimePoll?.(), 450);
   const handleClearDeadline = useSinglePress(() => onResolveVoteDeadline('clear'), 450);
   const handleAdjustDeadline = useSinglePress(() => onResolveVoteDeadline('adjust'), 450);
   const handleOpenTravel = useSinglePress(onOpenTravelMode, 400);
   const handleClearRunning = useSinglePress(onClearRunningPrev, 400);
+
+  const saveApiErrorText = useMemo(
+    () => (schedule.saveApiError ? getApiErrorText(t, schedule.saveApiError) : null),
+    [schedule.saveApiError, t]
+  );
+  const rerunApiErrorText = useMemo(
+    () => (schedule.rerunApiError ? getApiErrorText(t, schedule.rerunApiError) : null),
+    [schedule.rerunApiError, t]
+  );
+  const canClosePreferencesEarly =
+    isOrganizer &&
+    lifecycleState !== 'selecting_time' &&
+    lifecycleState !== 'place_finalized' &&
+    preferenceStatusKind === 'collecting' &&
+    Boolean(onClosePreferencesEarly);
+  const canStartNew =
+    isOrganizer &&
+    lifecycleState !== 'selecting_time' &&
+    lifecycleState !== 'place_finalized' &&
+    Boolean(onOpenStartNew);
+  const waitingToClosePrefs =
+    isOrganizer &&
+    lifecycleState === 'time_set_no_run' &&
+    preferenceStatusKind === 'collecting';
 
   const locale = i18n.language;
   const tzLabel = useMemo(() => getTimezoneLabel(), []);
@@ -165,64 +218,154 @@ export function ScheduleStatusHeader({
           />
         </View>
 
-        {/* Actions Row */}
-        <View style={styles.actionBar}>
+        {/* Tier 1 Primary CTA (when needed at schedule header level) + Tier 2 Uniform Utility Bar */}
+        {((lifecycleState === 'selecting_time' && Boolean(onOpenTimePoll)) ||
+          (lifecycleState === 'run_stale' && isOrganizer)) && (
+          <View style={styles.primaryActionWrap}>
+            {lifecycleState === 'selecting_time' && onOpenTimePoll && (
+              <Button
+                fullWidth
+                size="md"
+                variant="primary"
+                icon={Clock}
+                label={t('scheduling.actions.open_time_poll')}
+                onPress={handleOpenTimePoll}
+              />
+            )}
+
+            {lifecycleState === 'run_stale' && isOrganizer && (
+              <Button
+                fullWidth
+                size="md"
+                variant="primary"
+                icon={RefreshCw}
+                label={t('scheduling.actions.update_recommendations')}
+                onPress={handleUpdateRecs}
+                loading={schedule.isUpdatingRecommendations}
+                disabled={isClosingEarly || isStartingNew}
+                testID="schedule-update-recs-btn"
+              />
+            )}
+          </View>
+        )}
+
+        <View style={styles.utilityRow}>
           {canHostEditSchedule && lifecycleState !== 'selecting_time' && (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={CalendarClock}
-              label={t('scheduling.actions.change_time')}
+            <TouchableOpacity
+              style={[
+                styles.utilityBtn,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                (schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew) &&
+                  styles.utilityBtnDisabled,
+              ]}
               onPress={handleOpenReschedule}
-              disabled={schedule.isSavingTime || schedule.isUpdatingRecommendations}
-              style={styles.touchSafeBtn}
+              disabled={schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew}
+              accessibilityRole="button"
               testID="schedule-change-time-btn"
-            />
-          )}
-
-          {lifecycleState === 'time_set_no_run' && isOrganizer && (
-            <Button
-              size="sm"
-              variant="primary"
-              icon={Search}
-              label={t('scheduling.actions.find_places')}
-              onPress={handleSearchPlaces}
-              loading={schedule.isUpdatingRecommendations}
-              style={styles.touchSafeBtn}
-              testID="schedule-find-places-btn"
-            />
-          )}
-
-          {lifecycleState === 'run_stale' && isOrganizer && (
-            <Button
-              size="sm"
-              variant="primary"
-              icon={RefreshCw}
-              label={t('scheduling.actions.update_recommendations')}
-              onPress={handleUpdateRecs}
-              loading={schedule.isUpdatingRecommendations}
-              style={styles.touchSafeBtn}
-              testID="schedule-update-recs-btn"
-            />
+            >
+              <CalendarClock size={14} color={colors.primary} />
+              <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
+                {t('scheduling.actions.change_time')}
+              </Text>
+            </TouchableOpacity>
           )}
 
           <TouchableOpacity
             style={[
-              styles.travelPill,
-              {
-                borderColor: colors.primary,
-                backgroundColor: colors.primaryLight,
-              },
+              styles.utilityBtn,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
             ]}
             onPress={handleOpenTravel}
             accessibilityRole="button"
           >
-            <Navigation size={13} color={colors.primary} />
-            <Text style={[styles.travelPillText, { color: colors.primary }]}>
+            <Navigation size={14} color={colors.primary} />
+            <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
               {t('fe2.recommendation.travel_mode_btn')}
             </Text>
           </TouchableOpacity>
+
+          {canClosePreferencesEarly && (
+            <TouchableOpacity
+              style={[
+                styles.utilityBtn,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                (isClosingEarly || schedule.isSavingTime || schedule.isUpdatingRecommendations) &&
+                  styles.utilityBtnDisabled,
+              ]}
+              onPress={handleCloseEarly}
+              disabled={
+                isClosingEarly || schedule.isSavingTime || schedule.isUpdatingRecommendations
+              }
+              accessibilityRole="button"
+              testID="schedule-close-early-btn"
+            >
+              {isClosingEarly ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Lock size={14} color={colors.primary} />
+              )}
+              <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
+                {t('scheduling.actions.close_early')}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {canStartNew && (
+            <TouchableOpacity
+              style={[
+                styles.utilityBtn,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                (lifecycleState === 'run_in_progress' ||
+                  schedule.isSavingTime ||
+                  schedule.isUpdatingRecommendations ||
+                  isClosingEarly ||
+                  isStartingNew) &&
+                  styles.utilityBtnDisabled,
+              ]}
+              onPress={handleOpenStartNew}
+              disabled={
+                lifecycleState === 'run_in_progress' ||
+                schedule.isSavingTime ||
+                schedule.isUpdatingRecommendations ||
+                isClosingEarly ||
+                isStartingNew
+              }
+              accessibilityRole="button"
+              testID="schedule-start-new-btn"
+            >
+              <CalendarPlus size={14} color={colors.primary} />
+              <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
+                {t('scheduling.actions.start_new')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
+
+        {(preferenceDeadlineAt || preferenceClosedAt) && lifecycleState !== 'place_finalized' && (
+          <View style={styles.metaRow}>
+            {preferenceClosedAt ? (
+              <Text style={[styles.tzText, { color: colors.subtext }]}>
+                {t('scheduling.pref_status.closed_at', {
+                  time: formatMeetupDateTime(preferenceClosedAt, locale),
+                })}
+              </Text>
+            ) : preferenceDeadlineAt ? (
+              <Text style={[styles.tzText, { color: colors.subtext }]}>
+                {t('scheduling.pref_status.deadline_at', {
+                  time: formatMeetupDateTime(preferenceDeadlineAt, locale),
+                })}
+              </Text>
+            ) : null}
+          </View>
+        )}
+
+        {waitingToClosePrefs && (
+          <InlineAlert
+            tone="info"
+            icon={Info}
+            title={t('scheduling.notices.waiting_close_prefs_hint')}
+          />
+        )}
 
         {/* Role / Lifecycle Guidance */}
         {lifecycleState === 'selecting_time' && (
@@ -268,12 +411,12 @@ export function ScheduleStatusHeader({
             />
             {isOrganizer && (
               <Button
+                fullWidth
                 size="sm"
                 variant="secondary"
                 icon={RefreshCw}
                 label={t('scheduling.actions.update_recommendations')}
                 disabled
-                style={styles.touchSafeBtn}
               />
             )}
           </View>
@@ -289,45 +432,51 @@ export function ScheduleStatusHeader({
         )}
 
         {/* Save-time Error (distinct from rerun error) */}
-        {schedule.saveError && (
+        {(schedule.saveError || saveApiErrorText) && (
           <View style={styles.alertStack}>
             <InlineAlert
               tone="danger"
-              title={t('scheduling.errors.save_time_title')}
-              message={t(schedule.saveError)}
+              title={saveApiErrorText?.title ?? t('scheduling.errors.save_time_title')}
+              message={
+                saveApiErrorText?.description ??
+                (schedule.saveError ? t(schedule.saveError) : '')
+              }
             />
             {isOrganizer && (
               <Button
+                fullWidth
                 size="sm"
                 variant="secondary"
                 icon={RefreshCw}
                 label={t('fe2.common.retry')}
                 onPress={handleOpenReschedule}
-                style={styles.touchSafeBtn}
               />
             )}
           </View>
         )}
 
         {/* Rerun Error — keeps newly saved time intact and lets host retry */}
-        {schedule.rerunError && (
+        {(schedule.rerunError || rerunApiErrorText) && (
           <View style={styles.alertStack}>
             <InlineAlert
               tone="danger"
-              title={t('scheduling.errors.rerun_title')}
-              message={t('scheduling.errors.rerun_desc_with_saved', {
-                savedTime: currentScheduledLabel,
-              })}
+              title={rerunApiErrorText?.title ?? t('scheduling.errors.rerun_title')}
+              message={
+                rerunApiErrorText?.description ??
+                t('scheduling.errors.rerun_desc_with_saved', {
+                  savedTime: currentScheduledLabel,
+                })
+              }
             />
             {isOrganizer && (
               <Button
+                fullWidth
                 size="sm"
                 variant="primary"
                 icon={RefreshCw}
                 label={t('fe2.common.retry')}
-                onPress={handleUpdateRecs}
+                onPress={lifecycleState === 'time_set_no_run' ? handleSearchPlaces : handleUpdateRecs}
                 loading={schedule.isUpdatingRecommendations}
-                style={styles.touchSafeBtn}
               />
             )}
           </View>
@@ -356,122 +505,126 @@ export function ScheduleStatusHeader({
                 variant="secondary"
                 label={t('scheduling.deadline_conflict.clear_btn')}
                 onPress={handleClearDeadline}
-                style={styles.touchSafeBtn}
+                style={[styles.touchSafeBtn, styles.conflictBtn]}
               />
               <Button
                 size="sm"
                 variant="primary"
                 label={t('scheduling.deadline_conflict.adjust_btn')}
                 onPress={handleAdjustDeadline}
-                style={styles.touchSafeBtn}
+                style={[styles.touchSafeBtn, styles.conflictBtn]}
               />
             </View>
           </View>
         )}
 
-        {/* Collapsible Prototype State Switcher for QA / Demo */}
-        <TouchableOpacity
-          style={[styles.testerToggle, { borderTopColor: colors.divider }]}
-          onPress={() => setDevPanelOpen((v) => !v)}
-          accessibilityRole="button"
-        >
-          <View style={styles.testerToggleLeft}>
-            <Sliders size={13} color={colors.subtext} />
-            <Text style={[styles.testerToggleText, { color: colors.subtext }]}>
-              {t('scheduling.tester.toggle_label')}
-            </Text>
-          </View>
-          {devPanelOpen ? (
-            <ChevronUp size={15} color={colors.subtext} />
-          ) : (
-            <ChevronDown size={15} color={colors.subtext} />
-          )}
-        </TouchableOpacity>
+        {/* Collapsible Prototype State Switcher for QA / Mock Demo only (hidden when server data active) */}
+        {showPrototypeTools && (
+          <>
+            <TouchableOpacity
+              style={[styles.testerToggle, { borderTopColor: colors.divider }]}
+              onPress={() => setDevPanelOpen((v) => !v)}
+              accessibilityRole="button"
+            >
+              <View style={styles.testerToggleLeft}>
+                <Sliders size={13} color={colors.subtext} />
+                <Text style={[styles.testerToggleText, { color: colors.subtext }]}>
+                  {t('scheduling.tester.toggle_label')}
+                </Text>
+              </View>
+              {devPanelOpen ? (
+                <ChevronUp size={15} color={colors.subtext} />
+              ) : (
+                <ChevronDown size={15} color={colors.subtext} />
+              )}
+            </TouchableOpacity>
 
-        {devPanelOpen && (
-          <View style={[styles.testerPanel, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.testerGroupLabel, { color: colors.subtext }]}>
-              {t('scheduling.tester.role_heading')}
-            </Text>
-            <View style={styles.chipRow}>
-              {roleOptions.map((opt) => {
-                const active = schedule.roleOverride === opt.key;
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    style={[
-                      styles.chip,
-                      {
-                        borderColor: active ? colors.primary : colors.border,
-                        backgroundColor: active ? colors.primaryLight : colors.surface,
-                      },
-                    ]}
-                    onPress={() => onSwitchRole(opt.key)}
-                  >
-                    <Text
+            {devPanelOpen && (
+              <View style={[styles.testerPanel, { backgroundColor: colors.surfaceAlt }]}>
+                <Text style={[styles.testerGroupLabel, { color: colors.subtext }]}>
+                  {t('scheduling.tester.role_heading')}
+                </Text>
+                <View style={styles.chipRow}>
+                  {roleOptions.map((opt) => {
+                    const active = schedule.roleOverride === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: active ? colors.primary : colors.border,
+                            backgroundColor: active ? colors.primaryLight : colors.surface,
+                          },
+                        ]}
+                        onPress={() => onSwitchRole(opt.key)}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: active ? colors.primary : colors.text },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[styles.testerGroupLabel, { color: colors.subtext }]}>
+                  {t('scheduling.tester.scenario_heading')}
+                </Text>
+                <View style={styles.chipRow}>
+                  {scenarioOptions.map((sc) => (
+                    <TouchableOpacity
+                      key={sc.key}
                       style={[
-                        styles.chipText,
-                        { color: active ? colors.primary : colors.text },
+                        styles.chip,
+                        { borderColor: colors.border, backgroundColor: colors.surface },
                       ]}
+                      onPress={() => onSelectScenario(sc.key)}
                     >
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                      <Text style={[styles.chipText, { color: colors.text }]}>{sc.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
 
-            <Text style={[styles.testerGroupLabel, { color: colors.subtext }]}>
-              {t('scheduling.tester.scenario_heading')}
-            </Text>
-            <View style={styles.chipRow}>
-              {scenarioOptions.map((sc) => (
+                {lifecycleState === 'run_in_progress' && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label={t('scheduling.tester.finish_prev_run_btn')}
+                    onPress={handleClearRunning}
+                    style={styles.touchSafeBtn}
+                  />
+                )}
+
                 <TouchableOpacity
-                  key={sc.key}
                   style={[
                     styles.chip,
-                    { borderColor: colors.border, backgroundColor: colors.surface },
+                    {
+                      borderColor: simulateRerunError ? colors.danger : colors.border,
+                      backgroundColor: simulateRerunError ? colors.dangerLight : colors.surface,
+                      alignSelf: 'flex-start',
+                    },
                   ]}
-                  onPress={() => onSelectScenario(sc.key)}
+                  onPress={() => onToggleSimulateRerunError(!simulateRerunError)}
                 >
-                  <Text style={[styles.chipText, { color: colors.text }]}>{sc.label}</Text>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: simulateRerunError ? colors.danger : colors.text },
+                    ]}
+                  >
+                    {simulateRerunError
+                      ? t('scheduling.tester.sim_rerun_error_on')
+                      : t('scheduling.tester.sim_rerun_error_off')}
+                  </Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-
-            {lifecycleState === 'run_in_progress' && (
-              <Button
-                size="sm"
-                variant="secondary"
-                label={t('scheduling.tester.finish_prev_run_btn')}
-                onPress={handleClearRunning}
-                style={styles.touchSafeBtn}
-              />
+              </View>
             )}
-
-            <TouchableOpacity
-              style={[
-                styles.chip,
-                {
-                  borderColor: simulateRerunError ? colors.danger : colors.border,
-                  backgroundColor: simulateRerunError ? colors.dangerLight : colors.surface,
-                  alignSelf: 'flex-start',
-                },
-              ]}
-              onPress={() => onToggleSimulateRerunError(!simulateRerunError)}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: simulateRerunError ? colors.danger : colors.text },
-                ]}
-              >
-                {simulateRerunError
-                  ? t('scheduling.tester.sim_rerun_error_on')
-                  : t('scheduling.tester.sim_rerun_error_off')}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          </>
         )}
       </Card>
     </View>
@@ -516,27 +669,42 @@ const styles = StyleSheet.create({
   tzText: {
     fontSize: fontSize.xs,
   },
-  actionBar: {
+  primaryActionWrap: {
+    marginTop: spacing.xxs,
+  },
+  utilityRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
     gap: spacing.sm,
+  },
+  utilityBtn: {
+    flexGrow: 1,
+    minWidth: '30%',
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  utilityBtnDisabled: {
+    opacity: 0.5,
+  },
+  utilityBtnText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+  },
+  metaRow: {
+    marginTop: -spacing.xxs,
   },
   touchSafeBtn: {
     minHeight: 44,
   },
-  travelPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  travelPillText: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.bold,
+  conflictBtn: {
+    flex: 1,
   },
   alertStack: {
     gap: spacing.xs,

@@ -192,22 +192,43 @@ export function mergeChronologicalMessages(
   existing: ChatMessage[],
   incoming: ChatMessage[]
 ): ChatMessage[] {
-  const byKey = new Map<string, ChatMessage>();
-  const getKey = (m: ChatMessage) => m.clientMessageId || m.id;
+  const result: ChatMessage[] = [];
+  const indexById = new Map<string, number>();
+  const indexByClientId = new Map<string, number>();
 
-  for (const item of existing) {
-    byKey.set(getKey(item), item);
-  }
-  for (const item of incoming) {
-    const k = getKey(item);
-    const prev = byKey.get(k);
-    // Server message ('sent') supersedes optimistic/pending item
-    if (!prev || item.status === 'sent') {
-      byKey.set(k, item);
+  const registerKeys = (msg: ChatMessage, idx: number) => {
+    if (msg.id) indexById.set(msg.id, idx);
+    if (msg.clientMessageId) indexByClientId.set(msg.clientMessageId, idx);
+  };
+
+  const upsert = (item: ChatMessage) => {
+    const existingIdx =
+      (item.id ? indexById.get(item.id) : undefined) ??
+      (item.clientMessageId ? indexByClientId.get(item.clientMessageId) : undefined);
+
+    if (existingIdx === undefined) {
+      const idx = result.length;
+      result.push(item);
+      registerKeys(item, idx);
+      return;
+    }
+
+    const prev = result[existingIdx];
+    // Server message ('sent') always supersedes optimistic/pending/error item
+    if (!prev || item.status === 'sent' || (prev.status === 'error' && item.status === 'pending')) {
+      result[existingIdx] = item;
+      registerKeys(item, existingIdx);
+    }
+  };
+
+  for (const list of [existing, incoming]) {
+    for (const item of list) {
+      upsert(item);
     }
   }
 
-  return Array.from(byKey.values()).sort(
-    (a, b) => a.timestamp.getTime() - b.timestamp.getTime()
-  );
+  return result.sort((a, b) => {
+    const diff = a.timestamp.getTime() - b.timestamp.getTime();
+    return diff !== 0 ? diff : a.id.localeCompare(b.id);
+  });
 }

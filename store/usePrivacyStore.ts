@@ -37,10 +37,20 @@ interface PrivacyStoreState {
   setSharingExpiresAt: (expiresAt: string | null) => void;
   setUseApproximateLocation: (val: boolean) => void;
   setNearbyFeatureEnabled: (val: boolean) => void;
+  setFriendLiveLocationEnabled: (val: boolean) => void;
   addSelectedFriend: (friendId: string) => void;
   removeSelectedFriend: (friendId: string) => void;
   setSelectedFriends: (friendIds: string[]) => void;
   isEffectiveSharingActive: () => boolean;
+}
+
+function normalizePrivacySettings(
+  raw: Partial<PrivacySettings> & Pick<PrivacySettings, 'sharingMode' | 'sharingExpiresAt' | 'useApproximateLocation' | 'nearbyFeatureEnabled' | 'selectedFriendIds' | 'isLocationSharingEnabled' | 'updatedAt'>
+): PrivacySettings {
+  return {
+    ...raw,
+    friendLiveLocationEnabled: Boolean(raw.friendLiveLocationEnabled),
+  };
 }
 
 function buildSavePayload(
@@ -50,10 +60,14 @@ function buildSavePayload(
   let sharingMode = next.sharingMode;
   let sharingExpiresAt = next.sharingExpiresAt;
   let selectedFriendIds = next.selectedFriendIds.filter((id) => UUID_REGEX.test(id));
+  let friendLiveLocationEnabled = Boolean(next.friendLiveLocationEnabled);
 
   if (sharingMode === 'off') {
     sharingExpiresAt = null;
     selectedFriendIds = [];
+    friendLiveLocationEnabled = false;
+  } else if (sharingMode === 'meetup_only') {
+    friendLiveLocationEnabled = false;
   } else if (sharingMode === 'selected_friends' && selectedFriendIds.length === 0) {
     if (fallbackFriendId && UUID_REGEX.test(fallbackFriendId)) {
       selectedFriendIds = [fallbackFriendId];
@@ -67,6 +81,7 @@ function buildSavePayload(
     sharingExpiresAt,
     useApproximateLocation: next.useApproximateLocation,
     nearbyFeatureEnabled: next.nearbyFeatureEnabled,
+    friendLiveLocationEnabled,
     selectedFriendIds,
   };
 }
@@ -78,6 +93,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
     isLocationSharingEnabled: true,
     useApproximateLocation: false,
     nearbyFeatureEnabled: true,
+    friendLiveLocationEnabled: false,
     selectedFriendIds: [],
     updatedAt: null,
   },
@@ -96,7 +112,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
     try {
       const serverSettings = await privacyService.getSettings();
       set({
-        settings: serverSettings,
+        settings: normalizePrivacySettings(serverSettings),
         isSyncing: false,
         apiError: null,
       });
@@ -112,9 +128,25 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
 
   savePrivacySettingsToServer: async (partial?: Partial<PrivacySettings>) => {
     const prev = get().settings;
+    const partialNext = { ...partial };
+    const prevAllowsFriendLive =
+      prev.sharingMode === 'friends' || prev.sharingMode === 'selected_friends';
+    const nextMode = partialNext.sharingMode ?? prev.sharingMode;
+    const nextAllowsFriendLive = nextMode === 'friends' || nextMode === 'selected_friends';
+    // Decision A3: bật chia sẻ cho bạn bè từ off/meetup_only mặc định bật marker trực tiếp trên bản đồ bạn bè
+    if (
+      partialNext.friendLiveLocationEnabled === undefined &&
+      !prevAllowsFriendLive &&
+      nextAllowsFriendLive
+    ) {
+      partialNext.friendLiveLocationEnabled = true;
+    } else if (!nextAllowsFriendLive) {
+      partialNext.friendLiveLocationEnabled = false;
+    }
+
     const candidate: PrivacySettings = {
       ...prev,
-      ...partial,
+      ...partialNext,
     };
     const fallbackFriendId = get().availableFriends[0]?.id;
     const payload = buildSavePayload(candidate, fallbackFriendId);
@@ -123,7 +155,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
     try {
       const updated = await privacyService.saveSettings(payload);
       set({
-        settings: updated,
+        settings: normalizePrivacySettings(updated),
         isSyncing: false,
         apiError: null,
       });
@@ -143,7 +175,7 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
       await privacyService.removeSelectedFriend(friendId);
       const updated = await privacyService.getSettings();
       set({
-        settings: updated,
+        settings: normalizePrivacySettings(updated),
         isSyncing: false,
         apiError: null,
       });
@@ -219,6 +251,16 @@ export const usePrivacyStore = create<PrivacyStoreState>((set, get) => ({
       settings: {
         ...state.settings,
         nearbyFeatureEnabled,
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+  },
+
+  setFriendLiveLocationEnabled: (friendLiveLocationEnabled: boolean) => {
+    set((state) => ({
+      settings: {
+        ...state.settings,
+        friendLiveLocationEnabled,
         updatedAt: new Date().toISOString(),
       },
     }));

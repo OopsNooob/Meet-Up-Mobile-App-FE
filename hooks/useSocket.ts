@@ -21,6 +21,8 @@ export type SocketEvent =
   | 'friend:location:unavailable'
   | 'MeetupCreated.v1'
   | 'MeetupUpdated.v1'
+  | 'MeetupTimeConfirmed.v1'
+  | 'MeetupScheduleChanged.v1'
   | 'MeetupCancelled.v1'
   | 'MeetupFinished.v1'
   | 'MeetupMemberChanged'

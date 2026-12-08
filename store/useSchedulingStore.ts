@@ -1,9 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { toApiError } from '@/services/apiClient';
+import { toApiError, type ApiError } from '@/services/apiClient';
 import { onLogout } from '@/store/useAuthStore';
+import type { MeetupDetailResponse } from '@/types/api';
 import type { Meetup } from '@/types/meetup';
 import type { RecommendationContextStatus } from '@/types/recommendation';
+import { normalizeApiError } from '@/utils/apiError';
 import type {
   MeetupScheduleState,
   ReminderCancelReason,
@@ -132,7 +134,25 @@ interface SchedulingStoreState {
   setTimeSelection: (meetupId: string, selecting: boolean, scheduledAt?: string) => void;
   syncFromServerMeetup: (params: {
     meetupId: string;
-    detail: Pick<Meetup, 'status' | 'scheduledAt' | 'voteDeadlineAt'> | null;
+    hasServerData?: boolean;
+    detail:
+      | Pick<
+          MeetupDetailResponse,
+          | 'status'
+          | 'scheduledAt'
+          | 'voteDeadlineAt'
+          | 'invitationDeadlineAt'
+          | 'scheduleStatus'
+          | 'scheduleRevision'
+          | 'collectionCycle'
+          | 'preferenceRound'
+          | 'preferenceCollectionStatus'
+          | 'preferenceDeadlineAt'
+          | 'preferenceClosedAt'
+          | 'preferenceDeadlinePassed'
+        >
+      | Pick<Meetup, 'status' | 'scheduledAt' | 'voteDeadlineAt'>
+      | null;
     hasRun: boolean;
     contextStatus: RecommendationContextStatus;
     runScheduledAtSnapshot: string | null;
@@ -143,16 +163,31 @@ interface SchedulingStoreState {
     meetupId: string,
     newScheduledAtIso: string,
     options?: {
+      isServerMode?: boolean;
       simulateSaveError?: boolean;
       simulateVoteDeadlineConflict?: boolean;
-      serverUpdater?: () => Promise<void>;
+      serverUpdater?: () => Promise<MeetupDetailResponse | void>;
     }
-  ) => Promise<{ ok: boolean; errorKey?: string }>;
-  resolveVoteDeadlineConflict: (meetupId: string, mode: 'clear' | 'adjust') => void;
+  ) => Promise<{
+    ok: boolean;
+    errorKey?: string;
+    apiError?: ApiError;
+    deadlineConflict?: boolean;
+  }>;
+  resolveVoteDeadlineConflict: (
+    meetupId: string,
+    mode: 'clear' | 'adjust',
+    options?: {
+      serverUpdater?: (nextVoteDeadline: string | null) => Promise<MeetupDetailResponse | void>;
+    }
+  ) => Promise<{ ok: boolean; apiError?: ApiError }>;
   runRecommendationUpdate: (
     meetupId: string,
     rerunFn: () => Promise<boolean>,
-    options?: { simulateRerunError?: boolean }
+    options?: {
+      simulateRerunError?: boolean;
+      getServerError?: () => ApiError | null;
+    }
   ) => Promise<{ ok: boolean; blockedByInProgress?: boolean; errorKey?: string }>;
   setPreviousRunRunning: (meetupId: string, running: boolean) => void;
   setRoleOverride: (meetupId: string, role: SchedulingRoleOverride) => void;
@@ -237,6 +272,7 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
 
   syncFromServerMeetup: ({
     meetupId,
+    hasServerData,
     detail,
     hasRun,
     contextStatus,
@@ -252,33 +288,78 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
         detail?.status === 'finished' ||
         detail?.status === 'cancelled';
 
-      const hasLocalScheduleOverride =
-        existing.rescheduleCount > 0 ||
-        existing.isRunningPreviousRun ||
-        existing.selectingTime ||
-        Boolean(existing.rerunError);
+      let nextEntry: MeetupScheduleState;
 
-      const resolvedScheduledAt = hasLocalScheduleOverride
-        ? existing.scheduledAt
-        : (currentMeetupScheduledAt ?? detail?.scheduledAt ?? existing.scheduledAt);
+      if (hasServerData && detail) {
+        const ext = detail as Partial<MeetupDetailResponse>;
+        const isPendingSchedule = ext.scheduleStatus === 'PENDING' || !detail.scheduledAt;
+        const resolvedScheduledAt = isPendingSchedule
+          ? null
+          : currentMeetupScheduledAt || detail.scheduledAt || null;
+        const resolvedPrevRunAt = hasRun
+          ? (runScheduledAtSnapshot ??
+            (contextStatus === 'CURRENT_CONTEXT'
+              ? resolvedScheduledAt
+              : existing.previousRunScheduledAt))
+          : null;
 
-      const resolvedPrevRunAt = hasLocalScheduleOverride
-        ? existing.previousRunScheduledAt
-        : (runScheduledAtSnapshot ??
-          (contextStatus === 'CURRENT_CONTEXT' ? resolvedScheduledAt : existing.previousRunScheduledAt));
+        nextEntry = {
+          ...existing,
+          meetupId,
+          hasServerSchedule: true,
+          selectingTime: isPendingSchedule,
+          scheduledAt: resolvedScheduledAt,
+          previousRunScheduledAt: resolvedPrevRunAt,
+          voteDeadlineAt: detail.voteDeadlineAt ?? null,
+          invitationDeadlineAt: ext.invitationDeadlineAt ?? existing.invitationDeadlineAt ?? null,
+          scheduleRevision: ext.scheduleRevision ?? existing.scheduleRevision ?? 0,
+          collectionCycle: ext.collectionCycle ?? existing.collectionCycle ?? 1,
+          preferenceRound: ext.preferenceRound ?? existing.preferenceRound ?? 1,
+          preferenceCollectionStatus:
+            ext.preferenceCollectionStatus ?? existing.preferenceCollectionStatus ?? 'COLLECTING',
+          preferenceDeadlineAt: ext.preferenceDeadlineAt ?? null,
+          preferenceClosedAt: ext.preferenceClosedAt ?? null,
+          preferenceDeadlinePassed: Boolean(ext.preferenceDeadlinePassed),
+          hasRun,
+          placeFinalized: isFinalizedFromServer,
+          isRunningPreviousRun: isFinalizedFromServer ? false : existing.isRunningPreviousRun,
+          meetupStatus: detail.status,
+          saveApiError: null,
+          rerunApiError: hasRun && contextStatus === 'CURRENT_CONTEXT' ? null : existing.rerunApiError,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        const hasLocalScheduleOverride =
+          existing.rescheduleCount > 0 ||
+          existing.isRunningPreviousRun ||
+          existing.selectingTime ||
+          Boolean(existing.rerunError);
 
-      const nextEntry: MeetupScheduleState = {
-        ...existing,
-        meetupId,
-        scheduledAt: resolvedScheduledAt,
-        previousRunScheduledAt: resolvedPrevRunAt,
-        voteDeadlineAt: detail?.voteDeadlineAt ?? existing.voteDeadlineAt,
-        hasRun: hasLocalScheduleOverride ? existing.hasRun : hasRun,
-        placeFinalized: isFinalizedFromServer || existing.placeFinalized,
-        isRunningPreviousRun: isFinalizedFromServer ? false : existing.isRunningPreviousRun,
-        meetupStatus: detail?.status ?? existing.meetupStatus,
-        updatedAt: new Date().toISOString(),
-      };
+        const resolvedScheduledAt = hasLocalScheduleOverride
+          ? existing.scheduledAt
+          : (currentMeetupScheduledAt ?? detail?.scheduledAt ?? existing.scheduledAt);
+
+        const resolvedPrevRunAt = hasLocalScheduleOverride
+          ? existing.previousRunScheduledAt
+          : (runScheduledAtSnapshot ??
+            (contextStatus === 'CURRENT_CONTEXT'
+              ? resolvedScheduledAt
+              : existing.previousRunScheduledAt));
+
+        nextEntry = {
+          ...existing,
+          meetupId,
+          hasServerSchedule: false,
+          scheduledAt: resolvedScheduledAt,
+          previousRunScheduledAt: resolvedPrevRunAt,
+          voteDeadlineAt: detail?.voteDeadlineAt ?? existing.voteDeadlineAt,
+          hasRun: hasLocalScheduleOverride ? existing.hasRun : hasRun,
+          placeFinalized: isFinalizedFromServer || existing.placeFinalized,
+          isRunningPreviousRun: isFinalizedFromServer ? false : existing.isRunningPreviousRun,
+          meetupStatus: detail?.status ?? existing.meetupStatus,
+          updatedAt: new Date().toISOString(),
+        };
+      }
 
       const byMeetupId = { ...state.byMeetupId, [meetupId]: nextEntry };
       persistSnapshot(byMeetupId, state.remindersByMeetupId);
@@ -322,11 +403,12 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
           ...current,
           isSavingTime: true,
           saveError: null,
+          saveApiError: null,
         },
       },
     }));
 
-    if (options?.simulateSaveError) {
+    if (options?.simulateSaveError && !options?.isServerMode) {
       await new Promise((r) => setTimeout(r, 350));
       set((state) => {
         const latest = state.byMeetupId[meetupId] ?? current;
@@ -343,13 +425,39 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
       return { ok: false, errorKey: 'scheduling.errors.save_time_failed' };
     }
 
-    if (options?.serverUpdater) {
+    let updatedDetail: MeetupDetailResponse | undefined;
+    if (options?.isServerMode && options?.serverUpdater) {
+      try {
+        const maybeDetail = await options.serverUpdater();
+        if (maybeDetail && typeof maybeDetail === 'object') {
+          updatedDetail = maybeDetail;
+        }
+      } catch (err) {
+        const normalized = normalizeApiError(err);
+        const deadlineConflict = normalized.serverCode === 'MEETUP_TIME_DEADLINE_CONFLICT';
+        set((state) => {
+          const latest = state.byMeetupId[meetupId] ?? current;
+          const byMeetupId = {
+            ...state.byMeetupId,
+            [meetupId]: {
+              ...latest,
+              isSavingTime: false,
+              saveError: null,
+              saveApiError: normalized,
+              voteDeadlineConflict: deadlineConflict || latest.voteDeadlineConflict,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+          persistSnapshot(byMeetupId, state.remindersByMeetupId);
+          return { byMeetupId };
+        });
+        return { ok: false, apiError: normalized, deadlineConflict };
+      }
+    } else if (options?.serverUpdater) {
       try {
         await options.serverUpdater();
       } catch (err) {
         const apiErr = toApiError(err);
-        // Only fall back to prototype local save when backend rejects unsupported reschedule/mock mode;
-        // real offline/timeout/network failures are surfaced to user with Retry.
         if (apiErr.code === 'offline' || apiErr.code === 'network' || apiErr.code === 'timeout') {
           set((state) => {
             const latest = state.byMeetupId[meetupId] ?? current;
@@ -379,20 +487,32 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
       const keptPreviousRunAt = hadExistingOrRunningRun
         ? (latest.previousRunScheduledAt ?? latest.scheduledAt)
         : null;
-      const deadlineConflict = hasVoteDeadlineConflict(
-        newScheduledAtIso,
-        latest.voteDeadlineAt,
-        options?.simulateVoteDeadlineConflict
-      );
+      const resolvedScheduledAt = updatedDetail?.scheduledAt ?? newScheduledAtIso;
+      const resolvedVoteDeadlineAt = updatedDetail
+        ? updatedDetail.voteDeadlineAt
+        : latest.voteDeadlineAt;
+      const deadlineConflict = options?.isServerMode
+        ? false
+        : hasVoteDeadlineConflict(
+            resolvedScheduledAt,
+            resolvedVoteDeadlineAt,
+            options?.simulateVoteDeadlineConflict
+          );
 
       const nextEntry: MeetupScheduleState = {
         ...latest,
-        scheduledAt: newScheduledAtIso,
+        scheduledAt: resolvedScheduledAt,
         previousRunScheduledAt: keptPreviousRunAt,
+        voteDeadlineAt: resolvedVoteDeadlineAt,
+        invitationDeadlineAt: updatedDetail?.invitationDeadlineAt ?? latest.invitationDeadlineAt,
+        scheduleRevision: updatedDetail?.scheduleRevision ?? latest.scheduleRevision,
+        collectionCycle: updatedDetail?.collectionCycle ?? latest.collectionCycle,
         selectingTime: false,
         isSavingTime: false,
         saveError: null,
+        saveApiError: null,
         rerunError: null,
+        rerunApiError: null,
         voteDeadlineConflict: deadlineConflict,
         rescheduleCount: latest.rescheduleCount + 1,
         updatedAt: new Date().toISOString(),
@@ -424,24 +544,70 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
     return { ok: true };
   },
 
-  resolveVoteDeadlineConflict: (meetupId, mode) => {
-    set((state) => {
-      const current = state.byMeetupId[meetupId];
-      if (!current) return state;
+  resolveVoteDeadlineConflict: async (meetupId, mode, options) => {
+    const current = get().byMeetupId[meetupId];
+    if (!current) return { ok: false };
 
-      let nextVoteDeadline: string | null = null;
-      if (mode === 'adjust' && current.scheduledAt) {
-        const scheduledMs = new Date(current.scheduledAt).getTime();
-        const oneHourBefore = scheduledMs - 60 * 60 * 1000;
-        const safeDeadlineMs = Math.max(Date.now() + 15 * 60 * 1000, Math.min(oneHourBefore, scheduledMs - 10 * 60 * 1000));
-        nextVoteDeadline = new Date(safeDeadlineMs).toISOString();
+    let nextVoteDeadline: string | null = null;
+    if (mode === 'adjust' && current.scheduledAt) {
+      const scheduledMs = new Date(current.scheduledAt).getTime();
+      const oneHourBefore = scheduledMs - 60 * 60 * 1000;
+      const safeDeadlineMs = Math.max(
+        Date.now() + 15 * 60 * 1000,
+        Math.min(oneHourBefore, scheduledMs - 10 * 60 * 1000)
+      );
+      nextVoteDeadline = new Date(safeDeadlineMs).toISOString();
+    }
+
+    let updatedDetail: MeetupDetailResponse | undefined;
+    if (options?.serverUpdater) {
+      set((state) => ({
+        byMeetupId: {
+          ...state.byMeetupId,
+          [meetupId]: {
+            ...(state.byMeetupId[meetupId] ?? current),
+            isSavingTime: true,
+            saveError: null,
+            saveApiError: null,
+          },
+        },
+      }));
+      try {
+        const res = await options.serverUpdater(nextVoteDeadline);
+        if (res && typeof res === 'object') {
+          updatedDetail = res;
+        }
+      } catch (err) {
+        const normalized = normalizeApiError(err);
+        set((state) => {
+          const latest = state.byMeetupId[meetupId] ?? current;
+          const byMeetupId = {
+            ...state.byMeetupId,
+            [meetupId]: {
+              ...latest,
+              isSavingTime: false,
+              saveApiError: normalized,
+              updatedAt: new Date().toISOString(),
+            },
+          };
+          persistSnapshot(byMeetupId, state.remindersByMeetupId);
+          return { byMeetupId };
+        });
+        return { ok: false, apiError: normalized };
       }
+    }
 
+    set((state) => {
+      const latest = state.byMeetupId[meetupId] ?? current;
       const byMeetupId = {
         ...state.byMeetupId,
         [meetupId]: {
-          ...current,
-          voteDeadlineAt: nextVoteDeadline,
+          ...latest,
+          isSavingTime: false,
+          saveError: null,
+          saveApiError: null,
+          voteDeadlineAt: updatedDetail ? updatedDetail.voteDeadlineAt : nextVoteDeadline,
+          scheduleRevision: updatedDetail?.scheduleRevision ?? latest.scheduleRevision,
           voteDeadlineConflict: false,
           updatedAt: new Date().toISOString(),
         },
@@ -449,6 +615,7 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
       persistSnapshot(byMeetupId, state.remindersByMeetupId);
       return { byMeetupId };
     });
+    return { ok: true };
   },
 
   runRecommendationUpdate: async (meetupId, rerunFn, options) => {
@@ -468,6 +635,7 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
           ...(state.byMeetupId[meetupId] ?? current),
           isUpdatingRecommendations: true,
           rerunError: null,
+          rerunApiError: null,
         },
       },
     }));
@@ -499,6 +667,7 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
       ok = false;
     }
 
+    const serverErr = ok ? null : (options?.getServerError?.() ?? null);
     set((state) => {
       const latest = state.byMeetupId[meetupId] ?? current;
       const byMeetupId = {
@@ -511,12 +680,14 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
               isUpdatingRecommendations: false,
               previousRunScheduledAt: latest.scheduledAt,
               rerunError: null,
+              rerunApiError: null,
               updatedAt: new Date().toISOString(),
             }
           : {
               ...latest,
               isUpdatingRecommendations: false,
-              rerunError: 'scheduling.errors.rerun_failed',
+              rerunError: serverErr ? null : 'scheduling.errors.rerun_failed',
+              rerunApiError: serverErr,
               updatedAt: new Date().toISOString(),
             },
       };
@@ -670,7 +841,9 @@ export const useSchedulingStore = create<SchedulingStoreState>((set, get) => ({
         [meetupId]: {
           ...current,
           saveError: null,
+          saveApiError: null,
           rerunError: null,
+          rerunApiError: null,
           updatedAt: new Date().toISOString(),
         },
       };

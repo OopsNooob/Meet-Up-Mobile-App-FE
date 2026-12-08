@@ -82,6 +82,20 @@ export function tagLabel(t: TFunction, tag: ActivityTag): string {
   return t(`tags.${tag.code}`, { defaultValue: tag.displayName ?? tag.code });
 }
 
+/** Resolve any backend activity tag code to a localized label without exposing raw `tags.*` keys. */
+export function resolveActivityTagLabel(
+  tagCode: string,
+  t: TFunction,
+  catalogTags?: readonly ActivityTag[],
+): string {
+  const translated = t(`tags.${tagCode}`, { defaultValue: '' });
+  if (translated) return translated;
+  const catalogMatch = catalogTags?.find((tag) => tag.code === tagCode);
+  if (catalogMatch?.displayName) return catalogMatch.displayName;
+  const spaced = tagCode.replace(/_/g, ' ').trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : tagCode;
+}
+
 /** FE-09 — chuỗi trong ô ngân sách → số VND. Rỗng = null (không đặt). Bỏ mọi ký tự không phải số (dấu chấm/phẩy, "đ"). */
 export function parseBudgetInput(text: string): number | null {
   const digits = text.replace(/\D/g, '');

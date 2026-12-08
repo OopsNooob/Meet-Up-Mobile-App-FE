@@ -15,10 +15,11 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { MapPin, Sparkles, Paperclip, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
+import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
   ChatAttachmentItem,
   ChatBubble,
@@ -172,6 +173,21 @@ export default function ChatScreen() {
       joinMeetup(meetupId);
     }
   }, [socketStatus, meetupId, joinMeetup]);
+
+  useFocusEffect(
+    useCallback(() => {
+      setActiveChatTarget({
+        type: 'meetup',
+        meetupId,
+        refreshLatest: () => {
+          void refreshLatest();
+        },
+      });
+      return () => {
+        setActiveChatTarget(null);
+      };
+    }, [meetupId, refreshLatest])
+  );
 
   useEffect(() => {
     const handleChatEvent = (payload: { meetupId?: string }) => {
@@ -419,10 +435,14 @@ export default function ChatScreen() {
             { backgroundColor: colors.surface, borderBottomColor: colors.border },
           ]}
         >
-          <Text style={[styles.pinnedText, { color: colors.text }]} numberOfLines={1}>
-            {t('fe2.chat.pinned_place_prefix')}{' '}
-            <Text style={{ fontWeight: '700' }}>{pinnedPlace.name}</Text>
-          </Text>
+          <View style={styles.pinnedInfo}>
+            <Text style={[styles.pinnedLabel, { color: colors.subtext }]}>
+              {t('fe2.chat.pinned_place_prefix')}
+            </Text>
+            <Text style={[styles.pinnedName, { color: colors.text }]} numberOfLines={3}>
+              {pinnedPlace.name}
+            </Text>
+          </View>
           <TouchableOpacity
             style={[styles.pinnedBtn, { backgroundColor: colors.primaryLight }]}
             onPress={handleOpenRecommendations}
@@ -621,14 +641,21 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: 14,
-      paddingVertical: 8,
+      paddingVertical: 10,
       borderBottomWidth: 1,
-      gap: 8,
+      gap: 10,
     },
-    pinnedText: { fontSize: 12, flex: 1 },
+    pinnedInfo: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    pinnedLabel: { fontSize: 11, fontWeight: '600' },
+    pinnedName: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
     pinnedBtn: {
-      paddingHorizontal: 10,
-      paddingVertical: 4,
+      flexShrink: 0,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
       borderRadius: 10,
     },
     pinnedBtnText: { fontSize: 11, fontWeight: '700' },

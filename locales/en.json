@@ -465,7 +465,9 @@
       "qol_low_accuracy_toggle": "Preview weak location signal warning",
       "loading_more_friends": "Loading more friends...",
       "all_friends_loaded": "Showing all {{count}} friends",
-      "selection_limit_reached": "You can select up to {{max}} friends."
+      "selection_limit_reached": "You can select up to {{max}} friends.",
+      "friend_live_map_title": "Show live location on friends' map",
+      "friend_live_map_desc": "Allow friends to see your live marker on the map. Turning this off pauses your live marker on friends' maps."
     },
     "map": {
       "screen_title": "Friend Map",
@@ -509,7 +511,24 @@
       "my_location_stale_message": "Last updated at {{time}} (over 5 minutes ago). Friends are seeing this old location.",
       "member_left_removed_toast": "{{name}} left the meetup — marker hidden and meetup sharing stopped.",
       "meetup_sharing_active": "📍 Sharing meetup location for {{count}} finalized meetup(s)",
-      "meetup_sharing_stopped": "🔒 Meetup location sharing stopped after leaving"
+      "meetup_sharing_stopped": "🔒 Meetup location sharing stopped after leaving",
+      "live_map_off_title": "Hidden from friends' live map",
+      "live_map_off_desc": "Location sharing is on, but live map visibility is turned off. Turn it on so friends can see you on the map.",
+      "live_map_off_enable_btn": "Enable live map",
+      "live_map_enabled_toast": "Live location on friends' map enabled",
+      "my_status_hidden_map": "🙈 Hidden",
+      "friends_online_count": "{{count}} friend(s) sharing",
+      "fit_all_markers": "Show all",
+      "no_friends_live_hint": "No friends have shared live location in the last 5 minutes",
+      "gps_services_off_toast": "Device location services (GPS) are off. Turn on GPS and try again.",
+      "live_friends_sheet_title": "Friends sharing live location",
+      "live_friends_search_placeholder": "Search friends...",
+      "live_friends_search_empty": "No matching friends found.",
+      "live_friends_focus_btn": "Locate",
+      "live_friends_info_btn": "Details",
+      "live_friends_all_loaded": "Showing all {{count}} friend(s) sharing",
+      "live_friends_load_more": "Load more friends",
+      "map_resuming": "Loading map..."
     },
     "recommendation": {
       "screen_title": "Place Suggestions",
@@ -622,6 +641,7 @@
       "run_status_failed_title": "Recommendation run failed",
       "run_status_failed_desc": "The recommendation run could not complete. Retry or reopen preferences to try again.",
       "run_legacy_locked_notice": "This legacy run cannot be voted on or finalized. Reopen preferences and run a new search.",
+      "run_stale_revision_locked_notice": "These suggestions belong to an earlier schedule or collection cycle. Update recommendations for the active schedule before voting or finalizing.",
       "waiting_organizer_run_title": "No recommendations yet",
       "waiting_organizer_run_host": "Group is in preference round #{{round}}. Tap Find places when everyone is ready.",
       "waiting_organizer_run_member": "Waiting for the organizer to start recommendations for round #{{round}}.",
@@ -641,7 +661,8 @@
       "result_below_k_banner": "ℹ️ Found {{count}} matching place(s) under current conditions. You can still vote and finalize normally.",
       "weather_unavailable_banner": "⛅ Weather data is unavailable for this schedule. Results are still shown normally.",
       "possible_rain_badge": "🌧️ Possible rain around meetup time",
-      "estimated_travel_time_label": "Estimated travel time"
+      "estimated_travel_time_label": "Estimated travel time",
+      "map_no_coordinates_notice": "Map coordinates are unavailable for this recommendation run."
     },
     "recommendation_data": {
       "p1_hours_1": "Mon–Fri: 07:00 AM – 10:30 PM",
@@ -687,6 +708,8 @@
       "possible_rain_box_no_window": "🌧️ Possible rain around meetup time. Outdoor seating may be affected.",
       "eta_section_estimated": "Estimated travel time",
       "weather_unavailable_box": "⛅ Weather data is unavailable for this meetup time.",
+      "weather_out_of_range_box": "⛅ Meetup time is outside the current weather forecast window.",
+      "weather_neutral_box": "ℹ️ No severe weather alerts reported for this meetup time.",
       "viewer_section_title": "Personal Fit for You",
       "viewer_privacy_note": "🔒 Only your personal match and preferences are shown here. Other members preferences are kept private.",
       "utility_travel": "Travel convenience",
@@ -720,7 +743,10 @@
       "review_4_text": "Pleasant background music, not too loud—great for group catch-ups.",
       "review_5_author": "Khanh Linh",
       "review_5_time": "3 weeks ago",
-      "review_5_text": "Great variety of coffee and fruit teas, fair pricing for a central venue."
+      "review_5_text": "Great variety of coffee and fruit teas, fair pricing for a central venue.",
+      "reviews_google_note": "Aggregated rating from Google Places. Open Google Maps to view full customer reviews.",
+      "view_reviews_on_maps": "View reviews on Google Maps",
+      "vote_unavailable_refresh_hint": "This recommendation run does not have a valid voting place ID yet. Please go back and tap Update recommendations."
     },
     "chat": {
       "screen_title": "Group Chat",
@@ -794,8 +820,12 @@
       "meetup_updated_body": "Your meetup details changed. Tap to see the latest update.",
       "meetup_time_finalized_title": "🗓️ Meetup time finalized",
       "meetup_time_finalized_body": "The host confirmed the official meetup time. Tap to view latest details.",
+      "meetup_time_confirmed_title": "🗓️ Official meetup time confirmed",
+      "meetup_time_confirmed_body": "The host confirmed the official time. Tap to view latest meetup details and preferences.",
       "meetup_time_changed_title": "🕒 Meetup time changed",
       "meetup_time_changed_body": "The schedule was updated. Previous place suggestions are outdated — tap to view the new time.",
+      "meetup_schedule_changed_title": "🕒 Meetup schedule updated",
+      "meetup_schedule_changed_body": "The official meetup time was updated. Tap to load the latest schedule and status.",
       "meetup_reminder_30m_title": "⏰ Meetup starts in 30 minutes",
       "meetup_reminder_30m_body": "Your finalized meetup begins in 30 minutes. Get ready to head out!",
       "meetup_reminder_30m_body_named": "\"{{title}}\" starts in 30 minutes at the finalized place.",
@@ -808,7 +838,11 @@
       "recommendation_ready_title": "✨ Place suggestions are ready!",
       "recommendation_ready_body": "The best matching places for your 19:00 meetup are ready to view.",
       "nearby_detected_title": "👋 Friends detected nearby!",
-      "nearby_detected_body": "Huy Tran and Bao Linh are within 1 km around you."
+      "nearby_detected_body": "Huy Tran and Bao Linh are within 1 km around you.",
+      "chat_meetup_message_title": "💬 New message in meetup chat",
+      "chat_meetup_message_body": "You have a new group message. Tap to open the meetup chat.",
+      "chat_direct_message_title": "✉️ New direct message",
+      "chat_direct_message_body": "You received a new direct message from a friend. Tap to read and reply."
     },
     "ai_explanation": {
       "screen_title": "Why this suggestion?",
@@ -842,12 +876,13 @@
       "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below.",
       "warn_result_below_k": "Fewer matching places were found than originally requested.",
       "warn_weather_unavailable": "Weather data was unavailable when recommendations were computed.",
-      "warn_possible_rain": "Possible rain around meetup time for outdoor areas."
+      "warn_possible_rain": "Possible rain around meetup time for outdoor areas.",
+      "retry_ai": "Retry loading AI summary"
     },
     "nearby": {
       "screen_title": "Nearby Friends",
       "intro_title": "📍 Detect Nearby Friends",
-      "intro_desc": "When you and a friend both enable this and are within your chosen radius, you'll get a suggestion to create a meetup.\n\n⚠️ We never share your friend's exact location. You only receive a notification saying \"You and a friend are nearby.\"",
+      "intro_desc": "When you and a friend both enable this and are nearby (~3 km), the server sends a suggestion to create a meetup.\n\n⚠️ We never share your friend's exact location. You only receive a notification saying \"You and a friend are nearby.\"",
       "opt_in_label": "Enable nearby friend detection",
       "opt_in_sub": "Both sides must enable this for it to work",
       "disable_title": "Disable nearby detection?",
@@ -863,7 +898,7 @@
       "idle_text": "🔍 Watching... No friends detected within {{radius}}",
       "privacy_note": "🔒 Privacy: We never reveal the exact location or address of your friends, and vice versa.",
       "detected_modal_title": "Nearby Friends Detected!",
-      "detected_subtitle": "Friends are currently within your chosen radius",
+      "detected_subtitle": "Friends are currently in your nearby area",
       "approx_distance": "About {{dist}} away",
       "invite_nearby_meetup": "Invite for Coffee Now",
       "dismiss": "Later",
@@ -878,89 +913,24 @@
       "loading_more_nearby": "Scanning for more nearby friends...",
       "all_nearby_loaded": "Showing all nearby friends",
       "detected_friend_hint": "You and {{name}} are nearby right now. Create a meetup if you'd like to hang out!",
-      "approx_nearby_label": "Nearby area"
+      "approx_nearby_label": "Nearby area",
+      "policy_title": "Server Detection Policy",
+      "policy_radius": "Fixed ~3 km detection radius enforced uniformly by the server.",
+      "policy_mutual": "Only active when both friends enable Nearby Friends and actively share location with friends.",
+      "policy_cooldown": "Automatic 2-hour cooldown after notifying each friend pair.",
+      "policy_privacy": "Exact coordinates are never stored or exposed; only proximity events are dispatched.",
+      "empty_idle_hint": "Listening for real-time proximity events. Suggestions will appear automatically when a friend is nearby."
+    },
+    "travel_mode": {
+      "my_mode_title": "Your travel mode",
+      "my_mode_subtitle": "Choose your personal vehicle so the server can estimate your travel time more accurately.",
+      "privacy_note": "🔒 Each member's travel mode is kept private — every participant manages their own travel mode during preference collection.",
+      "locked_notice": "Travel mode cannot be changed because preference collection is locked, expired, or the meetup is finalized.",
+      "saved_toast": "Your travel mode has been saved"
     },
     "notifications": {
       "in_app_title": "New Notification",
       "tap_to_open": "Tap to view details"
-    },
-    "dev_notifications": {
-      "screen_title": "Notifications & Quick Navigation",
-      "screen_subtitle": "Tap any notification below to preview the in-app banner and test automatic navigation to the corresponding screen.",
-      "btn_invite": "📩 New MeetUp Invitation",
-      "btn_finalized": "📍 Location Finalized",
-      "btn_reminder": "⏰ Meetup Reminder",
-      "btn_cancelled": "❌ Meetup Cancelled",
-      "invite_title": "📩 New MeetUp Invitation",
-      "invite_body": "Viet invited you to coffee this weekend!",
-      "finalized_title": "📍 Location Finalized",
-      "finalized_body": "Location 'The Coffee House - Nguyen Hue' was selected with the highest votes.",
-      "reminder_title": "⏰ Meetup Reminder",
-      "reminder_body": "Your meetup starts in 30 minutes. Get ready!",
-      "cancelled_title": "❌ Meetup Cancelled",
-      "cancelled_body": "The meetup was cancelled by the host.",
-      "device_card_title": "Push Notification Device",
-      "device_status_section": "Push Notification Device",
-      "device_status_active": "🟢 Push notifications active",
-      "device_status_revoked": "⚪ Notifications paused on sign-out",
-      "device_registered": "🟢 Push notifications active",
-      "device_unregistered": "⚪ Push notifications paused on this device",
-      "device_register_btn": "Enable on device",
-      "device_refresh_btn": "Refresh token",
-      "device_revoke_btn": "Pause notifications",
-      "btn_register_token": "Enable notifications",
-      "btn_refresh_token": "Refresh device",
-      "btn_unregister_token": "Pause notifications",
-      "btn_recommendations": "✨ Place suggestions ready for group",
-      "recommendations_title": "✨ Suggested places are ready!",
-      "recommendations_body": "We found 5 great spots for your 19:00 meetup.",
-      "btn_nearby": "👋 Friend detected nearby",
-      "nearby_title": "👋 You and a friend are nearby!",
-      "nearby_body": "A friend is within 1 km. Invite them for coffee!",
-      "history_title": "Recent Notifications • Tap to open",
-      "recent_section": "Recent Notifications • Tap to open",
-      "recent_empty": "No notifications triggered in this session yet.",
-      "scheduling_section": "Schedule & 30-Minute Reminders",
-      "reminder_active_status": "🟢 30-min reminder scheduled ({{time}})",
-      "reminder_cancelled_status": "⚪ 30-min reminder cancelled ({{reason}})",
-      "reminder_idle_status": "No active 30-minute reminder right now.",
-      "btn_time_finalized": "🗓️ Time Finalized",
-      "btn_time_changed": "🕒 Time Changed",
-      "btn_reminder_30m": "⏰ 30-Min Meetup Reminder",
-      "stale_push_section": "Test Stale Push & Moments Shortcut",
-      "btn_test_stale_push": "Tap Old 18:00 Push After Changing to 21:00",
-      "btn_open_moments_media": "Open Moments Video/Mixed Media"
-    },
-    "dev_performance": {
-      "screen_title": "Performance & Quick Walkthrough",
-      "metrics_title": "App Runtime Status",
-      "render_cycles": "Screen Refresh Count:",
-      "location_updates": "Location Updates:",
-      "socket_latency": "Live Sync Latency:",
-      "memory_usage": "App Memory Usage:",
-      "tools_title": "Quick Experience Flows",
-      "start_scenario_1": "🚀 Open Place Suggestions & Voting Flow",
-      "reset_state": "🔄 Reset all sample data to default",
-      "opt_section_title": "Battery & Network Optimization",
-      "opt_section": "Battery & Network Optimization",
-      "opt_bg_pause": "Pause location updates when app is minimized",
-      "opt_pause_bg": "Pause location updates when app is minimized",
-      "opt_throttle": "Group location updates every 30 seconds to save battery",
-      "opt_batch_30s": "Group location updates every 30 seconds to save battery",
-      "start_scenario_2": "🌦️ Preview Rescheduled Time & Rainy Weather",
-      "start_scenario_3": "🗺️ Open Friend Map in Approximate Mode",
-      "reset_done_msg": "All location privacy and suggestion settings have been restored to defaults.",
-      "reset_toast": "All settings restored to default!",
-      "system_health_title": "Backend System Status",
-      "system_api_label": "API Server (Liveness):",
-      "system_postgres_label": "PostgreSQL:",
-      "system_redis_label": "Redis:",
-      "system_outbox_label": "Outbox Worker:",
-      "system_status_up": "Up",
-      "system_status_down": "Not ready",
-      "system_status_offline": "Offline",
-      "system_recheck_btn": "Recheck Backend Health",
-      "system_latency_unavailable": "--"
     }
   },
   "common": {
@@ -1142,11 +1112,39 @@
   },
   "tags": {
     "food": "Food",
+    "food_noodles": "Noodles",
+    "food_hot_pot": "Hot Pot",
+    "food_family": "Family Dining",
+    "food_bbq": "BBQ & Grill",
+    "food_buffet": "Buffet",
+    "food_pizza": "Pizza",
+    "food_sushi": "Sushi",
+    "food_seafood": "Seafood",
+    "food_vegetarian": "Vegetarian",
     "coffee": "Coffee",
+    "coffee_tea_house": "Tea House",
+    "coffee_cat_cafe": "Cat Cafe",
     "movie": "Movies",
     "mall": "Shopping mall",
+    "mall_flea_market": "Flea Market",
     "park": "Park",
+    "park_botanical": "Botanical Garden",
     "entertainment": "Entertainment",
+    "entertainment_bowling": "Bowling",
+    "entertainment_karaoke": "Karaoke",
+    "entertainment_arcade": "Arcade",
+    "dessert": "Dessert",
+    "dessert_ice_cream": "Ice Cream",
+    "dessert_bakery": "Bakery",
+    "dessert_cake_shop": "Cake Shop",
+    "bar": "Bar",
+    "culture": "Culture",
+    "culture_museum": "Museum",
+    "culture_gallery": "Art Gallery",
+    "sports": "Sports",
+    "sports_tennis": "Tennis",
+    "sports_swimming": "Swimming",
+    "live_music": "Live Music",
     "quiet": "Quiet space",
     "parking": "Easy parking"
   },
@@ -1306,6 +1304,70 @@
     "MEETUP_VOTING_OPEN": {
       "title": "Cannot finish meetup yet",
       "description": "Finalize a place and wait until the scheduled start time before finishing."
+    },
+    "MEETUP_SCHEDULE_REVISION_MISMATCH": {
+      "title": "Schedule changed",
+      "description": "The meetup schedule was updated elsewhere. Reloading the latest meetup state."
+    },
+    "MEETUP_COLLECTION_CYCLE_MISMATCH": {
+      "title": "Collection cycle changed",
+      "description": "The organizer started a new scheduling and preference cycle. Syncing latest details."
+    },
+    "MEETUP_SCHEDULE_REQUIRED": {
+      "title": "Official meetup time required",
+      "description": "Confirm an official meetup time before editing details or running place recommendations."
+    },
+    "MEETUP_TIME_POLL_UNAVAILABLE": {
+      "title": "Time polling is unavailable",
+      "description": "Multi-option time polling is currently disabled on the backend. Please switch to a single fixed time."
+    },
+    "MEETUP_TIME_POLL_NOT_FOUND": {
+      "title": "Time poll not found",
+      "description": "This meetup does not have an active time poll or it has been replaced."
+    },
+    "MEETUP_TIME_POLL_OPEN": {
+      "title": "Time poll is still open",
+      "description": "Wait until the poll deadline or choose End collection early to confirm a time now."
+    },
+    "MEETUP_TIME_POLL_CLOSED": {
+      "title": "Time poll is closed",
+      "description": "The time poll deadline has passed or the host has already finalized a time."
+    },
+    "MEETUP_TIME_POLL_DEADLINE_PASSED": {
+      "title": "Time poll deadline passed",
+      "description": "Early closure is no longer available. Use Finalize time on remaining valid options."
+    },
+    "MEETUP_TIME_POLL_FINALIZED": {
+      "title": "Meetup time already confirmed",
+      "description": "The organizer has already finalized the meetup time. Refreshing details."
+    },
+    "MEETUP_TIME_POLL_EXPIRED": {
+      "title": "All time options expired",
+      "description": "No future time options remain in this poll. The organizer can start a new collection."
+    },
+    "MEETUP_TIME_OPTION_EXPIRED": {
+      "title": "Selected time has passed",
+      "description": "Cannot confirm a past time option. Choose an option still in the future."
+    },
+    "MEETUP_TIME_DEADLINE_CONFLICT": {
+      "title": "Schedule conflicts with deadlines",
+      "description": "The new meetup time conflicts with the invitation or place vote deadline. Clear or adjust the deadline to save."
+    },
+    "PREFERENCE_COLLECTION_CLOSED_EARLY": {
+      "title": "Preference collection ended early",
+      "description": "The organizer closed preference submissions early for this round."
+    },
+    "PREFERENCE_CLOSE_EARLY_UNAVAILABLE": {
+      "title": "Cannot close preferences early",
+      "description": "Preferences cannot be closed early in the current meetup state."
+    },
+    "PREFERENCE_DEADLINE_PASSED": {
+      "title": "Preference deadline passed",
+      "description": "The response deadline for this round has ended. Ask the organizer to reopen preferences if needed."
+    },
+    "PREFERENCE_COLLECTION_OPEN": {
+      "title": "Preferences still collecting",
+      "description": "Wait for the response deadline or choose End collection early before finding places."
     },
     "PREFERENCE_DRAFT_NOT_FOUND": {
       "title": "AI preference draft expired",
@@ -1762,13 +1824,65 @@
       "change_time": "Change time",
       "find_places": "Find places",
       "update_recommendations": "Update suggestions",
-      "save_time": "Save time"
+      "update_recs_refresh": "Update suggestions",
+      "save_time": "Save time",
+      "close_early": "End collection early",
+      "start_new": "Start new",
+      "open_time_poll": "Open time poll",
+      "reopen_round": "Reopen preferences"
+    },
+    "pref_status": {
+      "collecting": "Round {{round}} · Collecting preferences",
+      "deadline_passed": "Round {{round}} · Preference deadline passed",
+      "closed_early": "Round {{round}} · Collection ended early",
+      "locked": "Round {{round}} · Preferences locked",
+      "legacy": "Round {{round}} · Open without deadline",
+      "deadline_at": "Response deadline: {{time}}",
+      "closed_at": "Closed at: {{time}}"
+    },
+    "close_early": {
+      "confirm_title": "End preference collection early?",
+      "confirm_message": "Members will no longer be able to submit or edit preferences in this round. You can then tap Find places immediately.",
+      "confirm_btn": "End collection",
+      "success_toast": "Ended preference collection early for this round"
+    },
+    "reopen_modal": {
+      "title": "Reopen preference round",
+      "desc": "Allow members to update preferences, budget, and travel mode before generating new places.",
+      "round_label": "Current round #{{round}} → reopening round #{{nextRound}}",
+      "deadline_toggle": "Set a new response deadline",
+      "deadline_label": "New preference deadline",
+      "deadline_hint": "Must be in the future and earlier than the official meetup time.",
+      "error_past": "Response deadline must be in the future.",
+      "error_after_schedule": "Response deadline must be earlier than the official meetup time.",
+      "confirm_btn": "Reopen round"
+    },
+    "start_new": {
+      "title": "Start new schedule & preferences",
+      "confirm_title": "Confirm starting a new cycle?",
+      "desc": "Add 2 to 10 future time options and a shared response deadline for the group.",
+      "options_label": "Proposed time options ({{count}}/10)",
+      "option_item": "Time option {{index}}",
+      "add_option": "+ Add time option",
+      "remove_option": "Remove",
+      "deadline_label": "Time poll & preference deadline",
+      "next_confirm": "Continue",
+      "confirm_btn": "Confirm start new",
+      "confirm_message": "Current place suggestions and place votes will move to history. The group will vote on times and submit new preferences.",
+      "error_min_options": "Please provide at least 2 time options.",
+      "error_max_options": "You can propose at most 10 time options.",
+      "error_option_past": "All proposed time options must be in the future.",
+      "error_option_duplicate": "Proposed time options must be distinct instants.",
+      "error_deadline_past": "Response deadline must be in the future.",
+      "error_deadline_after_earliest": "Response deadline must be earlier than the earliest time option.",
+      "success_toast": "Started new time poll & preference cycle"
     },
     "notices": {
       "selecting_time_title": "Finalize meetup time to search places",
       "selecting_time_desc": "The host needs to confirm an official meetup time before searching for places.",
       "waiting_host_first_run_title": "Official meetup time set",
       "waiting_host_first_run_desc": "Waiting for the host to tap Find places for the first recommendations.",
+      "waiting_close_prefs_hint": "Preferences are still open until the deadline. Tap End collection early to run Find places immediately.",
       "no_run_empty_title": "No place search run yet",
       "no_run_empty_host": "Meetup time is saved. Tap Find places when the group is ready.",
       "stale_title": "Suggestions for previous time",
@@ -1794,7 +1908,14 @@
       "error_same": "Please pick a different time from the current meetup schedule.",
       "next_confirm_btn": "Continue",
       "confirm_message": "Meetup time will change to {{time}}. Current recommendations and place votes will no longer be valid. You can update recommendations after saving.",
-      "no_auto_run_note": "Save time only updates the schedule — suggestions will not re-run until the host taps Update suggestions."
+      "no_auto_run_note": "Save time only updates the schedule — suggestions will not re-run until the host taps Update suggestions.",
+      "deadline_conflict_inline": "New meetup time conflicts with the current place vote deadline. Clear or adjust it below, then tap Save time.",
+      "clear_vote_deadline": "Clear place vote deadline",
+      "adjust_vote_deadline": "Adjust place vote deadline",
+      "keep_existing_deadline": "Keep current vote deadline",
+      "vote_deadline_label": "New place vote deadline",
+      "vote_deadline_error_past": "Place vote deadline must be in the future.",
+      "vote_deadline_error_after_schedule": "Place vote deadline cannot be later than the new meetup time."
     },
     "errors": {
       "save_time_title": "Could not save new time",

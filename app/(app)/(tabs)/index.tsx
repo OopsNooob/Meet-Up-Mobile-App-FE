@@ -1,16 +1,34 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
-import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
-import * as Location from 'expo-location';
+import { memo, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import {
+  ActivityIndicator,
+  Linking,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import { useTranslation } from 'react-i18next';
-import { LocateFixed, ShieldCheck, Radar, RefreshCw, MapPinOff, Radio, X } from 'lucide-react-native';
-import { router } from 'expo-router';
+import {
+  ChevronDown,
+  LocateFixed,
+  MapPinOff,
+  Maximize2,
+  Radar,
+  Radio,
+  RefreshCw,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useFriends } from '@/hooks/useFriends';
 import { useLocation } from '@/hooks/useLocation';
 import { FriendMarker, Friend } from '@/components/map/FriendMarker';
 import { FriendInfoModal } from '@/components/map/FriendInfoModal';
+import { LiveFriendsModal } from '@/components/map/LiveFriendsModal';
 import { Button, InlineAlert, useToast } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { useSocket } from '@/hooks/useSocket';
@@ -28,6 +46,34 @@ import { routes } from '@/constants/routes';
 import type { LocationUpdatedPayload } from '@/hooks/useSocket';
 
 const FRIEND_LOCATION_TTL_MS = 300_000;
+const AUTO_SYNC_COOLDOWN_MS = 15_000;
+const DEFAULT_REGION: Region = {
+  latitude: 10.7769,
+  longitude: 106.7009,
+  latitudeDelta: 0.02,
+  longitudeDelta: 0.02,
+};
+
+function areFriendListsEquivalent(prev: Friend[], next: Friend[]): boolean {
+  if (prev.length !== next.length) return false;
+  const prevById = new Map(prev.map((f) => [f.userId.toLowerCase(), f]));
+  for (const f of next) {
+    const match = prevById.get(f.userId.toLowerCase());
+    if (!match) return false;
+    if (
+      Math.abs(match.lat - f.lat) > 1e-6 ||
+      Math.abs(match.lng - f.lng) > 1e-6 ||
+      Math.abs(match.accuracy - f.accuracy) > 1 ||
+      match.isStale !== f.isStale ||
+      match.precision !== f.precision ||
+      Math.floor(match.updatedAt.getTime() / 60_000) !==
+        Math.floor(f.updatedAt.getTime() / 60_000)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function mapProjectedToFriend(
   ownerId: string,
@@ -57,6 +103,57 @@ async function fetchActiveLiveLocations(): Promise<Friend[]> {
     .map((item) => mapProjectedToFriend(item.ownerId, item.location));
 }
 
+const SelfLocationMarker = memo(function SelfLocationMarker({
+  lat,
+  lng,
+  title,
+  primaryColor,
+  haloColor,
+}: {
+  lat: number;
+  lng: number;
+  title: string;
+  primaryColor: string;
+  haloColor: string;
+}) {
+  const [tracksChanges, setTracksChanges] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setTracksChanges(false), 350);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <Marker
+      coordinate={{ latitude: lat, longitude: lng }}
+      title={title}
+      zIndex={150}
+      anchor={{ x: 0.5, y: 0.5 }}
+      tracksViewChanges={tracksChanges}
+    >
+      <View style={[selfMarkerStyles.dotOuter, { backgroundColor: haloColor }]} collapsable={false}>
+        <View style={[selfMarkerStyles.dotInner, { backgroundColor: primaryColor }]} />
+      </View>
+    </Marker>
+  );
+});
+
+const selfMarkerStyles = StyleSheet.create({
+  dotOuter: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dotInner: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2.5,
+    borderColor: '#fff',
+  },
+});
+
 export default function FriendMapScreen() {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -69,8 +166,22 @@ export default function FriendMapScreen() {
   const [hasLoadedLiveLocations, setHasLoadedLiveLocations] = useState(false);
   const [selectedFriend, setSelectedFriend] = useState<Friend | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+  const [liveFriendsModalVisible, setLiveFriendsModalVisible] = useState(false);
+  const [isMapFocused, setIsMapFocused] = useState(true);
+  const [savedRegion, setSavedRegion] = useState<Region>(DEFAULT_REGION);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const hasAutoCenteredRef = useRef(false);
+  const lastRegionRef = useRef<Region>(DEFAULT_REGION);
+  const lastAutoSyncAtRef = useRef(0);
+  const hasLoadedRef = useRef(false);
   const { status: socketStatus, on, off } = useSocket();
-  const { settings, fetchPrivacySettings, isEffectiveSharingActive } = usePrivacyStore();
+  const sharingMode = usePrivacyStore((s) => s.settings.sharingMode);
+  const sharingExpiresAt = usePrivacyStore((s) => s.settings.sharingExpiresAt);
+  const useApproximateLocation = usePrivacyStore((s) => s.settings.useApproximateLocation);
+  const friendLiveLocationEnabled = usePrivacyStore((s) => s.settings.friendLiveLocationEnabled);
+  const fetchPrivacySettings = usePrivacyStore((s) => s.fetchPrivacySettings);
+  const savePrivacySettingsToServer = usePrivacyStore((s) => s.savePrivacySettingsToServer);
+  const isEffectiveSharingActive = usePrivacyStore((s) => s.isEffectiveSharingActive);
   const hiddenMapUserIds = useMeetupMembershipStore((s) => s.hiddenMapUserIds);
   const activeMeetupSharingIds = useMeetupMembershipStore((s) => s.activeMeetupSharingIds);
   const selfLeftMeetupIds = useMeetupMembershipStore((s) => s.selfLeftMeetupIds);
@@ -85,73 +196,84 @@ export default function FriendMapScreen() {
   const toast = useToast();
   const {
     permission: gpsPermission,
-    setPermission: setGpsPermission,
     requestPermission: requestGpsPermission,
     location: myLocation,
     gpsUnavailable,
+    isLocating,
     syncError: publishError,
     clearSyncError,
+    locateSelf,
     publishSingleSample,
     startSharing,
-    stopSharing,
   } = useLocation();
-  const isSharingEnabled = isEffectiveSharingActive();
+  const isSharingEnabled =
+    sharingMode !== 'off' &&
+    (!sharingExpiresAt ||
+      new Date(sharingExpiresAt).getTime() > nowMs);
 
   const friendMetaById = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of friendList) {
-      map.set(item.user.id, item.user.name);
+      map.set(item.user.id.toLowerCase(), item.user.name);
     }
     return map;
   }, [friendList]);
+  const friendMetaByIdRef = useRef(friendMetaById);
+  useEffect(() => {
+    friendMetaByIdRef.current = friendMetaById;
+  }, [friendMetaById]);
 
   const displayedFriends = useMemo(() => {
-    const hiddenSet = new Set(hiddenMapUserIds);
+    const hiddenSet = new Set(hiddenMapUserIds.map((id) => id.toLowerCase()));
     return friends
-      .filter((friend) => !hiddenSet.has(friend.userId))
+      .filter((friend) => !hiddenSet.has(friend.userId.toLowerCase()))
       .map((friend) => ({
         ...friend,
-        name: friendMetaById.get(friend.userId) ?? friend.name,
+        name: friendMetaById.get(friend.userId.toLowerCase()) ?? friend.name,
       }));
   }, [friends, friendMetaById, hiddenMapUserIds]);
 
   const activeSelectedFriend = useMemo(() => {
     if (!selectedFriend) return null;
-    return displayedFriends.find((f) => f.userId === selectedFriend.userId) ?? selectedFriend;
+    return (
+      displayedFriends.find(
+        (f) => f.userId.toLowerCase() === selectedFriend.userId.toLowerCase()
+      ) ?? selectedFriend
+    );
   }, [displayedFriends, selectedFriend]);
 
   const isSelectedFriendVisible =
     modalVisible &&
     Boolean(
       activeSelectedFriend &&
-        displayedFriends.some((f) => f.userId === activeSelectedFriend.userId)
+        displayedFriends.some(
+          (f) => f.userId.toLowerCase() === activeSelectedFriend.userId.toLowerCase()
+        )
     );
 
   useEffect(() => {
-    void fetchPrivacySettings();
-  }, [fetchPrivacySettings]);
+    if (!myLocation || hasAutoCenteredRef.current || !isMapFocused) return;
+    hasAutoCenteredRef.current = true;
+    const targetRegion: Region = {
+      latitude: myLocation.lat,
+      longitude: myLocation.lng,
+      latitudeDelta: 0.015,
+      longitudeDelta: 0.015,
+    };
+    lastRegionRef.current = targetRegion;
+    mapRef.current?.animateToRegion(targetRegion, 500);
+  }, [myLocation, isMapFocused]);
 
-  useEffect(() => {
-    if (!isSharingEnabled) {
-      stopSharing();
+  const loadFriendLocations = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && hasLoadedRef.current && now - lastAutoSyncAtRef.current < AUTO_SYNC_COOLDOWN_MS) {
       return;
     }
-    let cancelled = false;
-    const begin = async () => {
-      if (cancelled) return;
-      await startSharing();
-    };
-    void begin();
-    return () => {
-      cancelled = true;
-      stopSharing();
-    };
-  }, [isSharingEnabled, startSharing, stopSharing]);
-
-  const loadFriendLocations = useCallback(async () => {
+    lastAutoSyncAtRef.current = now;
     try {
       const visible = await fetchActiveLiveLocations();
-      setFriends(visible);
+      hasLoadedRef.current = true;
+      setFriends((prev) => (areFriendListsEquivalent(prev, visible) ? prev : visible));
       setLocationError(null);
       setHasLoadedLiveLocations(true);
     } catch (err) {
@@ -161,13 +283,35 @@ export default function FriendMapScreen() {
     }
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      setIsMapFocused(true);
+      const now = Date.now();
+      if (!hasLoadedRef.current || now - lastAutoSyncAtRef.current >= AUTO_SYNC_COOLDOWN_MS) {
+        void fetchPrivacySettings();
+        void refreshFriends();
+        void loadFriendLocations(true);
+      }
+      return () => {
+        setSavedRegion(lastRegionRef.current);
+        setIsMapFocused(false);
+      };
+    }, [fetchPrivacySettings, refreshFriends, loadFriendLocations])
+  );
+
   useEffect(() => {
+    if (socketStatus !== 'connected' || !isMapFocused) return;
+    const now = Date.now();
+    if (hasLoadedRef.current && now - lastAutoSyncAtRef.current < AUTO_SYNC_COOLDOWN_MS) {
+      return;
+    }
     let active = true;
-    void socketStatus;
+    lastAutoSyncAtRef.current = now;
     fetchActiveLiveLocations()
       .then((visible) => {
         if (!active) return;
-        setFriends(visible);
+        hasLoadedRef.current = true;
+        setFriends((prev) => (areFriendListsEquivalent(prev, visible) ? prev : visible));
         setLocationError(null);
         setHasLoadedLiveLocations(true);
       })
@@ -181,27 +325,33 @@ export default function FriendMapScreen() {
     return () => {
       active = false;
     };
-  }, [socketStatus]);
+  }, [socketStatus, isMapFocused]);
 
   useEffect(() => {
     const expiryTimer = setInterval(() => {
-      const nowMs = Date.now();
+      const currentMs = Date.now();
+      if (sharingExpiresAt !== null) {
+        setNowMs(currentMs);
+      }
       setFriends((prev) => {
         const active = prev.filter(
-          (f) => nowMs - f.updatedAt.getTime() <= FRIEND_LOCATION_TTL_MS
+          (f) => currentMs - f.updatedAt.getTime() <= FRIEND_LOCATION_TTL_MS
         );
         return active.length === prev.length ? prev : active;
       });
     }, 30_000);
     return () => clearInterval(expiryTimer);
-  }, []);
+  }, [sharingExpiresAt]);
 
   useEffect(() => {
     const upsertProjectedLocation = (ownerId: string, loc: ProjectedLocationResponse) => {
+      const targetLower = ownerId.toLowerCase();
       const mapped = mapProjectedToFriend(ownerId, loc);
       setFriends((prev) => {
-        const exists = prev.some((f) => f.userId === ownerId);
-        return exists ? prev.map((f) => (f.userId === ownerId ? mapped : f)) : [...prev, mapped];
+        const exists = prev.some((f) => f.userId.toLowerCase() === targetLower);
+        return exists
+          ? prev.map((f) => (f.userId.toLowerCase() === targetLower ? mapped : f))
+          : [...prev, mapped];
       });
     };
 
@@ -212,8 +362,11 @@ export default function FriendMapScreen() {
 
     const handleFriendLiveUnavailable = (payload: FriendLocationUnavailablePayload) => {
       if (!payload?.ownerId) return;
-      setFriends((prev) => prev.filter((f) => f.userId !== payload.ownerId));
-      setSelectedFriend((prev) => (prev?.userId === payload.ownerId ? null : prev));
+      const targetLower = payload.ownerId.toLowerCase();
+      setFriends((prev) => prev.filter((f) => f.userId.toLowerCase() !== targetLower));
+      setSelectedFriend((prev) =>
+        prev && prev.userId.toLowerCase() === targetLower ? null : prev
+      );
     };
 
     const applyRealtimePayload = (
@@ -221,6 +374,7 @@ export default function FriendMapScreen() {
     ) => {
       const targetId = payload.ownerId ?? payload.userId;
       if (!targetId) return;
+      const targetLower = targetId.toLowerCase();
 
       const lat = payload.location?.latitude ?? payload.lat;
       const lng = payload.location?.longitude ?? payload.lng;
@@ -235,10 +389,10 @@ export default function FriendMapScreen() {
             : 'precise';
         const updatedAt = recordedAt ? new Date(recordedAt) : new Date();
         setFriends((prev) => {
-          const exists = prev.some((f) => f.userId === targetId);
+          const exists = prev.some((f) => f.userId.toLowerCase() === targetLower);
           if (exists) {
             return prev.map((f) =>
-              f.userId === targetId
+              f.userId.toLowerCase() === targetLower
                 ? { ...f, lat, lng, accuracy, updatedAt, isStale: false, precision }
                 : f
             );
@@ -285,10 +439,15 @@ export default function FriendMapScreen() {
         return;
       }
       const targetUserId = payload.userId;
+      const targetLower = targetUserId.toLowerCase();
       const displayName =
-        payload.displayName ?? friendMetaById.get(targetUserId) ?? t('meetup.member_unknown');
-      setFriends((prev) => prev.filter((f) => f.userId !== targetUserId));
-      setSelectedFriend((prev) => (prev?.userId === targetUserId ? null : prev));
+        payload.displayName ??
+        friendMetaByIdRef.current.get(targetLower) ??
+        t('meetup.member_unknown');
+      setFriends((prev) => prev.filter((f) => f.userId.toLowerCase() !== targetLower));
+      setSelectedFriend((prev) =>
+        prev && prev.userId.toLowerCase() === targetLower ? null : prev
+      );
       applyMemberLeftRealtime(payload.meetupId ?? 'meetup', targetUserId, displayName, true);
       toast.show(t('fe2.map.member_left_removed_toast', { name: displayName }), {
         tone: 'info',
@@ -312,7 +471,7 @@ export default function FriendMapScreen() {
     return () => {
       registered.forEach((event) => off(event));
     };
-  }, [on, off, socketStatus, applyMemberLeftRealtime, friendMetaById, toast, t]);
+  }, [on, off, socketStatus, applyMemberLeftRealtime, toast, t]);
 
   const handleFriendPress = useSinglePress((friend: Friend) => {
     setSelectedFriend(friend);
@@ -338,38 +497,91 @@ export default function FriendMapScreen() {
       .catch(() => {});
   }, 400);
 
-  // FE-19: không có quyền / không lấy được vị trí → báo lý do, không nhảy về tọa độ mặc định
+  // FE-19: dùng locateSelf (timeout + fallback + local update), không tự bật mock tọa độ
   const handleCenterMyLocation = useSinglePress(async () => {
-    let pos: Location.LocationObject | null = null;
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) {
-        setGpsPermission(perm.canAskAgain ? 'denied' : 'blocked');
+    const res = await locateSelf();
+    if (!res.location) {
+      if (res.reason === 'denied' || res.reason === 'blocked') {
         toast.show(t('fe2.map.gps_denied_toast'), { tone: 'warning' });
-        return;
+      } else if (res.reason === 'services_off') {
+        toast.show(t('fe2.map.gps_services_off_toast'), { tone: 'warning' });
+      } else {
+        toast.show(t('fe2.map.gps_unavailable_toast'), { tone: 'warning' });
       }
-      setGpsPermission('granted');
-      pos =
-        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null)) ??
-        (await Location.getLastKnownPositionAsync());
-    } catch {
-      pos = null;
-    }
-    if (!pos) {
-      toast.show(t('fe2.map.gps_unavailable_toast'), { tone: 'warning' });
       return;
     }
-    if (isEffectiveSharingActive()) void publishSingleSample();
-    mapRef.current?.animateToRegion(
-      {
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
+    const targetRegion: Region = {
+      latitude: res.location.lat,
+      longitude: res.location.lng,
+      latitudeDelta: 0.012,
+      longitudeDelta: 0.012,
+    };
+    hasAutoCenteredRef.current = true;
+    lastRegionRef.current = targetRegion;
+    mapRef.current?.animateToRegion(targetRegion, 500);
+    if (isEffectiveSharingActive()) {
+      void publishSingleSample();
+    }
+  }, 500);
+
+  const handleEnableLiveMap = useSinglePress(async () => {
+    const ok = await savePrivacySettingsToServer({ friendLiveLocationEnabled: true });
+    if (ok) {
+      toast.show(t('fe2.map.live_map_enabled_toast'), { tone: 'success' });
+      void publishSingleSample();
+      void loadFriendLocations(true);
+    }
+  }, 600);
+
+  const handleFitAllMarkers = useSinglePress(() => {
+    const coords = [
+      ...displayedFriends.map((f) => ({ latitude: f.lat, longitude: f.lng })),
+      ...(myLocation ? [{ latitude: myLocation.lat, longitude: myLocation.lng }] : []),
+    ];
+    if (coords.length >= 2) {
+      mapRef.current?.fitToCoordinates(coords, {
+        edgePadding: { top: 84, right: 56, bottom: 130, left: 56 },
+        animated: true,
+      });
+    } else if (coords.length === 1) {
+      const targetRegion: Region = {
+        latitude: coords[0].latitude,
+        longitude: coords[0].longitude,
         latitudeDelta: 0.015,
         longitudeDelta: 0.015,
-      },
-      600
-    );
-  }, 500);
+      };
+      lastRegionRef.current = targetRegion;
+      mapRef.current?.animateToRegion(targetRegion, 400);
+    }
+  }, 400);
+
+  const handleFocusFriendFromSheet = useSinglePress((friend: Friend) => {
+    const targetRegion: Region = {
+      latitude: friend.lat,
+      longitude: friend.lng,
+      latitudeDelta: 0.012,
+      longitudeDelta: 0.012,
+    };
+    lastRegionRef.current = targetRegion;
+    mapRef.current?.animateToRegion(targetRegion, 450);
+  }, 350);
+
+  const handleSelectFriendInfoFromSheet = useSinglePress((friend: Friend) => {
+    const targetRegion: Region = {
+      latitude: friend.lat,
+      longitude: friend.lng,
+      latitudeDelta: 0.012,
+      longitudeDelta: 0.012,
+    };
+    lastRegionRef.current = targetRegion;
+    mapRef.current?.animateToRegion(targetRegion, 450);
+    setSelectedFriend(friend);
+    setModalVisible(true);
+  }, 350);
+
+  const handleOpenLiveFriendsSheet = useSinglePress(() => {
+    setLiveFriendsModalVisible(true);
+  }, 350);
 
   const handleGpsAction = useSinglePress(async () => {
     if (gpsPermission === 'blocked') {
@@ -392,8 +604,12 @@ export default function FriendMapScreen() {
 
   const handleRefreshLocations = useSinglePress(async () => {
     clearSyncError();
+    await fetchPrivacySettings();
     await refreshFriends();
-    await loadFriendLocations();
+    await loadFriendLocations(true);
+    if (usePrivacyStore.getState().isEffectiveSharingActive()) {
+      await publishSingleSample();
+    }
   }, 500);
 
   const STATUS_LABEL: Record<typeof socketStatus, string> = {
@@ -416,18 +632,31 @@ export default function FriendMapScreen() {
   );
 
   const gpsBlockedOrDenied = gpsPermission === 'denied' || gpsPermission === 'blocked';
-  // isStale do useLocation tự tính lại mỗi 30s; ở đây chỉ hiển thị giờ đo gần nhất
+  const needsLiveMapOptIn =
+    isSharingEnabled &&
+    !gpsBlockedOrDenied &&
+    (sharingMode === 'friends' || sharingMode === 'selected_friends') &&
+    !friendLiveLocationEnabled;
+  // isStale do useLocationStore tự tính lại mỗi 30s; ở đây chỉ hiển thị giờ đo gần nhất
   const myLocationStaleAt = myLocation?.isStale
     ? myLocation.updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null;
 
   const myPrivacyLabel = useMemo(() => {
-    if (!isEffectiveSharingActive()) return t('fe2.map.my_status_off');
+    if (!isSharingEnabled) return t('fe2.map.my_status_off');
     // FE-19: bật chia sẻ nhưng không có GPS → không ghi "Chính xác" như thể đang chia sẻ
     if (gpsBlockedOrDenied || gpsUnavailable) return t('fe2.map.my_status_no_gps');
-    if (settings.useApproximateLocation) return t('fe2.map.my_status_approx');
+    if (needsLiveMapOptIn) return t('fe2.map.my_status_hidden_map');
+    if (useApproximateLocation) return t('fe2.map.my_status_approx');
     return t('fe2.map.my_status_precise');
-  }, [isEffectiveSharingActive, settings.useApproximateLocation, gpsBlockedOrDenied, gpsUnavailable, t]);
+  }, [
+    isSharingEnabled,
+    useApproximateLocation,
+    gpsBlockedOrDenied,
+    gpsUnavailable,
+    needsLiveMapOptIn,
+    t,
+  ]);
 
   return (
     <View style={styles.container}>
@@ -545,6 +774,23 @@ export default function FriendMapScreen() {
         </View>
       ) : null}
 
+      {needsLiveMapOptIn && (
+        <View style={styles.alertWrap}>
+          <InlineAlert
+            tone="warning"
+            title={t('fe2.map.live_map_off_title')}
+            message={t('fe2.map.live_map_off_desc')}
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            fullWidth
+            label={t('fe2.map.live_map_off_enable_btn')}
+            onPress={handleEnableLiveMap}
+          />
+        </View>
+      )}
+
       {isInitialLoading && displayedFriends.length === 0 && (
         <View
           style={[
@@ -559,62 +805,157 @@ export default function FriendMapScreen() {
         </View>
       )}
 
-      <MapView
-        ref={mapRef}
-        provider={PROVIDER_GOOGLE}
-        style={styles.map}
-        initialRegion={{
-          latitude: 10.7769,
-          longitude: 106.7009,
-          latitudeDelta: 0.02,
-          longitudeDelta: 0.02,
-        }}
-      >
-        {displayedFriends.map((friend) => (
-          <FriendMarker key={friend.userId} friend={friend} onPress={handleFriendPress} />
-        ))}
-      </MapView>
+      <View style={styles.mapWrap}>
+        {isMapFocused ? (
+          <MapView
+            ref={mapRef}
+            provider={PROVIDER_GOOGLE}
+            style={styles.map}
+            showsUserLocation={false}
+            showsMyLocationButton={false}
+            showsBuildings={false}
+            showsIndoors={false}
+            showsIndoorLevelPicker={false}
+            showsTraffic={false}
+            showsCompass={false}
+            toolbarEnabled={false}
+            pitchEnabled={false}
+            rotateEnabled={false}
+            moveOnMarkerPress={false}
+            initialRegion={savedRegion}
+            onRegionChangeComplete={(region) => {
+              lastRegionRef.current = region;
+            }}
+          >
+            {myLocation && (
+              <SelfLocationMarker
+                key={`${t('fe2.common.you')}|${colors.primary}`}
+                lat={myLocation.lat}
+                lng={myLocation.lng}
+                title={t('fe2.common.you')}
+                primaryColor={colors.primary}
+                haloColor={colors.primaryLight}
+              />
+            )}
 
-      {/* Floating Action Buttons (FABs) */}
-      <View style={styles.fabColumn}>
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          onPress={handleGoPrivacy}
-          accessibilityLabel={t('fe2.map.settings_shortcut')}
-        >
-          <ShieldCheck size={20} color={colors.primary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          onPress={handleGoNearby}
-          accessibilityLabel={t('fe2.map.nearby_shortcut')}
-        >
-          <Radar size={20} color={colors.purple} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.fab, { backgroundColor: colors.primary, borderColor: colors.primary }]}
-          onPress={handleCenterMyLocation}
-          accessibilityLabel={t('fe2.map.my_location')}
-        >
-          <LocateFixed size={20} color="#fff" />
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.legend}>
-        {[
-          { color: colors.primary, label: t('fe2.map.legend_fresh') },
-          { color: '#8b5cf6', label: t('fe2.map.legend_approximate') },
-          { color: colors.warning, label: t('fe2.map.legend_stale') },
-          { color: colors.placeholder, label: t('fe2.map.legend_offline') },
-        ].map(({ color, label }) => (
-          <View key={label} style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: color }]} />
-            <Text style={styles.legendText}>{label}</Text>
+            {displayedFriends.map((friend) => (
+              <FriendMarker key={friend.userId} friend={friend} onPress={handleFriendPress} />
+            ))}
+          </MapView>
+        ) : (
+          <View style={[styles.mapPlaceholder, { backgroundColor: colors.background }]}>
+            <Text style={[styles.emptyLiveText, { color: colors.placeholder }]}>
+              {t('fe2.map.map_resuming')}
+            </Text>
           </View>
-        ))}
+        )}
+
+        {/* Compact 2-button top bar or empty hint overlay */}
+        {displayedFriends.length > 0 ? (
+          <View style={styles.liveHeaderOverlay} pointerEvents="box-none">
+            <TouchableOpacity
+              style={[
+                styles.livePillBtn,
+                styles.liveFriendsBtn,
+                { backgroundColor: colors.surface, borderColor: colors.primary },
+              ]}
+              onPress={handleOpenLiveFriendsSheet}
+            >
+              <Users size={13} color={colors.primary} />
+              <Text style={[styles.livePillText, { color: colors.primary }]} numberOfLines={1}>
+                {t('fe2.map.friends_online_count', { count: displayedFriends.length })}
+              </Text>
+              <ChevronDown size={13} color={colors.primary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.livePillBtn,
+                styles.fitAllBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              onPress={handleFitAllMarkers}
+            >
+              <Maximize2 size={13} color={colors.text} />
+              <Text style={[styles.livePillText, { color: colors.text }]} numberOfLines={1}>
+                {t('fe2.map.fit_all_markers')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          hasLoadedLiveLocations &&
+          !isInitialLoading &&
+          !activeErrorText &&
+          !needsLiveMapOptIn && (
+            <View pointerEvents="none" style={styles.emptyLiveOverlay}>
+              <View
+                style={[
+                  styles.emptyLivePill,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.emptyLiveText, { color: colors.subtext }]}>
+                  {t('fe2.map.no_friends_live_hint')}
+                </Text>
+              </View>
+            </View>
+          )
+        )}
+
+        {/* Floating Action Buttons (FABs) */}
+        <View style={styles.fabColumn}>
+          <TouchableOpacity
+            style={[styles.fab, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={handleGoPrivacy}
+            accessibilityLabel={t('fe2.map.settings_shortcut')}
+          >
+            <ShieldCheck size={20} color={colors.primary} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.fab, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={handleGoNearby}
+            accessibilityLabel={t('fe2.map.nearby_shortcut')}
+          >
+            <Radar size={20} color={colors.purple} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.fab, { backgroundColor: colors.primary, borderColor: colors.primary }]}
+            onPress={handleCenterMyLocation}
+            accessibilityLabel={t('fe2.map.my_location')}
+          >
+            {isLocating ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <LocateFixed size={20} color="#fff" />
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.legend}>
+          {[
+            { color: colors.primary, label: t('fe2.map.legend_fresh') },
+            { color: '#8b5cf6', label: t('fe2.map.legend_approximate') },
+            { color: colors.warning, label: t('fe2.map.legend_stale') },
+            { color: colors.placeholder, label: t('fe2.map.legend_offline') },
+          ].map(({ color, label }) => (
+            <View key={label} style={styles.legendRow}>
+              <View style={[styles.legendDot, { backgroundColor: color }]} />
+              <Text style={styles.legendText}>{label}</Text>
+            </View>
+          ))}
+        </View>
       </View>
+
+      {/* Live Friends Bottom Sheet */}
+      <LiveFriendsModal
+        visible={liveFriendsModalVisible}
+        friends={displayedFriends}
+        onClose={() => setLiveFriendsModalVisible(false)}
+        onFocusFriend={handleFocusFriendFromSheet}
+        onSelectFriendInfo={handleSelectFriendInfoFromSheet}
+      />
 
       {/* Friend Detail Bottom Sheet Modal */}
       <FriendInfoModal
@@ -629,7 +970,66 @@ export default function FriendMapScreen() {
 const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['colors']) =>
   StyleSheet.create({
     container: { flex: 1 },
+    mapWrap: { flex: 1, position: 'relative' },
     map: { flex: 1 },
+    mapPlaceholder: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    liveHeaderOverlay: {
+      position: 'absolute',
+      top: 10,
+      left: 12,
+      right: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    livePillBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 18,
+      borderWidth: 1,
+      elevation: 3,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.16,
+      shadowRadius: 2,
+    },
+    liveFriendsBtn: {
+      flexShrink: 1,
+    },
+    fitAllBtn: {
+      flexShrink: 0,
+    },
+    livePillText: {
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    emptyLiveOverlay: {
+      position: 'absolute',
+      top: 10,
+      left: 12,
+      right: 12,
+      alignItems: 'center',
+    },
+    emptyLivePill: {
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 16,
+      borderWidth: 1,
+      elevation: 3,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.15,
+      shadowRadius: 2,
+    },
+    emptyLiveText: { fontSize: 12, fontWeight: '500', textAlign: 'center' },
     alertWrap: { paddingHorizontal: 10, paddingTop: 6, gap: 6 },
     alertAction: { alignSelf: 'flex-start' },
     loadingBanner: {

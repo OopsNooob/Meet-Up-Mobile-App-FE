@@ -9,7 +9,9 @@ import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
 import { CheckCircle2, Flag, Sparkles, Vote } from 'lucide-react-native';
 import { Badge } from '@/components/common/Badge';
+import { useProfileStore } from '@/store/useProfileStore';
 import { getBusinessStatusInfo, getPriceLevelLabel } from '@/utils/placeDetails';
+import { resolveActivityTagLabel } from '@/utils/preferences';
 import type {
   RecommendationPlaceItem,
   RoutingPreference,
@@ -50,6 +52,7 @@ export function PlaceCard({
   const { t } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const catalogTags = useProfileStore((s) => s.tags);
 
   const handlePress = useSinglePress(() => onPress?.(place), 600);
   const handleWhyPress = useSinglePress(() => onWhyPress?.(place), 600);
@@ -379,7 +382,8 @@ export function PlaceCard({
                       },
                     ]}
                   >
-                    {t(`preference.level.${tag.level}` as any)}: {t(`tags.${tag.tagCode}` as any)}
+                    {t(`preference.level.${tag.level}` as any)}:{' '}
+                    {resolveActivityTagLabel(tag.tagCode, t, catalogTags)}
                   </Text>
                 </View>
               );
