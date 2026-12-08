@@ -42,7 +42,9 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { routes } from '@/constants/routes';
 import { VOTABLE_MEETUP_STATUSES } from '@/constants/meetup';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProfileStore } from '@/store/useProfileStore';
 import { useToast } from '@/components/common/Toast';
+import { resolveActivityTagLabel } from '@/utils/preferences';
 import { toVoteError } from '@/services/meetupVoteService';
 import { getApiErrorText } from '@/utils/apiError';
 import {
@@ -75,6 +77,7 @@ export default function PlaceDetailScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const catalogTags = useProfileStore((s) => s.tags);
   const { placeId } = useLocalSearchParams<{ placeId: string }>();
 
   const storeState = useRecommendationStore();
@@ -357,10 +360,23 @@ export default function PlaceDetailScreen() {
     } else {
       recordFeedbackEvent('NavigationOpened', place.canonicalCandidateKey, place.rank);
     }
-    const query = place.address?.trim() ? place.address : `${place.lat},${place.lng}`;
+    const queryText = place.address?.trim()
+      ? `${place.name}, ${place.address}`
+      : place.name;
+    const isGoogleProvider =
+      place.provider === 'google' || place.canonicalCandidateKey.startsWith('google:');
+    const hasRealGooglePlaceId =
+      hasServerData &&
+      isGoogleProvider &&
+      Boolean(place.providerPlaceId?.trim()) &&
+      !place.providerPlaceId.startsWith('ChIJ_p');
     const url =
       safeGoogleMapsUri ??
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      (hasRealGooglePlaceId
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}&query_place_id=${encodeURIComponent(place.providerPlaceId)}`
+        : queryText.trim()
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`
+          : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.lat},${place.lng}`)}`);
     Linking.openURL(url).catch(() => {
       Alert.alert(t('fe2.common.error'), t('fe2.common.maps_open_error'));
     });
@@ -757,9 +773,17 @@ export default function PlaceDetailScreen() {
                 <Text style={styles.hoursText}>
                   {t('fe2.place_detail.weather_unavailable_box')}
                 </Text>
-              ) : (
+              ) : place.weather.dataStatus === 'OUT_OF_RANGE' ? (
+                <Text style={styles.hoursText}>
+                  {t('fe2.place_detail.weather_out_of_range_box')}
+                </Text>
+              ) : place.weather.outdoorExposure === 'INDOOR' ? (
                 <Text style={styles.hoursText}>
                   {t('fe2.place_detail.weather_safe_box')}
+                </Text>
+              ) : (
+                <Text style={styles.hoursText}>
+                  {t('fe2.place_detail.weather_neutral_box')}
                 </Text>
               )}
             </View>
@@ -832,7 +856,7 @@ export default function PlaceDetailScreen() {
                           ]}
                         >
                           {t(`preference.level.${tag.level}`)}:{' '}
-                          {t(`tags.${tag.tagCode}`)}
+                          {resolveActivityTagLabel(tag.tagCode, t, catalogTags)}
                         </Text>
                       </View>
                     );

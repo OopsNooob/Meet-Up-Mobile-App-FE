@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   ScrollView,
   RefreshControl,
 } from 'react-native';
@@ -133,6 +134,12 @@ export default function AiExplanationScreen() {
   if (!place) {
     return (
       <View style={styles.overlay}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={handleClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('fe2.common.close')}
+        />
         <View style={styles.modal}>
           <ErrorState
             error={apiError ?? undefined}
@@ -181,6 +188,12 @@ export default function AiExplanationScreen() {
 
   return (
     <View style={styles.overlay}>
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={handleClose}
+        accessibilityRole="button"
+        accessibilityLabel={t('fe2.common.close')}
+      />
       <View style={styles.modal}>
         <View style={styles.header}>
           <Text style={styles.title}>{t('fe2.ai_explanation.screen_title')}</Text>

@@ -14,6 +14,7 @@ import type {
   RecommendationFeedbackEventType,
   RecommendationPlaceDetail,
   RecommendationResultResponse,
+  RecommendationRunResponse,
   ReopenPreferenceCollectionResponse,
   ReplayRecommendationRunResponse,
   StartNewMeetupCollectionResponse,
@@ -63,6 +64,109 @@ type CandidateSearchItem = CandidateSearchResponse['candidates'][number];
 
 let placeDetailsInFlight: { runId: string; promise: Promise<boolean> } | null = null;
 
+function isSelfParticipant(
+  id: string,
+  participant: MeetupDetailResponse['participants'][number] | undefined,
+  authUserId: string | null | undefined,
+  viewerParticipantId: string | null | undefined
+): boolean {
+  const key = id.toLowerCase();
+  const normalizedAuth = authUserId?.toLowerCase();
+  const normalizedViewer = viewerParticipantId?.toLowerCase();
+  if (normalizedAuth) {
+    if (key === normalizedAuth || participant?.userId.toLowerCase() === normalizedAuth) {
+      return true;
+    }
+  }
+  if (normalizedViewer) {
+    if (key === normalizedViewer || participant?.id.toLowerCase() === normalizedViewer) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveParticipantDisplayName(
+  id: string,
+  meetup: MeetupDetailResponse | null | undefined,
+  participantNamesById: Record<string, string>,
+  authUserId: string | null | undefined,
+  viewerParticipantId: string | null | undefined
+): string {
+  const key = id.toLowerCase();
+  const participant = meetup?.participants.find(
+    (p) => p.id.toLowerCase() === key || p.userId.toLowerCase() === key
+  );
+  if (isSelfParticipant(id, participant, authUserId, viewerParticipantId)) {
+    return i18n.t('fe2.common.you');
+  }
+  const namesByLower = new Map<string, string>();
+  for (const [entryId, entryName] of Object.entries(participantNamesById)) {
+    if (entryId && entryName) {
+      namesByLower.set(entryId.toLowerCase(), entryName);
+    }
+  }
+  const resolved =
+    (participant ? namesByLower.get(participant.userId.toLowerCase()) : undefined) ??
+    (participant ? namesByLower.get(participant.id.toLowerCase()) : undefined) ??
+    namesByLower.get(key);
+  return resolved ?? `#${id.slice(0, 6)}`;
+}
+
+function computeMissingLocationMemberNames(
+  meetup: MeetupDetailResponse | null | undefined,
+  includedParticipantIds: Set<string> | null,
+  liveUserIdsWithLocation: Set<string>,
+  participantNamesById: Record<string, string>,
+  authUserId: string | null | undefined,
+  viewerParticipantId: string | null | undefined
+): { missingLocationMemberNames: string[]; includedMemberCount: number } {
+  if (!meetup) {
+    return {
+      missingLocationMemberNames: [],
+      includedMemberCount: includedParticipantIds?.size ?? liveUserIdsWithLocation.size,
+    };
+  }
+  const acceptedParticipants = meetup.participants.filter((p) => p.status === 'accepted');
+  if (includedParticipantIds && includedParticipantIds.size > 0) {
+    const missing = acceptedParticipants
+      .filter(
+        (p) =>
+          !includedParticipantIds.has(p.id.toLowerCase()) &&
+          !includedParticipantIds.has(p.userId.toLowerCase())
+      )
+      .map((p) =>
+        resolveParticipantDisplayName(
+          p.id,
+          meetup,
+          participantNamesById,
+          authUserId,
+          viewerParticipantId
+        )
+      );
+    return {
+      missingLocationMemberNames: missing,
+      includedMemberCount: includedParticipantIds.size,
+    };
+  }
+
+  const missing = acceptedParticipants
+    .filter((p) => !liveUserIdsWithLocation.has(p.userId.toLowerCase()))
+    .map((p) =>
+      resolveParticipantDisplayName(
+        p.id,
+        meetup,
+        participantNamesById,
+        authUserId,
+        viewerParticipantId
+      )
+    );
+  return {
+    missingLocationMemberNames: missing,
+    includedMemberCount: liveUserIdsWithLocation.size,
+  };
+}
+
 function mapApiResultToPlaceItem(
   result: RecommendationResultResponse,
   meetup: MeetupDetailResponse,
@@ -96,22 +200,37 @@ function mapApiResultToPlaceItem(
   const callerTravelMode: TravelMode = callerParticipant?.travelMode ?? 'TWO_WHEELER';
 
   const resolveMemberName = (participantId: string) =>
-    participantId === viewerUserId
-      ? i18n.t('fe2.common.you')
-      : participantNamesById[participantId] ?? `#${participantId.slice(0, 6)}`;
+    resolveParticipantDisplayName(
+      participantId,
+      meetup,
+      participantNamesById,
+      authUserId,
+      viewerUserId
+    );
 
-  const memberEtas = result.memberEtas.map((m) => ({
-    participantId: m.participantId,
-    name: resolveMemberName(m.participantId),
-    etaSeconds: m.etaSeconds,
-    staticDurationSeconds: m.etaSeconds,
-    distanceMeters: 0,
-    travelMode: m.participantId === viewerUserId ? callerTravelMode : null,
-    routeStatus: 'OK' as const,
-  }));
+  const memberEtas = result.memberEtas.map((m) => {
+    const participant = meetup.participants.find(
+      (p) =>
+        p.id.toLowerCase() === m.participantId.toLowerCase() ||
+        p.userId.toLowerCase() === m.participantId.toLowerCase()
+    );
+    const isViewer = isSelfParticipant(m.participantId, participant, authUserId, viewerUserId);
+    return {
+      participantId: m.participantId,
+      name: resolveMemberName(m.participantId),
+      etaSeconds: m.etaSeconds,
+      staticDurationSeconds: m.etaSeconds,
+      distanceMeters: 0,
+      travelMode: isViewer ? callerTravelMode : null,
+      routeStatus: 'OK' as const,
+    };
+  });
 
   const viewerEta =
-    result.viewerFeature && memberEtas.find((m) => m.participantId === result.viewerFeature?.participantId);
+    result.viewerFeature &&
+    memberEtas.find(
+      (m) => m.participantId.toLowerCase() === result.viewerFeature?.participantId.toLowerCase()
+    );
   const viewerParticipantId = result.viewerFeature?.participantId ?? viewerUserId;
   const rawMatchedTags = Array.isArray(result.viewerFeature?.matchedTags)
     ? result.viewerFeature.matchedTags
@@ -154,11 +273,23 @@ function mapApiResultToPlaceItem(
         : null;
 
   const hasPossibleRain = result.weatherWarning?.code === 'POSSIBLE_RAIN';
+  const rawLat =
+    typeof result.candidate.latitude === 'number' && Number.isFinite(result.candidate.latitude)
+      ? result.candidate.latitude
+      : candDetail?.latitude;
+  const rawLng =
+    typeof result.candidate.longitude === 'number' && Number.isFinite(result.candidate.longitude)
+      ? result.candidate.longitude
+      : candDetail?.longitude;
+  const resolvedProvider =
+    result.candidate.provider ??
+    (result.candidate.canonicalCandidateKey.startsWith('google:') ? 'google' : undefined);
 
   return {
     placeId,
     recommendationPlaceId: validRecommendationPlaceId,
     canonicalCandidateKey: result.candidate.canonicalCandidateKey,
+    ...(resolvedProvider ? { provider: resolvedProvider } : {}),
     providerPlaceId: result.candidate.providerPlaceId,
     rank: result.rank,
     name: result.candidate.name,
@@ -179,8 +310,8 @@ function mapApiResultToPlaceItem(
     ...(candDetail?.websiteUri ? { websiteUri: candDetail.websiteUri } : {}),
     ...(candDetail?.googleMapsUri ? { googleMapsUri: candDetail.googleMapsUri } : {}),
     scaleLabel: 'exact',
-    lat: candDetail?.latitude ?? result.candidate.latitude ?? 10.7769,
-    lng: candDetail?.longitude ?? result.candidate.longitude ?? 106.7009,
+    lat: typeof rawLat === 'number' && Number.isFinite(rawLat) ? rawLat : 0,
+    lng: typeof rawLng === 'number' && Number.isFinite(rawLng) ? rawLng : 0,
     avgEtaSeconds: result.avgEtaSeconds,
     maxEtaSeconds: result.maxEtaSeconds,
     etaRangeSeconds: result.etaRangeSeconds,
@@ -239,11 +370,13 @@ async function fetchCandidateDetailsAndMemberLocations(
   meetup: MeetupDetailResponse,
   viewerParticipantId: string,
   participantNamesById: Record<string, string>,
-  includeCandidates = true
+  includeCandidates = true,
+  completedRun?: RecommendationRunResponse | null
 ): Promise<{
   candidateDetailsByProviderId: Map<string, CandidateSearchItem>;
   meetupMembers: MeetupMemberProfile[];
   missingLocationMemberNames: string[];
+  includedMemberCount: number;
 }> {
   const acceptedParticipants = meetup.participants.filter((p) => p.status === 'accepted');
   const currentUserId = useAuthStore.getState().user?.id ?? viewerParticipantId;
@@ -260,6 +393,16 @@ async function fetchCandidateDetailsAndMemberLocations(
           meetupId,
         })
         .catch(() => null)
+        .then(
+          (loc) =>
+            loc ??
+            locationService
+              .getProjectedLocation({
+                ownerId: p.userId,
+                scope: 'friends',
+              })
+              .catch(() => null)
+        )
     ),
   ]);
 
@@ -268,15 +411,19 @@ async function fetchCandidateDetailsAndMemberLocations(
   );
 
   const meetupMembers: MeetupMemberProfile[] = [];
-  const missingLocationMemberNames: string[] = [];
+  const liveUserIdsWithLocation = new Set<string>();
 
   acceptedParticipants.forEach((participant, index) => {
     const loc = projectedLocations[index];
-    const displayName =
-      participant.userId === viewerParticipantId
-        ? i18n.t('fe2.common.you')
-        : participantNamesById[participant.userId] ?? `#${participant.userId.slice(0, 6)}`;
+    const displayName = resolveParticipantDisplayName(
+      participant.id,
+      meetup,
+      participantNamesById,
+      currentUserId,
+      viewerParticipantId
+    );
     if (loc) {
+      liveUserIdsWithLocation.add(participant.userId.toLowerCase());
       meetupMembers.push({
         participantId: participant.userId,
         name: displayName,
@@ -284,15 +431,31 @@ async function fetchCandidateDetailsAndMemberLocations(
         lng: loc.longitude,
         isOrganizer: participant.userId === meetup.organizerId,
       });
-    } else {
-      missingLocationMemberNames.push(displayName);
     }
   });
+
+  const firstCompletedResult =
+    completedRun?.status === 'COMPLETED' && completedRun.results.length > 0
+      ? completedRun.results[0]
+      : null;
+  const includedParticipantIds = firstCompletedResult
+    ? new Set(firstCompletedResult.memberEtas.map((m) => m.participantId.toLowerCase()))
+    : null;
+
+  const { missingLocationMemberNames, includedMemberCount } = computeMissingLocationMemberNames(
+    meetup,
+    includedParticipantIds,
+    liveUserIdsWithLocation,
+    participantNamesById,
+    currentUserId,
+    viewerParticipantId
+  );
 
   return {
     candidateDetailsByProviderId,
     meetupMembers,
     missingLocationMemberNames,
+    includedMemberCount,
   };
 }
 
@@ -1204,6 +1367,7 @@ interface RecommendationState {
   participantNamesById: Record<string, string>;
   meetupMembers: MeetupMemberProfile[];
   missingLocationMemberNames: string[];
+  includedMemberCount: number;
   voteCountsByCandidateKey: Record<string, number>;
   apiError: ApiError | null;
   isApiLoading: boolean;
@@ -1409,6 +1573,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   participantNamesById: {},
   meetupMembers: MOCK_MEETUP_MEMBERS,
   missingLocationMemberNames: [],
+  includedMemberCount: MOCK_MEETUP_MEMBERS.length,
   voteCountsByCandidateKey: {},
   apiError: null,
   isApiLoading: false,
@@ -1486,29 +1651,60 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
 
   setParticipantNames: (namesById: Record<string, string>, viewerUserId?: string) =>
     set((state) => {
-      const nextViewerId =
-        viewerUserId && UUID_REGEX.test(viewerUserId) ? viewerUserId : state.currentViewerId;
+      const nextViewerUserId =
+        viewerUserId && UUID_REGEX.test(viewerUserId) ? viewerUserId : state.activeViewerUserId;
       const mergedNames = { ...state.participantNamesById, ...namesById };
 
       if (!state.hasServerData) {
         return {
           participantNamesById: mergedNames,
-          currentViewerId: nextViewerId,
+          activeViewerUserId: nextViewerUserId,
         };
       }
 
+      const matchedViewerParticipant = state.activeMeetupDetail?.participants.find(
+        (p) => nextViewerUserId && p.userId.toLowerCase() === nextViewerUserId.toLowerCase()
+      );
+      const effectiveViewerParticipantId = matchedViewerParticipant?.id ?? state.currentViewerId;
       const resolveName = (participantId: string) =>
-        participantId === nextViewerId
-          ? i18n.t('fe2.common.you')
-          : mergedNames[participantId] ?? `#${participantId.slice(0, 6)}`;
+        resolveParticipantDisplayName(
+          participantId,
+          state.activeMeetupDetail,
+          mergedNames,
+          nextViewerUserId,
+          effectiveViewerParticipantId
+        );
+
+      const liveUserIdsWithLocation = new Set(
+        state.meetupMembers.map((member) => member.participantId.toLowerCase())
+      );
+      const firstResultEtas =
+        state.runStatus === 'COMPLETED' && state.basePlaces.length > 0
+          ? state.basePlaces[0].memberEtas
+          : [];
+      const includedParticipantIds =
+        firstResultEtas.length > 0
+          ? new Set(firstResultEtas.map((m) => m.participantId.toLowerCase()))
+          : null;
+      const { missingLocationMemberNames, includedMemberCount } = computeMissingLocationMemberNames(
+        state.activeMeetupDetail,
+        includedParticipantIds,
+        liveUserIdsWithLocation,
+        mergedNames,
+        nextViewerUserId,
+        effectiveViewerParticipantId
+      );
 
       return {
         participantNamesById: mergedNames,
-        currentViewerId: nextViewerId,
+        activeViewerUserId: nextViewerUserId,
+        currentViewerId: effectiveViewerParticipantId,
         meetupMembers: state.meetupMembers.map((member) => ({
           ...member,
           name: resolveName(member.participantId),
         })),
+        missingLocationMemberNames,
+        includedMemberCount,
         basePlaces: state.basePlaces.map((place) => ({
           ...place,
           memberEtas: place.memberEtas.map((m) => ({
@@ -1721,6 +1917,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             basePlaces: [],
             meetupMembers: [],
             missingLocationMemberNames: [],
+            includedMemberCount: 0,
             voteCountsByCandidateKey: {},
             hasServerData: false,
             votedCandidateKey: null,
@@ -1770,15 +1967,19 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       // IMPORTANT (BE v8.8): Never auto-POST createRun when entering a meetup without an active run;
       // members would receive 403 and organizers would prematurely lock COLLECTING preferences.
       if (!candidateRunId) {
-        const idleViewerId = authUserId ?? state.currentViewerId;
+        const idleViewerParticipant = meetup.participants.find(
+          (p) => authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()
+        );
+        const idleViewerId = idleViewerParticipant?.id ?? authUserId ?? state.currentViewerId;
         const latestNames = get().participantNamesById;
-        const { meetupMembers, missingLocationMemberNames } =
+        const { meetupMembers, missingLocationMemberNames, includedMemberCount } =
           await fetchCandidateDetailsAndMemberLocations(
             meetupId,
             meetup,
             idleViewerId,
             latestNames,
-            false
+            false,
+            null
           );
         const idleTravelMode =
           meetup.participants.find(
@@ -1792,6 +1993,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           activeMeetupDetail: meetup,
           meetupMembers,
           missingLocationMemberNames,
+          includedMemberCount,
           preferenceCollectionStatus: prefStatus,
           preferenceRound: prefRound,
           scheduleRevision,
@@ -1827,20 +2029,29 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
 
       const run = await recommendationService.getRun(meetupId, candidateRunId);
       const isCompleted = run.status === 'COMPLETED';
+      const viewerParticipantFromMeetup = meetup.participants.find(
+        (p) => authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()
+      );
       const viewerParticipantId =
         run.results.find((r) => r.viewerFeature)?.viewerFeature?.participantId ??
-        useAuthStore.getState().user?.id ??
+        viewerParticipantFromMeetup?.id ??
+        authUserId ??
         state.currentViewerId;
       const latestNames = get().participantNamesById;
       const preservedVotes = run.id === state.runId ? state.voteCountsByCandidateKey : {};
-      const { candidateDetailsByProviderId, meetupMembers, missingLocationMemberNames } =
-        await fetchCandidateDetailsAndMemberLocations(
-          meetupId,
-          meetup,
-          viewerParticipantId,
-          latestNames,
-          isCompleted
-        );
+      const {
+        candidateDetailsByProviderId,
+        meetupMembers,
+        missingLocationMemberNames,
+        includedMemberCount,
+      } = await fetchCandidateDetailsAndMemberLocations(
+        meetupId,
+        meetup,
+        viewerParticipantId,
+        latestNames,
+        isCompleted,
+        isCompleted ? run : null
+      );
 
       const mappedPlaces = isCompleted
         ? run.results.map((r) =>
@@ -1878,6 +2089,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         activeMeetupDetail: meetup,
         meetupMembers,
         missingLocationMemberNames,
+        includedMemberCount,
         voteCountsByCandidateKey: preservedVotes,
         preferenceCollectionStatus: prefStatus,
         preferenceRound: prefRound,
@@ -2289,19 +2501,29 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         return false;
       }
 
+      const authUserId = useAuthStore.getState().user?.id;
+      const viewerParticipantFromMeetup = meetup.participants.find(
+        (p) => authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()
+      );
       const viewerParticipantId =
         run.results.find((r) => r.viewerFeature)?.viewerFeature?.participantId ??
-        useAuthStore.getState().user?.id ??
+        viewerParticipantFromMeetup?.id ??
+        authUserId ??
         state.currentViewerId;
       const latestNames = get().participantNamesById;
-      const { candidateDetailsByProviderId, meetupMembers, missingLocationMemberNames } =
-        await fetchCandidateDetailsAndMemberLocations(
-          meetupId,
-          meetup,
-          viewerParticipantId,
-          latestNames,
-          true
-        );
+      const {
+        candidateDetailsByProviderId,
+        meetupMembers,
+        missingLocationMemberNames,
+        includedMemberCount,
+      } = await fetchCandidateDetailsAndMemberLocations(
+        meetupId,
+        meetup,
+        viewerParticipantId,
+        latestNames,
+        true,
+        run
+      );
 
       const mappedPlaces = run.results.map((r) =>
         mapApiResultToPlaceItem(
@@ -2316,9 +2538,11 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
 
       set({
         activeMeetupId: meetupId,
+        activeViewerUserId: authUserId ?? null,
         activeMeetupDetail: meetup,
         meetupMembers,
         missingLocationMemberNames,
+        includedMemberCount,
         voteCountsByCandidateKey: {},
         preferenceCollectionStatus: 'LOCKED',
         preferenceRound: round,

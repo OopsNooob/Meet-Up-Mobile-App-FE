@@ -137,8 +137,10 @@ export default function RecommendationScreen() {
     isClosingPreferenceEarly,
     isStartingNewCollection,
     activeMeetupDetail,
+    activeViewerUserId,
     meetupMembers,
     missingLocationMemberNames,
+    includedMemberCount,
     scheduledAtSnapshot,
     apiError,
     isApiLoading,
@@ -959,9 +961,12 @@ export default function RecommendationScreen() {
 
   const currentViewerMember = useMemo(
     () =>
-      displayedMembers.find((m) => m.participantId === currentViewerId) ??
-      displayedMembers[0],
-    [displayedMembers, currentViewerId]
+      displayedMembers.find(
+        (m) =>
+          (activeViewerUserId && m.participantId === activeViewerUserId) ||
+          m.participantId === currentViewerId
+      ) ?? displayedMembers[0],
+    [displayedMembers, activeViewerUserId, currentViewerId]
   );
 
   const scheduledTimeLabel = useMemo(() => {
@@ -1074,17 +1079,68 @@ export default function RecommendationScreen() {
     [apiError, t]
   );
 
+  const validMapPlaces = useMemo(
+    () =>
+      processedPlaces.filter(
+        (p) =>
+          Number.isFinite(p.lat) &&
+          Number.isFinite(p.lng) &&
+          (p.lat !== 0 || p.lng !== 0)
+      ),
+    [processedPlaces]
+  );
+
+  const validMemberCoords = useMemo(
+    () =>
+      displayedMembers.filter(
+        (m) =>
+          Number.isFinite(m.lat) &&
+          Number.isFinite(m.lng) &&
+          (m.lat !== 0 || m.lng !== 0)
+      ),
+    [displayedMembers]
+  );
+
   const mapInitialRegion = useMemo(() => {
-    const firstCoord =
-      displayedMembers[0] ??
-      processedPlaces.find((p) => p.lat !== 0 || p.lng !== 0);
+    const firstCoord = validMapPlaces[0] ?? validMemberCoords[0];
     return {
       latitude: firstCoord?.lat ?? 10.7745,
       longitude: firstCoord?.lng ?? 106.701,
       latitudeDelta: 0.025,
       longitudeDelta: 0.025,
     };
-  }, [displayedMembers, processedPlaces]);
+  }, [validMapPlaces, validMemberCoords]);
+
+  const fitMapToMarkers = useCallback(() => {
+    const coords = [
+      ...validMapPlaces.map((p) => ({ latitude: p.lat, longitude: p.lng })),
+      ...validMemberCoords.map((m) => ({ latitude: m.lat, longitude: m.lng })),
+    ];
+    if (coords.length >= 2) {
+      mapRef.current?.fitToCoordinates(coords, {
+        edgePadding: { top: 64, right: 48, bottom: 160, left: 48 },
+        animated: true,
+      });
+    } else if (coords.length === 1) {
+      mapRef.current?.animateToRegion(
+        {
+          latitude: coords[0].latitude,
+          longitude: coords[0].longitude,
+          latitudeDelta: 0.015,
+          longitudeDelta: 0.015,
+        },
+        300
+      );
+    }
+  }, [validMapPlaces, validMemberCoords]);
+
+  useEffect(() => {
+    if (viewMode !== 'map') return;
+    const timer = setTimeout(() => {
+      fitMapToMarkers();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [viewMode, fitMapToMarkers]);
 
   const isRealInitialBlockingLoad =
     isRealMeetup && !hasServerData && (!hasCompletedInitialLoad || isApiLoading);
@@ -1367,7 +1423,7 @@ export default function RecommendationScreen() {
                 name: hasServerData
                   ? missingLocationMemberNames.join(', ')
                   : MISSING_LOCATION_MEMBER,
-                count: hasServerData ? meetupMembers.length : MOCK_MEETUP_MEMBERS.length,
+                count: hasServerData ? includedMemberCount : MOCK_MEETUP_MEMBERS.length,
               })}
             </Text>
           </View>
@@ -1482,7 +1538,9 @@ export default function RecommendationScreen() {
                 { backgroundColor: colors.surface, borderColor: colors.danger },
               ]}
             >
-              <AlertTriangle size={32} color={colors.danger} />
+              <View style={[styles.waitingIconCircle, { backgroundColor: colors.dangerLight }]}>
+                <AlertTriangle size={28} color={colors.danger} />
+              </View>
               <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
                 {failureErrorText?.title ?? t('fe2.recommendation.run_status_failed_title')}
               </Text>
@@ -1490,12 +1548,15 @@ export default function RecommendationScreen() {
                 {failureErrorText?.description ?? t('fe2.recommendation.run_status_failed_desc')}
               </Text>
               {effectiveIsOrganizer && (
-                <Button
-                  label={t('scheduling.actions.update_recommendations')}
-                  icon={RefreshCw}
-                  onPress={() => void handleUpdateRecommendations()}
-                  loading={currentSchedule.isUpdatingRecommendations}
-                />
+                <View style={styles.waitingStateAction}>
+                  <Button
+                    fullWidth
+                    label={t('scheduling.actions.update_recommendations')}
+                    icon={RefreshCw}
+                    onPress={() => void handleUpdateRecommendations()}
+                    loading={currentSchedule.isUpdatingRecommendations}
+                  />
+                </View>
               )}
             </View>
           </View>
@@ -1522,7 +1583,9 @@ export default function RecommendationScreen() {
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
-              <CalendarClock size={32} color={colors.primary} />
+              <View style={[styles.waitingIconCircle, { backgroundColor: colors.primaryLight }]}>
+                <CalendarClock size={28} color={colors.primary} />
+              </View>
               <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
                 {effectiveLifecycleState === 'selecting_time'
                   ? t('scheduling.notices.selecting_time_title')
@@ -1544,29 +1607,37 @@ export default function RecommendationScreen() {
                       : t('scheduling.notices.waiting_host_first_run_desc')}
               </Text>
               {effectiveLifecycleState === 'selecting_time' && hasServerData && (
-                <Button
-                  label={t('scheduling.actions.open_time_poll')}
-                  icon={Clock}
-                  onPress={handleOpenTimePoll}
-                />
+                <View style={styles.waitingStateAction}>
+                  <Button
+                    fullWidth
+                    label={t('scheduling.actions.open_time_poll')}
+                    icon={Clock}
+                    onPress={handleOpenTimePoll}
+                  />
+                </View>
               )}
               {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
-                preferenceStatusKind === 'collecting' && hasServerData ? (
-                  <Button
-                    label={t('scheduling.actions.close_early')}
-                    icon={Lock}
-                    variant="secondary"
-                    onPress={handleOpenCloseEarlyDialog}
-                    loading={isClosingPreferenceEarly}
-                  />
-                ) : (
-                  <Button
-                    label={t('scheduling.actions.find_places')}
-                    icon={Search}
-                    onPress={() => void handleUpdateRecommendations('find')}
-                    loading={currentSchedule.isUpdatingRecommendations}
-                  />
-                )
+                <View style={styles.waitingStateAction}>
+                  {preferenceStatusKind === 'collecting' && hasServerData ? (
+                    <Button
+                      fullWidth
+                      label={t('scheduling.actions.close_early')}
+                      icon={Lock}
+                      variant="secondary"
+                      onPress={handleOpenCloseEarlyDialog}
+                      loading={isClosingPreferenceEarly}
+                    />
+                  ) : (
+                    <Button
+                      fullWidth
+                      label={t('scheduling.actions.find_places')}
+                      icon={Search}
+                      onPress={() => void handleUpdateRecommendations('find')}
+                      loading={currentSchedule.isUpdatingRecommendations}
+                      testID="schedule-find-places-btn"
+                    />
+                  )}
+                </View>
               )}
             </View>
           </View>
@@ -1651,16 +1722,41 @@ export default function RecommendationScreen() {
         /* Map View — compact controls above MapView for generous map viewport */
         <View style={styles.mapContainer}>
           {controlsAndSummaryBlock}
+          {hasServerData && processedPlaces.length > 0 && validMapPlaces.length === 0 && (
+            <View
+              style={[
+                styles.mapNoticeBanner,
+                { backgroundColor: colors.surfaceAlt, borderBottomColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.mapNoticeText, { color: colors.subtext }]}>
+                {t('fe2.recommendation.map_no_coordinates_notice')}
+              </Text>
+            </View>
+          )}
           <MapView
             ref={mapRef}
             provider={PROVIDER_GOOGLE}
             style={styles.map}
+            showsBuildings={false}
+            showsIndoors={false}
+            showsIndoorLevelPicker={false}
+            showsTraffic={false}
+            showsCompass={false}
+            toolbarEnabled={false}
+            pitchEnabled={false}
+            rotateEnabled={false}
+            moveOnMarkerPress={false}
             initialRegion={mapInitialRegion}
+            onMapReady={fitMapToMarkers}
           >
             {/* Member Markers */}
-            {displayedMembers.map((m) => {
+            {validMemberCoords.map((m) => {
               const displayName =
-                m.name === 'Bạn' || m.participantId === currentViewerId
+                m.name === 'Bạn' ||
+                (activeViewerUserId &&
+                  m.participantId.toLowerCase() === activeViewerUserId.toLowerCase()) ||
+                m.participantId.toLowerCase() === currentViewerId.toLowerCase()
                   ? t('fe2.common.you')
                   : m.name;
               return (
@@ -1678,13 +1774,13 @@ export default function RecommendationScreen() {
             })}
 
             {/* Recommended Place Markers */}
-            {processedPlaces.map((place) => {
-              if (!place.lat || !place.lng) return null;
+            {validMapPlaces.map((place) => {
               const isSelected = selectedMapPlace?.placeId === place.placeId;
               return (
                 <Marker
                   key={`${place.placeId}:${isSelected ? 'sel' : 'std'}`}
                   coordinate={{ latitude: place.lat, longitude: place.lng }}
+                  zIndex={isSelected ? 100 : Math.max(1, 50 - place.rank)}
                   onPress={() => setSelectedMapPlace(place)}
                   tracksViewChanges={false}
                 >
@@ -1710,9 +1806,11 @@ export default function RecommendationScreen() {
                   <Text style={styles.mapCardRank}>
                     #{selectedMapPlace.rank} • {selectedMapPlace.name}
                   </Text>
-                  <Text style={styles.mapCardAddress} numberOfLines={1}>
-                    {selectedMapPlace.address}
-                  </Text>
+                  {Boolean(selectedMapPlace.address) && (
+                    <Text style={styles.mapCardAddress} numberOfLines={1}>
+                      {selectedMapPlace.address}
+                    </Text>
+                  )}
                 </View>
                 <TouchableOpacity
                   onPress={() => setSelectedMapPlace(null)}
@@ -1894,6 +1992,18 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       alignItems: 'center',
       gap: 10,
     },
+    waitingIconCircle: {
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 2,
+    },
+    waitingStateAction: {
+      width: '100%',
+      marginTop: 6,
+    },
     waitingStateTitle: {
       fontSize: 16,
       fontWeight: '700',
@@ -1905,6 +2015,8 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       textAlign: 'center',
     },
     rerunBtn: {
+      width: '100%',
+      minHeight: 40,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -2036,6 +2148,15 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       lineHeight: 22,
     },
     mapContainer: { flex: 1 },
+    mapNoticeBanner: {
+      paddingHorizontal: 16,
+      paddingVertical: 7,
+      borderBottomWidth: 1,
+    },
+    mapNoticeText: {
+      fontSize: 12,
+      fontWeight: '500',
+    },
     map: { flex: 1 },
     memberPin: {
       width: 30,

@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ConnectivityBanner } from '@/components/common';
+import { useForegroundLocationSync } from '@/hooks/useLocation';
 import { useTheme } from '@/hooks/useTheme';
 import { ADMIN_DIRECTORY_API_ENABLED } from '@/services/adminService';
 import { selectIsAdmin, useAuthStore } from '@/store/useAuthStore';
@@ -11,6 +12,7 @@ export default function AppLayout() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const isAdmin = useAuthStore(selectIsAdmin);
+  useForegroundLocationSync();
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -57,6 +59,7 @@ export default function AppLayout() {
             headerShown: false,
             presentation: 'transparentModal',
             animation: 'fade',
+            contentStyle: { backgroundColor: 'transparent' },
           }}
         />
         <Stack.Screen name="history" options={{ title: t('screens.history') }} />

@@ -27,6 +27,7 @@ import * as Location from 'expo-location';
 import { useTheme } from '@/hooks/useTheme';
 import { useFriends } from '@/hooks/useFriends';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
+import { useLocationStore } from '@/store/useLocationStore';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { SharingMode } from '@/types/privacy';
 import { FriendSelectionModal } from '@/components/settings/FriendSelectionModal';
@@ -130,6 +131,15 @@ export default function LocationSettingsScreen() {
     saveToastTimerRef.current = setTimeout(() => setSaveToast(false), 2000);
   };
 
+  const publishIfSharingActive = () => {
+    if (
+      permission === 'granted' &&
+      usePrivacyStore.getState().isEffectiveSharingActive()
+    ) {
+      void useLocationStore.getState().publishSingleSample();
+    }
+  };
+
   const handleRetry = useSinglePress(async () => {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
@@ -164,7 +174,10 @@ export default function LocationSettingsScreen() {
       if (ok) showSavedFeedback();
     } else {
       const ok = await savePrivacySettingsToServer({ sharingMode: 'friends' });
-      if (ok) showSavedFeedback();
+      if (ok) {
+        showSavedFeedback();
+        publishIfSharingActive();
+      }
     }
   };
 
@@ -208,12 +221,18 @@ export default function LocationSettingsScreen() {
       hours === 0 ? null : new Date(Date.now() + hours * 3600 * 1000).toISOString();
     setManualExpiryChoice({ expiresAt: nextExpiresAt, hours });
     const ok = await savePrivacySettingsToServer({ sharingExpiresAt: nextExpiresAt });
-    if (ok) showSavedFeedback();
+    if (ok) {
+      showSavedFeedback();
+      publishIfSharingActive();
+    }
   }, 400);
 
   const handleModeSelect = useSinglePress(async (mode: SharingMode) => {
     const ok = await savePrivacySettingsToServer({ sharingMode: mode });
-    if (ok) showSavedFeedback();
+    if (ok) {
+      showSavedFeedback();
+      publishIfSharingActive();
+    }
   }, 400);
 
   const handleRemoveFriend = useSinglePress(async (friendId: string) => {
@@ -226,7 +245,10 @@ export default function LocationSettingsScreen() {
     const ok = await savePrivacySettingsToServer({
       selectedFriendIds: [...settings.selectedFriendIds, friendId],
     });
-    if (ok) showSavedFeedback();
+    if (ok) {
+      showSavedFeedback();
+      publishIfSharingActive();
+    }
   }, 400);
 
   const handleOpenFriendModal = useSinglePress(() => {
@@ -495,7 +517,10 @@ export default function LocationSettingsScreen() {
                       const ok = await savePrivacySettingsToServer({
                         friendLiveLocationEnabled: val,
                       });
-                      if (ok) showSavedFeedback();
+                      if (ok) {
+                        showSavedFeedback();
+                        if (val) publishIfSharingActive();
+                      }
                     }}
                     trackColor={{ false: colors.border, true: colors.primary }}
                   />
@@ -653,7 +678,10 @@ export default function LocationSettingsScreen() {
                 value={settings.useApproximateLocation}
                 onValueChange={async (val) => {
                   const ok = await savePrivacySettingsToServer({ useApproximateLocation: val });
-                  if (ok) showSavedFeedback();
+                  if (ok) {
+                    showSavedFeedback();
+                    publishIfSharingActive();
+                  }
                 }}
                 trackColor={{ false: colors.border, true: colors.primary }}
               />
@@ -681,7 +709,10 @@ export default function LocationSettingsScreen() {
             selectedFriendIds: newIds,
             sharingMode: newIds.length === 0 ? 'friends' : settings.sharingMode,
           });
-          if (ok) showSavedFeedback();
+          if (ok) {
+            showSavedFeedback();
+            publishIfSharingActive();
+          }
         }}
       />
     </ScrollView>

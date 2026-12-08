@@ -28,31 +28,86 @@ type Props = {
   onPress?: (friend: Friend) => void;
 };
 
-// Màu marker overlay trên bản đồ
 const FRESH_COLOR = '#3b82f6';
 const STALE_COLOR = '#f97316';
-const APPROX_COLOR = '#8b5cf6'; // Tím cho approximate privacy location
+const APPROX_COLOR = '#8b5cf6';
+
+const FriendMarkerPin = memo(function FriendMarkerPin({
+  lat,
+  lng,
+  name,
+  timeLabel,
+  isStale,
+  isApproximate,
+  roundedAccuracy,
+  bubbleColor,
+  staleLabel,
+  approxLabel,
+  onPress,
+}: {
+  lat: number;
+  lng: number;
+  name: string;
+  timeLabel: string;
+  isStale: boolean;
+  isApproximate: boolean;
+  roundedAccuracy: number;
+  bubbleColor: string;
+  staleLabel: string;
+  approxLabel: string;
+  onPress: () => void;
+}) {
+  const [tracksChanges, setTracksChanges] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setTracksChanges(false), 350);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <Marker
+      coordinate={{ latitude: lat, longitude: lng }}
+      zIndex={160}
+      onPress={onPress}
+      tracksViewChanges={tracksChanges}
+    >
+      <View style={styles.container} collapsable={false}>
+        <View style={[styles.bubble, { backgroundColor: bubbleColor }]}>
+          <View style={styles.titleRow}>
+            {isApproximate && <Shield size={12} color="#fff" style={{ marginRight: 3 }} />}
+            <Text style={styles.name} numberOfLines={1}>
+              {name}
+            </Text>
+          </View>
+
+          <Text style={styles.time}>{timeLabel}</Text>
+
+          {isStale && <Text style={styles.staleLabel}>{staleLabel}</Text>}
+
+          {isApproximate && !isStale && (
+            <Text style={styles.approxLabel}>{approxLabel}</Text>
+          )}
+
+          {!isApproximate && roundedAccuracy > 100 && !isStale && (
+            <Text style={styles.accuracyWarn}>~{roundedAccuracy}m</Text>
+          )}
+        </View>
+        <View style={[styles.pin, { borderTopColor: bubbleColor }]} />
+      </View>
+    </Marker>
+  );
+});
 
 export const FriendMarker = memo(function FriendMarker({ friend, onPress }: Props) {
   const { t } = useTranslation();
   const handlePress = useSinglePress(() => onPress?.(friend), 600);
-  const [tracksChanges, setTracksChanges] = useState(true);
-  const now = Date.now();
-  const visualKey = `${friend.name}|${friend.updatedAt.getTime()}|${friend.isStale}|${friend.precision ?? ''}|${Math.round(friend.accuracy)}|${t('fe2.common.stale_label')}`;
 
-  useEffect(() => {
-    if (!visualKey) return;
-    setTracksChanges(true);
-    const timer = setTimeout(() => setTracksChanges(false), 250);
-    return () => clearTimeout(timer);
-  }, [visualKey]);
-
-  function formatUpdatedAt(date: Date): string {
-    const diffMs = Math.max(0, now - date.getTime());
-    const diffMin = Math.floor(diffMs / 60000);
-    if (diffMin < 1) return t('fe2.map.just_updated');
-    if (diffMin < 60) return t('fe2.map.minutes_ago', { count: diffMin });
-    return t('fe2.map.hours_ago', { count: Math.floor(diffMin / 60) });
+  const diffMin = Math.max(0, Math.floor((Date.now() - friend.updatedAt.getTime()) / 60_000));
+  let timeLabel = t('fe2.map.just_updated');
+  if (diffMin >= 60) {
+    timeLabel = t('fe2.map.hours_ago', { count: Math.floor(diffMin / 60) });
+  } else if (diffMin >= 1) {
+    timeLabel = t('fe2.map.minutes_ago', { count: diffMin });
   }
 
   const isApproximate = friend.precision === 'approximate' || friend.accuracy >= 1000;
@@ -60,37 +115,26 @@ export const FriendMarker = memo(function FriendMarker({ friend, onPress }: Prop
   if (isApproximate && !friend.isStale) {
     bubbleColor = APPROX_COLOR;
   }
+  const roundedAccuracy = !isApproximate && friend.accuracy > 100 ? Math.round(friend.accuracy) : 0;
+  const staleLabel = t('fe2.common.stale_label');
+  const approxLabel = t('fe2.map.precision_approximate');
+  const visualKey = `${friend.name}|${timeLabel}|${friend.isStale}|${isApproximate}|${roundedAccuracy}|${staleLabel}|${approxLabel}`;
 
   return (
-    <Marker
-      coordinate={{ latitude: friend.lat, longitude: friend.lng }}
+    <FriendMarkerPin
+      key={visualKey}
+      lat={friend.lat}
+      lng={friend.lng}
+      name={friend.name}
+      timeLabel={timeLabel}
+      isStale={friend.isStale}
+      isApproximate={isApproximate}
+      roundedAccuracy={roundedAccuracy}
+      bubbleColor={bubbleColor}
+      staleLabel={staleLabel}
+      approxLabel={approxLabel}
       onPress={handlePress}
-      tracksViewChanges={tracksChanges}
-    >
-      <View style={styles.container}>
-        <View style={[styles.bubble, { backgroundColor: bubbleColor }]}>
-          <View style={styles.titleRow}>
-            {isApproximate && <Shield size={12} color="#fff" style={{ marginRight: 3 }} />}
-            <Text style={styles.name} numberOfLines={1}>{friend.name}</Text>
-          </View>
-
-          <Text style={styles.time}>{formatUpdatedAt(friend.updatedAt)}</Text>
-
-          {friend.isStale && (
-            <Text style={styles.staleLabel}>{t('fe2.common.stale_label')}</Text>
-          )}
-
-          {isApproximate && !friend.isStale && (
-            <Text style={styles.approxLabel}>{t('fe2.map.precision_approximate')}</Text>
-          )}
-
-          {!isApproximate && friend.accuracy > 100 && !friend.isStale && (
-            <Text style={styles.accuracyWarn}>~{Math.round(friend.accuracy)}m</Text>
-          )}
-        </View>
-        <View style={[styles.pin, { borderTopColor: bubbleColor }]} />
-      </View>
-    </Marker>
+    />
   );
 });
 
@@ -119,7 +163,7 @@ const styles = StyleSheet.create({
     height: 0,
     borderLeftWidth: 6,
     borderRightWidth: 6,
-    borderTopWidth: 8,
+    borderTopWidth: 7,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
   },
