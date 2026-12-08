@@ -622,6 +622,7 @@
       "run_status_failed_title": "Lượt gợi ý gặp sự cố",
       "run_status_failed_desc": "Lượt tìm địa điểm chưa thể hoàn tất. Hãy thử chạy lại hoặc mở lại vòng sở thích.",
       "run_legacy_locked_notice": "Lượt gợi ý cũ này không hỗ trợ bình chọn hoặc chốt địa điểm. Hãy mở vòng mới và chạy lại gợi ý.",
+      "run_stale_revision_locked_notice": "Lượt gợi ý này thuộc lịch hẹn hoặc đợt trước. Hãy cập nhật gợi ý cho lịch hiện tại trước khi bình chọn hoặc chốt.",
       "waiting_organizer_run_title": "Chưa có lượt gợi ý nào",
       "waiting_organizer_run_host": "Nhóm đang ở vòng thu thập sở thích #{{round}}. Bấm Tìm địa điểm khi mọi người đã sẵn sàng.",
       "waiting_organizer_run_member": "Đang chờ trưởng nhóm tạo lượt gợi ý đầu tiên cho vòng #{{round}}.",
@@ -794,8 +795,12 @@
       "meetup_updated_body": "Thông tin cuộc hẹn vừa thay đổi. Chạm để xem chi tiết mới nhất.",
       "meetup_time_finalized_title": "🗓️ Host đã chốt giờ hẹn",
       "meetup_time_finalized_body": "Giờ gặp chính thức đã được xác nhận. Chạm để xem chi tiết mới nhất.",
+      "meetup_time_confirmed_title": "🗓️ Giờ gặp chính thức đã được chốt",
+      "meetup_time_confirmed_body": "Trưởng nhóm đã xác nhận giờ gặp. Chạm để xem chi tiết và sở thích meetup.",
       "meetup_time_changed_title": "🕒 Host đã đổi giờ hẹn",
       "meetup_time_changed_body": "Giờ hẹn vừa thay đổi. Gợi ý theo giờ cũ đã hết hiệu lực, chạm để xem giờ mới.",
+      "meetup_schedule_changed_title": "🕒 Giờ gặp đã thay đổi",
+      "meetup_schedule_changed_body": "Giờ gặp của meetup vừa cập nhật. Chạm để xem giờ và trạng thái mới nhất.",
       "meetup_reminder_30m_title": "⏰ Sắp tới giờ gặp — Nhắc trước 30 phút",
       "meetup_reminder_30m_body": "Còn 30 phút nữa là đến giờ hẹn tại quán đã chốt. Chuẩn bị xuất phát nhé!",
       "meetup_reminder_30m_body_named": "Còn 30 phút nữa tới buổi hẹn \"{{title}}\" tại địa điểm đã chốt.",
@@ -808,7 +813,11 @@
       "recommendation_ready_title": "✨ Đã có gợi ý địa điểm cho nhóm!",
       "recommendation_ready_body": "Danh sách địa điểm phù hợp nhất cho giờ hẹn 19:00 đã sẵn sàng.",
       "nearby_detected_title": "👋 Phát hiện bạn bè đang ở gần!",
-      "nearby_detected_body": "Huy Tran và Bao Linh đang ở trong bán kính 1 km quanh bạn."
+      "nearby_detected_body": "Huy Tran và Bao Linh đang ở trong bán kính 1 km quanh bạn.",
+      "chat_meetup_message_title": "💬 Tin nhắn mới trong nhóm Meetup",
+      "chat_meetup_message_body": "Có tin nhắn mới trong cuộc trò chuyện nhóm. Chạm để mở đoạn chat.",
+      "chat_direct_message_title": "✉️ Tin nhắn trực tiếp mới",
+      "chat_direct_message_body": "Bạn có tin nhắn mới từ bạn bè. Chạm để xem và trả lời."
     },
     "ai_explanation": {
       "screen_title": "Vì sao gợi ý địa điểm này?",
@@ -924,8 +933,14 @@
       "reminder_active_status": "🟢 Đang đặt nhắc 30 phút trước giờ hẹn ({{time}})",
       "reminder_cancelled_status": "⚪ Đã hủy nhắc 30 phút ({{reason}})",
       "reminder_idle_status": "Chưa có lịch nhắc 30 phút nào đang kích hoạt.",
-      "btn_time_finalized": "🗓️ Đã chốt giờ",
-      "btn_time_changed": "🕒 Đã đổi giờ",
+      "btn_time_finalized": "🗓️ Đã chốt giờ (local)",
+      "btn_time_changed": "🕒 Đã đổi giờ (local)",
+      "btn_time_confirmed": "🗓️ Push 9.5: Đã chốt giờ",
+      "btn_schedule_changed": "🕒 Push 9.5: Đã đổi giờ",
+      "btn_chat_meetup": "💬 Push 9.5: Chat nhóm Meetup",
+      "btn_chat_direct": "✉️ Push 9.5: Chat 1-1",
+      "token_ready_native": "Đã sẵn sàng FCM/APNs device token gốc trên thiết bị.",
+      "token_missing_native": "Thiết bị/trình giả lập chưa cấp được FCM device token gốc (cần Android dev build có google-services.json).",
       "btn_reminder_30m": "⏰ Sắp tới giờ gặp (nhắc 30p)",
       "stale_push_section": "Kiểm thử bấm Push cũ & Lối tắt Khoảnh khắc",
       "btn_test_stale_push": "Bấm thử Push 18:00 khi đã đổi sang 21:00",
@@ -1306,6 +1321,70 @@
     "MEETUP_VOTING_OPEN": {
       "title": "Cuộc hẹn chưa thể kết thúc",
       "description": "Cần chốt địa điểm và qua giờ hẹn trước khi đánh dấu kết thúc."
+    },
+    "MEETUP_SCHEDULE_REVISION_MISMATCH": {
+      "title": "Lịch hẹn đã thay đổi",
+      "description": "Giờ gặp của meetup vừa được cập nhật ở nơi khác. Hệ thống đã tải lại dữ liệu mới nhất."
+    },
+    "MEETUP_COLLECTION_CYCLE_MISMATCH": {
+      "title": "Đợt thu thập đã thay đổi",
+      "description": "Trưởng nhóm đã mở đợt bình chọn giờ và sở thích mới. Đang đồng bộ trạng thái mới nhất."
+    },
+    "MEETUP_SCHEDULE_REQUIRED": {
+      "title": "Chưa chốt giờ hẹn chính thức",
+      "description": "Cần chốt giờ hẹn chính thức trước khi cập nhật chi tiết hoặc tìm gợi ý địa điểm."
+    },
+    "MEETUP_TIME_POLL_UNAVAILABLE": {
+      "title": "Bình chọn giờ chưa khả dụng",
+      "description": "Chức năng bình chọn nhiều khung giờ tạm thời đang tắt trên hệ thống. Bạn có thể chuyển sang chọn 1 giờ cố định."
+    },
+    "MEETUP_TIME_POLL_NOT_FOUND": {
+      "title": "Không tìm thấy bình chọn giờ",
+      "description": "Cuộc hẹn này không có bảng bình chọn giờ rảnh hoặc đã bị thay thế."
+    },
+    "MEETUP_TIME_POLL_OPEN": {
+      "title": "Bình chọn giờ vẫn đang mở",
+      "description": "Cần đợi hết hạn bình chọn hoặc chọn Kết thúc thu thập sớm để chốt giờ ngay."
+    },
+    "MEETUP_TIME_POLL_CLOSED": {
+      "title": "Bình chọn giờ đã đóng",
+      "description": "Thời gian bình chọn khung giờ đã kết thúc hoặc trưởng nhóm đã chốt giờ."
+    },
+    "MEETUP_TIME_POLL_DEADLINE_PASSED": {
+      "title": "Đã qua hạn bình chọn giờ",
+      "description": "Đã hết thời hạn đóng sớm. Hãy dùng thao tác Chốt giờ từ các lựa chọn hiện có."
+    },
+    "MEETUP_TIME_POLL_FINALIZED": {
+      "title": "Giờ hẹn đã được chốt",
+      "description": "Trưởng nhóm đã xác nhận giờ gặp chính thức. Đang làm mới chi tiết cuộc hẹn."
+    },
+    "MEETUP_TIME_POLL_EXPIRED": {
+      "title": "Các khung giờ bình chọn đều đã qua",
+      "description": "Không còn khung giờ tương lai nào hợp lệ trong bình chọn này. Trưởng nhóm hãy Tạo mới đợt lịch hẹn."
+    },
+    "MEETUP_TIME_OPTION_EXPIRED": {
+      "title": "Khung giờ đã trôi qua",
+      "description": "Không thể chốt khung giờ trong quá khứ. Hãy chọn một khung giờ còn ở tương lai."
+    },
+    "MEETUP_TIME_DEADLINE_CONFLICT": {
+      "title": "Xung đột với hạn mời hoặc hạn vote",
+      "description": "Giờ hẹn mới xung đột với hạn nhận thành viên hoặc hạn bình chọn địa điểm. Hãy xóa hoặc chỉnh lại hạn rồi lưu."
+    },
+    "PREFERENCE_COLLECTION_CLOSED_EARLY": {
+      "title": "Đã kết thúc thu thập sở thích sớm",
+      "description": "Trưởng nhóm đã chốt thu thập sở thích cho vòng này nên không thể chỉnh sửa thêm."
+    },
+    "PREFERENCE_CLOSE_EARLY_UNAVAILABLE": {
+      "title": "Không thể kết thúc thu thập sớm",
+      "description": "Cuộc hẹn không ở trạng thái cho phép đóng thu thập sớm lúc này."
+    },
+    "PREFERENCE_DEADLINE_PASSED": {
+      "title": "Đã hết hạn gửi sở thích",
+      "description": "Đã qua thời hạn thu thập sở thích vòng này. Trưởng nhóm cần mở lại vòng nếu muốn cho chỉnh sửa."
+    },
+    "PREFERENCE_COLLECTION_OPEN": {
+      "title": "Sở thích vẫn đang thu thập",
+      "description": "Cần đợi hết hạn phản hồi hoặc bấm Kết thúc thu thập sớm trước khi tìm địa điểm."
     },
     "PREFERENCE_DRAFT_NOT_FOUND": {
       "title": "Phiên gợi ý AI không còn tồn tại",
@@ -1762,13 +1841,65 @@
       "change_time": "Đổi giờ",
       "find_places": "Tìm địa điểm",
       "update_recommendations": "Cập nhật gợi ý",
-      "save_time": "Lưu giờ"
+      "update_recs_refresh": "Cập nhật gợi ý",
+      "save_time": "Lưu giờ",
+      "close_early": "Kết thúc thu thập sớm",
+      "start_new": "Tạo mới",
+      "open_time_poll": "Mở bình chọn giờ",
+      "reopen_round": "Mở lại vòng sở thích"
+    },
+    "pref_status": {
+      "collecting": "Vòng {{round}} · Còn nhận sở thích",
+      "deadline_passed": "Vòng {{round}} · Đã hết hạn gửi sở thích",
+      "closed_early": "Vòng {{round}} · Đã kết thúc thu thập",
+      "locked": "Vòng {{round}} · Đã khóa sở thích",
+      "legacy": "Vòng {{round}} · Tự do chưa đặt hạn",
+      "deadline_at": "Hạn phản hồi: {{time}}",
+      "closed_at": "Đã đóng lúc: {{time}}"
+    },
+    "close_early": {
+      "confirm_title": "Kết thúc thu thập sở thích sớm?",
+      "confirm_message": "Các thành viên sẽ không thể gửi hoặc sửa sở thích trong vòng này nữa. Sau đó bạn có thể bấm Tìm địa điểm ngay.",
+      "confirm_btn": "Kết thúc thu thập",
+      "success_toast": "Đã kết thúc thu thập sở thích cho vòng này"
+    },
+    "reopen_modal": {
+      "title": "Mở lại vòng sở thích",
+      "desc": "Cho phép thành viên cập nhật lại sở thích, ngân sách và phương tiện trước khi chạy gợi ý mới.",
+      "round_label": "Vòng hiện tại: #{{round}} → sẽ mở vòng #{{nextRound}}",
+      "deadline_toggle": "Đặt hạn phản hồi mới cho vòng này",
+      "deadline_label": "Hạn gửi sở thích mới",
+      "deadline_hint": "Phải nằm trong tương lai và trước giờ hẹn chính thức.",
+      "error_past": "Hạn phản hồi phải nằm trong tương lai.",
+      "error_after_schedule": "Hạn phản hồi phải sớm hơn giờ hẹn chính thức.",
+      "confirm_btn": "Mở lại vòng"
+    },
+    "start_new": {
+      "title": "Tạo mới lịch & sở thích",
+      "confirm_title": "Xác nhận tạo đợt mới?",
+      "desc": "Nhập 2 đến 10 khung giờ mới và hạn phản hồi chung cho cả nhóm.",
+      "options_label": "Các khung giờ đề xuất ({{count}}/10)",
+      "option_item": "Khung giờ {{index}}",
+      "add_option": "+ Thêm khung giờ",
+      "remove_option": "Xóa",
+      "deadline_label": "Hạn bình chọn giờ & gửi sở thích",
+      "next_confirm": "Tiếp tục",
+      "confirm_btn": "Xác nhận tạo mới",
+      "confirm_message": "Danh sách gợi ý và phiếu chọn địa điểm hiện tại sẽ được chuyển sang lịch sử. Cả nhóm sẽ nhận thông báo bình chọn lại giờ rảnh và gửi sở thích mới.",
+      "error_min_options": "Cần tối thiểu 2 khung giờ đề xuất.",
+      "error_max_options": "Chỉ được tạo tối đa 10 khung giờ.",
+      "error_option_past": "Tất cả khung giờ đề xuất phải nằm trong tương lai.",
+      "error_option_duplicate": "Các khung giờ đề xuất không được trùng nhau.",
+      "error_deadline_past": "Hạn phản hồi phải nằm trong tương lai.",
+      "error_deadline_after_earliest": "Hạn phản hồi phải sớm hơn khung giờ đề xuất sớm nhất.",
+      "success_toast": "Đã mở đợt bình chọn giờ & sở thích mới"
     },
     "notices": {
       "selecting_time_title": "Chốt giờ hẹn để tìm địa điểm",
       "selecting_time_desc": "Host cần xác nhận giờ gặp chính thức trước khi tìm gợi ý địa điểm cho nhóm.",
       "waiting_host_first_run_title": "Đã có giờ hẹn chính thức",
       "waiting_host_first_run_desc": "Đang chờ host bấm Tìm địa điểm để tạo danh sách gợi ý đầu tiên.",
+      "waiting_close_prefs_hint": "Nhóm vẫn đang nhận sở thích tới hạn phản hồi. Bạn có thể bấm Kết thúc thu thập sớm để Tìm địa điểm ngay.",
       "no_run_empty_title": "Chưa tìm địa điểm cho giờ hẹn này",
       "no_run_empty_host": "Giờ hẹn mới đã được lưu. Hãy bấm Tìm địa điểm khi nhóm đã sẵn sàng.",
       "stale_title": "Gợi ý theo giờ cũ",
@@ -1794,7 +1925,14 @@
       "error_same": "Hãy chọn giờ khác với giờ hẹn hiện tại.",
       "next_confirm_btn": "Tiếp tục",
       "confirm_message": "Giờ hẹn sẽ đổi sang {{time}}. Danh sách gợi ý và phiếu chọn địa điểm hiện tại sẽ hết hiệu lực. Bạn có thể cập nhật gợi ý sau khi lưu.",
-      "no_auto_run_note": "Nút Lưu giờ chỉ lưu lịch hẹn mới — hệ thống sẽ không tự chạy lại gợi ý cho tới khi host bấm Cập nhật gợi ý."
+      "no_auto_run_note": "Nút Lưu giờ chỉ lưu lịch hẹn mới — hệ thống sẽ không tự chạy lại gợi ý cho tới khi host bấm Cập nhật gợi ý.",
+      "deadline_conflict_inline": "Giờ hẹn mới xung đột với hạn vote địa điểm hiện tại. Hãy chọn bỏ hạn hoặc đặt hạn mới rồi bấm Lưu giờ lại.",
+      "clear_vote_deadline": "Bỏ hạn vote địa điểm",
+      "adjust_vote_deadline": "Chỉnh hạn vote địa điểm",
+      "keep_existing_deadline": "Giữ nguyên hạn vote hiện tại",
+      "vote_deadline_label": "Hạn vote địa điểm mới",
+      "vote_deadline_error_past": "Hạn vote địa điểm phải nằm trong tương lai.",
+      "vote_deadline_error_after_schedule": "Hạn vote địa điểm không được muộn hơn giờ hẹn mới."
     },
     "errors": {
       "save_time_title": "Chưa lưu được giờ hẹn mới",

@@ -3,6 +3,7 @@ import i18n from '@/locales/i18n';
 import type { ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { recommendationService } from '@/services/recommendationService';
+import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { locationService } from '@/services/locationService';
 import type {
   AiExplanationItem,
@@ -15,6 +16,7 @@ import type {
   RecommendationResultResponse,
   ReopenPreferenceCollectionResponse,
   ReplayRecommendationRunResponse,
+  StartNewMeetupCollectionResponse,
 } from '@/types/api';
 import { generateUuidV4 } from '@/utils/uuid';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
@@ -1195,22 +1197,37 @@ interface RecommendationState {
   hasServerData: boolean;
   impressedCandidateKeys: string[];
 
-  // Run & Temporal Context (FE-23 + BE v8.8 round lifecycle)
+  // Run & Temporal Context (FE-23 + BE Phase 9.1–9.3 round lifecycle)
   runId: string;
   runStatus: RecommendationRunStatus;
   runPreferenceRound: number | null;
+  runScheduleRevisionSnapshot: number | null;
+  runCollectionCycleSnapshot: number | null;
   runFailureCode: string | null;
   runSearchRadius: RecommendationSearchRadiusInfo | null;
   runWarningsFromServer: string[];
   preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
   preferenceRound: number;
+  scheduleRevision: number;
+  collectionCycle: number;
+  scheduleStatus: 'PENDING' | null;
+  preferenceDeadlineAt: string | null;
+  preferenceClosedAt: string | null;
+  preferenceDeadlinePassed: boolean;
   activeRecommendationRunId: string | null;
   categoryMode: RecommendationCategoryMode;
   selectedLegacyCategories: LegacyRecommendationCategory[];
   isReopeningPreferenceRound: boolean;
+  isClosingPreferenceEarly: boolean;
+  isStartingNewCollection: boolean;
   pendingRunIdempotency: {
     meetupId: string;
     round: number;
+    payloadKey: string;
+    idempotencyKey: string;
+  } | null;
+  pendingStartNewIdempotency: {
+    meetupId: string;
     payloadKey: string;
     idempotencyKey: string;
   } | null;
@@ -1283,11 +1300,27 @@ interface RecommendationState {
   loadRecommendationsForMeetup: (meetupId: string, runId?: string) => Promise<boolean>;
   refreshRecommendationRun: (
     meetupId: string,
-    options?: { reopenIfLocked?: boolean }
+    options?: {
+      mode?: 'find' | 'refresh' | 'reopen_and_rerun';
+      reopenIfLocked?: boolean;
+    }
   ) => Promise<boolean>;
   reopenPreferenceCollectionOnServer: (
-    meetupId: string
+    meetupId: string,
+    preferenceDeadlineAt?: string
   ) => Promise<{ ok: boolean; state?: ReopenPreferenceCollectionResponse }>;
+  closePreferenceCollectionEarlyOnServer: (
+    meetupId: string
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
+  startNewCollectionOnServer: (
+    meetupId: string,
+    options: string[],
+    preferenceDeadlineAt: string
+  ) => Promise<{
+    ok: boolean;
+    response?: StartNewMeetupCollectionResponse;
+    error?: ApiError;
+  }>;
   pollActiveRun: (
     meetupId: string,
     runId: string
@@ -1361,16 +1394,27 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   runId: 'run-7f9a2c01-b84e-4d12',
   runStatus: 'COMPLETED',
   runPreferenceRound: 1,
+  runScheduleRevisionSnapshot: null,
+  runCollectionCycleSnapshot: null,
   runFailureCode: null,
   runSearchRadius: null,
   runWarningsFromServer: [],
   preferenceCollectionStatus: 'COLLECTING',
   preferenceRound: 1,
+  scheduleRevision: 0,
+  collectionCycle: 1,
+  scheduleStatus: null,
+  preferenceDeadlineAt: null,
+  preferenceClosedAt: null,
+  preferenceDeadlinePassed: false,
   activeRecommendationRunId: null,
   categoryMode: 'group_preferences',
   selectedLegacyCategories: ['cafe'],
   isReopeningPreferenceRound: false,
+  isClosingPreferenceEarly: false,
+  isStartingNewCollection: false,
   pendingRunIdempotency: null,
+  pendingStartNewIdempotency: null,
   scheduledAtSnapshot: '2026-11-05T19:00:00+07:00',
   currentMeetupScheduledAt: '2026-11-05T19:00:00+07:00',
   contextStatus: 'CURRENT_CONTEXT',
@@ -1529,6 +1573,12 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       const state = get();
       const prefStatus = meetup.preferenceCollectionStatus ?? 'COLLECTING';
       const prefRound = meetup.preferenceRound ?? 1;
+      const scheduleRevision = meetup.scheduleRevision ?? 0;
+      const collectionCycle = meetup.collectionCycle ?? 1;
+      const scheduleStatus = meetup.scheduleStatus ?? (meetup.scheduledAt ? null : 'PENDING');
+      const prefDeadlineAt = meetup.preferenceDeadlineAt ?? null;
+      const prefClosedAt = meetup.preferenceClosedAt ?? null;
+      const prefDeadlinePassed = Boolean(meetup.preferenceDeadlinePassed);
       const meetupActiveRunId =
         meetup.activeRecommendationRunId ?? meetup.latestRecommendationRunId ?? null;
 
@@ -1564,15 +1614,23 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           missingLocationMemberNames,
           preferenceCollectionStatus: prefStatus,
           preferenceRound: prefRound,
+          scheduleRevision,
+          collectionCycle,
+          scheduleStatus,
+          preferenceDeadlineAt: prefDeadlineAt,
+          preferenceClosedAt: prefClosedAt,
+          preferenceDeadlinePassed: prefDeadlinePassed,
           activeRecommendationRunId: meetupActiveRunId,
           runId: '',
           runStatus: 'IDLE',
           runPreferenceRound: prefRound,
+          runScheduleRevisionSnapshot: null,
+          runCollectionCycleSnapshot: null,
           runFailureCode: null,
           runSearchRadius: null,
           runWarningsFromServer: [],
-          scheduledAtSnapshot: meetup.scheduledAt,
-          currentMeetupScheduledAt: meetup.scheduledAt,
+          scheduledAtSnapshot: meetup.scheduledAt ?? '',
+          currentMeetupScheduledAt: meetup.scheduledAt ?? '',
           contextStatus: 'CURRENT_CONTEXT',
           currentViewerId: authUserId,
           basePlaces: [],
@@ -1632,16 +1690,24 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         voteCountsByCandidateKey: preservedVotes,
         preferenceCollectionStatus: prefStatus,
         preferenceRound: prefRound,
+        scheduleRevision,
+        collectionCycle,
+        scheduleStatus,
+        preferenceDeadlineAt: prefDeadlineAt,
+        preferenceClosedAt: prefClosedAt,
+        preferenceDeadlinePassed: prefDeadlinePassed,
         activeRecommendationRunId: meetupActiveRunId ?? run.id,
         runId: run.id,
         runStatus: run.status,
         runPreferenceRound: run.preferenceRound ?? null,
+        runScheduleRevisionSnapshot: run.scheduleRevisionSnapshot ?? null,
+        runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
         runFailureCode: run.failureCode ?? null,
         runSearchRadius: run.searchRadius ?? null,
         runWarningsFromServer: run.warnings ?? [],
         lastSyncedRunId: run.id,
         scheduledAtSnapshot: run.scheduledAtSnapshot,
-        currentMeetupScheduledAt: meetup.scheduledAt,
+        currentMeetupScheduledAt: meetup.scheduledAt ?? '',
         contextStatus: run.contextStatus,
         openingFilter: run.openingFilter,
         requestedRoutingPreference: run.routingPreferenceRequested,
@@ -1680,18 +1746,27 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     }
   },
 
-  reopenPreferenceCollectionOnServer: async (meetupId: string) => {
+  reopenPreferenceCollectionOnServer: async (
+    meetupId: string,
+    preferenceDeadlineAt?: string
+  ) => {
     const state = get();
     const expectedRound = state.activeMeetupDetail?.preferenceRound ?? state.preferenceRound ?? 1;
     set({ isReopeningPreferenceRound: true, apiError: null });
     try {
       const updated = await recommendationService.reopenPreferenceCollection(
         meetupId,
-        expectedRound
+        expectedRound,
+        preferenceDeadlineAt
       );
       set((curr) => ({
         preferenceCollectionStatus: updated.preferenceCollectionStatus,
         preferenceRound: updated.preferenceRound,
+        scheduleRevision: updated.scheduleRevision ?? curr.scheduleRevision,
+        collectionCycle: updated.collectionCycle ?? curr.collectionCycle,
+        preferenceDeadlineAt: updated.preferenceDeadlineAt ?? curr.preferenceDeadlineAt,
+        preferenceClosedAt: updated.preferenceClosedAt ?? null,
+        preferenceDeadlinePassed: false,
         activeRecommendationRunId: updated.activeRecommendationRunId,
         pendingRunIdempotency: null,
         isReopeningPreferenceRound: false,
@@ -1700,6 +1775,13 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               ...curr.activeMeetupDetail,
               preferenceCollectionStatus: updated.preferenceCollectionStatus,
               preferenceRound: updated.preferenceRound,
+              scheduleRevision:
+                updated.scheduleRevision ?? curr.activeMeetupDetail.scheduleRevision,
+              collectionCycle: updated.collectionCycle ?? curr.activeMeetupDetail.collectionCycle,
+              preferenceDeadlineAt:
+                updated.preferenceDeadlineAt ?? curr.activeMeetupDetail.preferenceDeadlineAt,
+              preferenceClosedAt: updated.preferenceClosedAt,
+              preferenceDeadlinePassed: false,
               activeRecommendationRunId: updated.activeRecommendationRunId,
             }
           : curr.activeMeetupDetail,
@@ -1711,10 +1793,131 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         isReopeningPreferenceRound: false,
         apiError: normalized,
       });
-      if (normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH') {
+      if (
+        normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_COLLECTION_CYCLE_MISMATCH'
+      ) {
         void get().loadRecommendationsForMeetup(meetupId);
       }
       return { ok: false };
+    }
+  },
+
+  closePreferenceCollectionEarlyOnServer: async (meetupId: string) => {
+    const state = get();
+    const expectedRound = state.activeMeetupDetail?.preferenceRound ?? state.preferenceRound ?? 1;
+    const expectedCycle = state.activeMeetupDetail?.collectionCycle ?? state.collectionCycle ?? 1;
+    set({ isClosingPreferenceEarly: true, apiError: null });
+    try {
+      const closed = await meetupSchedulingService.closePreferenceCollectionEarly(meetupId, {
+        expectedRound,
+        ...(expectedCycle > 1 ? { expectedCollectionCycle: expectedCycle } : {}),
+      });
+      set((curr) => ({
+        isClosingPreferenceEarly: false,
+        preferenceCollectionStatus: closed.preferenceCollectionStatus,
+        preferenceRound: closed.preferenceRound,
+        scheduleRevision: closed.scheduleRevision ?? curr.scheduleRevision,
+        collectionCycle: closed.collectionCycle ?? curr.collectionCycle,
+        preferenceDeadlineAt: closed.preferenceDeadlineAt,
+        preferenceClosedAt: closed.preferenceClosedAt ?? curr.preferenceClosedAt,
+        activeRecommendationRunId: closed.activeRecommendationRunId,
+        activeMeetupDetail: curr.activeMeetupDetail
+          ? {
+              ...curr.activeMeetupDetail,
+              preferenceCollectionStatus: closed.preferenceCollectionStatus,
+              preferenceRound: closed.preferenceRound,
+              scheduleRevision:
+                closed.scheduleRevision ?? curr.activeMeetupDetail.scheduleRevision,
+              collectionCycle: closed.collectionCycle ?? curr.activeMeetupDetail.collectionCycle,
+              preferenceDeadlineAt: closed.preferenceDeadlineAt,
+              preferenceClosedAt: closed.preferenceClosedAt,
+              activeRecommendationRunId: closed.activeRecommendationRunId,
+            }
+          : curr.activeMeetupDetail,
+      }));
+      return { ok: true };
+    } catch (err) {
+      const normalized = normalizeApiError(err);
+      set({ isClosingPreferenceEarly: false, apiError: normalized });
+      if (
+        normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_COLLECTION_CYCLE_MISMATCH' ||
+        normalized.serverCode === 'PREFERENCE_COLLECTION_CLOSED' ||
+        normalized.serverCode === 'MEETUP_TIME_POLL_FINALIZED'
+      ) {
+        void get().loadRecommendationsForMeetup(meetupId);
+      }
+      return { ok: false, error: normalized };
+    }
+  },
+
+  startNewCollectionOnServer: async (
+    meetupId: string,
+    options: string[],
+    preferenceDeadlineAt: string
+  ) => {
+    const state = get();
+    const expectedScheduleRevision =
+      state.activeMeetupDetail?.scheduleRevision ?? state.scheduleRevision ?? 0;
+    const payload = {
+      expectedScheduleRevision,
+      options,
+      preferenceDeadlineAt,
+    };
+    const payloadKey = JSON.stringify(payload);
+    const reusedKey =
+      state.pendingStartNewIdempotency &&
+      state.pendingStartNewIdempotency.meetupId === meetupId &&
+      state.pendingStartNewIdempotency.payloadKey === payloadKey
+        ? state.pendingStartNewIdempotency.idempotencyKey
+        : null;
+    const idempotencyKey = reusedKey ?? generateUuidV4();
+    set({
+      isStartingNewCollection: true,
+      apiError: null,
+      pendingStartNewIdempotency: { meetupId, payloadKey, idempotencyKey },
+    });
+
+    try {
+      const response = await meetupSchedulingService.startNewCollection(
+        meetupId,
+        payload,
+        idempotencyKey
+      );
+      set({
+        isStartingNewCollection: false,
+        pendingStartNewIdempotency: null,
+        pendingRunIdempotency: null,
+        collectionCycle: response.collectionCycle,
+        preferenceDeadlineAt: response.preferenceDeadlineAt,
+        preferenceClosedAt: null,
+        preferenceDeadlinePassed: false,
+        scheduleStatus: 'PENDING',
+        activeRecommendationRunId: null,
+      });
+      await get().loadRecommendationsForMeetup(meetupId);
+      return { ok: true, response };
+    } catch (err) {
+      const normalized = normalizeApiError(err);
+      const shouldResetIdempotency =
+        normalized.serverCode === 'IDEMPOTENCY_KEY_REUSED' ||
+        normalized.serverCode === 'MEETUP_SCHEDULE_REVISION_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_COLLECTION_CYCLE_MISMATCH' ||
+        normalized.serverCode === 'RECOMMENDATION_RUN_IN_PROGRESS' ||
+        normalized.serverCode === 'MEETUP_TIME_POLL_UNAVAILABLE';
+      set({
+        isStartingNewCollection: false,
+        apiError: normalized,
+        ...(shouldResetIdempotency ? { pendingStartNewIdempotency: null } : {}),
+      });
+      if (
+        normalized.serverCode === 'MEETUP_SCHEDULE_REVISION_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_COLLECTION_CYCLE_MISMATCH'
+      ) {
+        void get().loadRecommendationsForMeetup(meetupId);
+      }
+      return { ok: false, error: normalized };
     }
   },
 
@@ -1732,6 +1935,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         set({
           runStatus: 'RUNNING',
           runPreferenceRound: run.preferenceRound ?? null,
+          runScheduleRevisionSnapshot: run.scheduleRevisionSnapshot ?? null,
+          runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
         });
@@ -1741,6 +1946,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         set({
           runStatus: 'FAILED',
           runFailureCode: run.failureCode ?? null,
+          runScheduleRevisionSnapshot: run.scheduleRevisionSnapshot ?? null,
+          runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
           pendingRunIdempotency: null,
@@ -1760,31 +1967,48 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     try {
       let meetup = await recommendationService.getMeetupDetail(meetupId);
       const prefStatus = meetup.preferenceCollectionStatus ?? 'COLLECTING';
+      const requestedMode =
+        options?.mode ?? (options?.reopenIfLocked && prefStatus === 'LOCKED' ? 'reopen_and_rerun' : 'find');
 
-      if (prefStatus === 'LOCKED') {
-        if (!options?.reopenIfLocked) {
-          set({
-            isApiLoading: false,
-            apiError: {
-              code: 'unknown',
-              status: 409,
-              serverCode: 'PREFERENCE_COLLECTION_CLOSED',
-            },
-          });
-          return false;
-        }
+      if (requestedMode === 'reopen_and_rerun' && prefStatus === 'LOCKED') {
         const expectedRound = meetup.preferenceRound ?? get().preferenceRound ?? 1;
         await recommendationService.reopenPreferenceCollection(meetupId, expectedRound);
         set({ pendingRunIdempotency: null });
         meetup = await recommendationService.getMeetupDetail(meetupId);
+      } else if (requestedMode === 'find' && prefStatus === 'LOCKED') {
+        set({
+          isApiLoading: false,
+          apiError: {
+            code: 'unknown',
+            status: 409,
+            serverCode: 'PREFERENCE_COLLECTION_CLOSED',
+          },
+        });
+        return false;
       }
 
       const state = get();
       const round = meetup.preferenceRound ?? state.preferenceRound ?? 1;
+      const scheduleRevision = meetup.scheduleRevision ?? state.scheduleRevision ?? 0;
+      const collectionCycle = meetup.collectionCycle ?? state.collectionCycle ?? 1;
       const radiusMeters = Math.min(10000, Math.max(100, meetup.searchRadiusM || 5000));
+      const scopeFields =
+        requestedMode === 'refresh'
+          ? {
+              refresh: true as const,
+              expectedScheduleRevision: scheduleRevision,
+              expectedCollectionCycle: collectionCycle,
+              expectedPreferenceRound: round,
+            }
+          : {
+              expectedScheduleRevision: scheduleRevision,
+              expectedCollectionCycle: collectionCycle,
+              expectedPreferenceRound: round,
+            };
       const payload: CreateRecommendationRunRequest =
         state.categoryMode === 'group_preferences'
           ? {
+              ...scopeFields,
               topK: 5,
               categoryMode: 'group_preferences',
               filters: {
@@ -1793,6 +2017,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               },
             }
           : {
+              ...scopeFields,
               topK: 5,
               filters: {
                 categories: normalizeLegacyCategories(
@@ -1829,10 +2054,18 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           activeMeetupDetail: meetup,
           preferenceCollectionStatus: 'LOCKED',
           preferenceRound: round,
+          scheduleRevision,
+          collectionCycle,
+          scheduleStatus: meetup.scheduleStatus ?? (meetup.scheduledAt ? null : 'PENDING'),
+          preferenceDeadlineAt: meetup.preferenceDeadlineAt ?? null,
+          preferenceClosedAt: meetup.preferenceClosedAt ?? null,
+          preferenceDeadlinePassed: Boolean(meetup.preferenceDeadlinePassed),
           activeRecommendationRunId: run.id,
           runId: run.id,
           runStatus: 'RUNNING',
           runPreferenceRound: run.preferenceRound ?? null,
+          runScheduleRevisionSnapshot: run.scheduleRevisionSnapshot ?? null,
+          runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
           runFailureCode: null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
@@ -1851,6 +2084,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           runId: run.id,
           runStatus: 'FAILED',
           runPreferenceRound: run.preferenceRound ?? null,
+          runScheduleRevisionSnapshot: run.scheduleRevisionSnapshot ?? null,
+          runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
           runFailureCode: run.failureCode ?? null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
@@ -1895,17 +2130,25 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         voteCountsByCandidateKey: {},
         preferenceCollectionStatus: 'LOCKED',
         preferenceRound: round,
+        scheduleRevision,
+        collectionCycle,
+        scheduleStatus: meetup.scheduleStatus ?? (meetup.scheduledAt ? null : 'PENDING'),
+        preferenceDeadlineAt: meetup.preferenceDeadlineAt ?? null,
+        preferenceClosedAt: meetup.preferenceClosedAt ?? null,
+        preferenceDeadlinePassed: Boolean(meetup.preferenceDeadlinePassed),
         activeRecommendationRunId: run.id,
         runId: run.id,
         runStatus: 'COMPLETED',
         runPreferenceRound: run.preferenceRound ?? null,
+        runScheduleRevisionSnapshot: run.scheduleRevisionSnapshot ?? null,
+        runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
         runFailureCode: run.failureCode ?? null,
         runSearchRadius: run.searchRadius ?? null,
         runWarningsFromServer: run.warnings ?? [],
         pendingRunIdempotency: null,
         lastSyncedRunId: run.id,
         scheduledAtSnapshot: run.scheduledAtSnapshot,
-        currentMeetupScheduledAt: meetup.scheduledAt,
+        currentMeetupScheduledAt: meetup.scheduledAt ?? '',
         contextStatus: run.contextStatus,
         openingFilter: run.openingFilter,
         requestedRoutingPreference: run.routingPreferenceRequested,
@@ -1935,8 +2178,13 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       });
       if (
         normalized.serverCode === 'PREFERENCE_ROUND_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_SCHEDULE_REVISION_MISMATCH' ||
+        normalized.serverCode === 'MEETUP_COLLECTION_CYCLE_MISMATCH' ||
         normalized.serverCode === 'RECOMMENDATION_STALE_CONTEXT' ||
-        normalized.serverCode === 'PREFERENCE_COLLECTION_CLOSED'
+        normalized.serverCode === 'PREFERENCE_COLLECTION_CLOSED' ||
+        normalized.serverCode === 'PREFERENCE_COLLECTION_OPEN' ||
+        normalized.serverCode === 'MEETUP_SCHEDULE_REQUIRED' ||
+        normalized.serverCode === 'IDEMPOTENCY_KEY_REUSED'
       ) {
         set({ pendingRunIdempotency: null });
         void get().loadRecommendationsForMeetup(meetupId);

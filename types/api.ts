@@ -253,16 +253,43 @@ export type MeetupStatus =
   | 'draft' | 'inviting' | 'choosing' | 'selected' | 'cancelled' | 'finished';
 export type ParticipantStatus = 'invited' | 'accepted' | 'declined' | 'left' | 'removed';
 
-export interface CreateMeetupRequest {
+interface CreateMeetupBase {
   title: string;
   description?: string | null;
-  scheduledAt: ISODateTime;
   invitationDeadlineAt: ISODateTime;
   voteDeadlineAt?: ISODateTime | null;
   searchRadiusM: number;
   placeType: string;
   inviteeIds: UUID[];
 }
+
+/**
+ * API 33 (POST /api/v1/meetups) fixed-time payload.
+ * Kept as a standalone interface for backwards-compatibility until FE1 updates `services/meetupService.ts`
+ * and `services/mock/mockMeetupServer.ts` to use `CreateMeetupV2Request`.
+ */
+export interface CreateMeetupRequest extends CreateMeetupBase {
+  scheduledAt: ISODateTime;
+  preferenceDeadlineAt?: ISODateTime;
+  timePoll?: never;
+}
+
+export interface CreateMeetupWithTimePollRequest extends CreateMeetupBase {
+  scheduledAt?: never;
+  /** At least two distinct future instants, each with an explicit UTC offset. */
+  timePoll: { options: ISODateTime[] };
+  /** Shared deadline for the time poll and the first preference round. */
+  preferenceDeadlineAt: ISODateTime;
+}
+
+/**
+ * API 33 (POST /api/v1/meetups) full PR #19 payload (fixed time or time poll).
+ * Switch `services/meetupService.ts` and `services/mock/mockMeetupServer.ts` to this union
+ * once FE1 wires the `timePoll` creation branch.
+ */
+export type CreateMeetupV2Request =
+  | CreateMeetupRequest
+  | CreateMeetupWithTimePollRequest;
 
 export interface UpdateMeetupRequest {
   title?: string;
@@ -292,13 +319,18 @@ export interface MeetupParticipantResponse {
 }
 
 export interface PreferenceCollectionState {
+  scheduleRevision?: number;
+  collectionCycle?: number;
   preferenceCollectionStatus: 'COLLECTING' | 'LOCKED';
   preferenceRound: number;
+  preferenceDeadlineAt?: ISODateTime;
+  preferenceClosedAt?: ISODateTime;
   activeRecommendationRunId: UUID | null;
 }
 
 export interface ReopenPreferenceCollectionRequest {
   expectedRound: number;
+  preferenceDeadlineAt?: ISODateTime;
 }
 
 export interface ReopenPreferenceCollectionResponse extends PreferenceCollectionState {
@@ -310,7 +342,18 @@ export interface MeetupSummaryResponse {
   organizerId: UUID;
   title: string;
   description?: string | null;
+  /**
+   * Runtime BE PR #19 returns `ISODateTime | null` when `scheduleStatus === 'PENDING'`.
+   * Kept `ISODateTime` until FE1 updates `services/meetupService.ts`; consumers supporting
+   * pending time polls should check `scheduleStatus === 'PENDING' || !scheduledAt`.
+   */
   scheduledAt: ISODateTime;
+  scheduleStatus?: 'PENDING';
+  scheduleRevision?: number;
+  collectionCycle?: number;
+  preferenceDeadlineAt?: ISODateTime;
+  preferenceClosedAt?: ISODateTime;
+  preferenceDeadlinePassed?: boolean;
   invitationDeadlineAt: ISODateTime;
   voteDeadlineAt: ISODateTime | null;
   searchRadiusM: number;
@@ -334,7 +377,87 @@ export interface MeetupSummaryResponse {
   latestRecommendationRunId?: UUID | null;
 }
 
+export type MeetupTimePollStatus =
+  | 'OPEN'
+  | 'AWAITING_FINALIZATION'
+  | 'FINALIZED'
+  | 'EXPIRED'
+  | 'CLOSED';
+
+export interface MeetupTimePollResponse {
+  id: UUID;
+  deadlineAt: ISODateTime;
+  status: MeetupTimePollStatus;
+  closedAt?: ISODateTime;
+  chosenOptionId?: UUID;
+  /** Present on GET detail and finalize responses. */
+  myOptionIds?: UUID[];
+  options: { id: UUID; scheduledAt: ISODateTime; voteCount?: number }[];
+}
+
+export interface ReplaceTimePollVotesRequest {
+  optionIds: UUID[];
+  /** Required when detail reports collectionCycle > 1. */
+  expectedCollectionCycle?: number;
+}
+export type ReplaceTimePollVotesResponse = Pick<ReplaceTimePollVotesRequest, 'optionIds'>;
+
+export interface FinalizeTimePollRequest {
+  optionId: UUID;
+  expectedCollectionCycle?: number;
+  invitationDeadlineAt?: ISODateTime;
+  voteDeadlineAt?: ISODateTime | null;
+}
+export type FinalizeTimePollResponse = MeetupDetailResponse;
+
+export type ClosePreferenceCollectionEarlyRequest =
+  | ({ expectedRound: number } & FinalizeTimePollRequest)
+  | {
+      expectedRound: number;
+      expectedCollectionCycle?: number;
+      optionId?: never;
+      invitationDeadlineAt?: never;
+      voteDeadlineAt?: never;
+    };
+
+export type ClosePreferenceCollectionEarlyResponse = Omit<
+  PreferenceCollectionState,
+  'preferenceDeadlineAt'
+> & {
+  meetupId: UUID;
+  preferenceDeadlineAt: ISODateTime;
+  /** Returned when this operation also confirms the time poll. */
+  scheduledAt?: ISODateTime;
+  chosenOptionId?: UUID;
+  timePollClosedAt?: ISODateTime;
+};
+
+export interface ChangeMeetupScheduleRequest {
+  expectedScheduleRevision: number;
+  scheduledAt: ISODateTime;
+  invitationDeadlineAt?: ISODateTime;
+  voteDeadlineAt?: ISODateTime | null;
+}
+export type ChangeMeetupScheduleResponse = MeetupDetailResponse;
+
+export interface StartNewMeetupCollectionRequest {
+  expectedScheduleRevision: number;
+  options: ISODateTime[];
+  preferenceDeadlineAt: ISODateTime;
+}
+export interface StartNewMeetupCollectionHeaders {
+  /** UUID v4. Keep the same key and request on retry. */
+  'Idempotency-Key': UUID;
+}
+export interface StartNewMeetupCollectionResponse {
+  meetupId: UUID;
+  timePollId: UUID;
+  collectionCycle: number;
+  preferenceDeadlineAt: ISODateTime;
+}
+
 export interface MeetupDetailResponse extends MeetupSummaryResponse {
+  timePoll?: MeetupTimePollResponse;
   participants: MeetupParticipantResponse[];
 }
 
@@ -366,7 +489,13 @@ export interface MeetupPreferenceInput {
 
 export type MeetupTravelMode = 'TWO_WHEELER' | 'DRIVE';
 
-export interface SetMeetupPreferencesRequest {
+export interface MeetupPreferenceWriteScope {
+  /** Both are required after starting a new collection. */
+  expectedCollectionCycle?: number;
+  expectedPreferenceRound?: number;
+}
+
+export interface SetMeetupPreferencesRequest extends MeetupPreferenceWriteScope {
   preferences: MeetupPreferenceInput[];
   budgetVnd?: number | null;
   maxTravelSeconds?: number | null;
@@ -375,7 +504,7 @@ export interface SetMeetupPreferencesRequest {
   aiSuggestionRevision?: number;
 }
 
-export interface SuggestMeetupPreferencesRequest {
+export interface SuggestMeetupPreferencesRequest extends MeetupPreferenceWriteScope {
   message?: string;
   suggestionId?: UUID;
   revision?: number;
@@ -482,7 +611,13 @@ export interface MeetupInviteLinkResponse {
 
 export interface MeetupInvitePreviewResponse {
   title: string;
+  /**
+   * Runtime BE PR #19 returns `ISODateTime | null` when `scheduleStatus === 'PENDING'`.
+   * Kept `ISODateTime` alongside `timeSelection?` until FE1 updates `app/(app)/invite/[token].tsx`.
+   */
   scheduledAt: ISODateTime;
+  /** Returned by BE PR #19 when `scheduledAt` is null (pending time poll). */
+  scheduleStatus?: 'PENDING';
   expiresAt: ISODateTime;
   /**
    * FE-30 (đề xuất BE Mục 1): nhóm chưa chốt giờ → preview hiện "Đang chọn giờ" thay cho scheduledAt.
@@ -534,9 +669,20 @@ export interface GroupPreferenceRecommendationRunRequest extends RecommendationR
   filters: RecommendationRunFilters & { categories?: never };
 }
 
-export type CreateRecommendationRunRequest =
+export type CreateRecommendationRunRequest = (
   | LegacyRecommendationRunRequest
-  | GroupPreferenceRecommendationRunRequest;
+  | GroupPreferenceRecommendationRunRequest
+) &
+  MeetupPreferenceWriteScope &
+  (
+    | { refresh?: false; expectedScheduleRevision?: number }
+    | {
+        refresh: true;
+        expectedScheduleRevision: number;
+        expectedCollectionCycle: number;
+        expectedPreferenceRound: number;
+      }
+  );
 
 export interface RecommendationRunHeaders { 'Idempotency-Key'?: UUID }
 
@@ -679,6 +825,8 @@ export interface RecommendationRunResponse {
     radiusExpansionCount?: number;
   };
   requestedAt: ISODateTime; scheduledAtSnapshot: ISODateTime;
+  scheduleRevisionSnapshot?: number | null;
+  collectionCycleSnapshot?: number | null;
   openingFilter: OpeningFilter; openingEvaluatorVersion: string;
   providerMappingVersion?: string;
   featureSchemaVersion?: string;
@@ -802,6 +950,30 @@ export interface DirectChatMessageResponse {
 // Notifications / admin / health
 // ---------------------------------------------------------------------------
 
+/** FCM data for schedule and chat in §9.5. Fetch current HTTP state on open. */
+export type SchedulingAndChatPushData =
+  | {
+      type: 'meetup.time_confirmed' | 'meetup.schedule_changed' | 'meetup.reminder';
+      meetupId: UUID;
+      notificationId: UUID;
+    }
+  | { type: 'meetup.cancelled'; meetupId: UUID }
+  | { type: 'meetup.finalized'; meetupId: UUID; placeId: UUID }
+  | {
+      type: 'chat.meetup_message';
+      meetupId: UUID;
+      conversationId: UUID;
+      messageId: UUID;
+      notificationId: UUID;
+    }
+  | {
+      type: 'chat.direct_message';
+      peerId: UUID;
+      conversationId: UUID;
+      messageId: UUID;
+      notificationId: UUID;
+    };
+
 export interface RegisterDeviceTokenRequest {
   token:string;
   platform:'android'|'ios';
@@ -902,7 +1074,8 @@ export interface FriendLocationUnavailablePayload {
 export interface RealtimeError { code:'UNAUTHORIZED'|'FORBIDDEN'|'INVALID_EVENT_PAYLOAD' }
 
 export type IntegrationEventName =
-  | 'MeetupCreated.v1' | 'MeetupUpdated.v1' | 'MeetupCancelled.v1'
+  | 'MeetupCreated.v1' | 'MeetupUpdated.v1' | 'MeetupTimeConfirmed.v1'
+  | 'MeetupScheduleChanged.v1' | 'MeetupCancelled.v1'
   | 'MeetupFinished.v1' | 'MeetupMemberChanged.v1' | 'PreferenceUpdated.v1'
   | 'PreferenceCollectionChanged.v1'
   | 'LocationUpdated.v1' | 'RecommendationReady.v1' | 'VoteUpdated.v1'
@@ -916,6 +1089,11 @@ export interface MeetupCreatedV1 extends EventMetadata<'MeetupCreated.v1'> {
   meetupId:UUID;organizerId:UUID;inviteeIds:UUID[];
 }
 export interface MeetupLifecycleV1 extends EventMetadata<'MeetupUpdated.v1'|'MeetupCancelled.v1'|'MeetupFinished.v1'|'PreferenceCollectionChanged.v1'> { meetupId:UUID }
+export interface MeetupScheduleEventV1 extends EventMetadata<'MeetupTimeConfirmed.v1'|'MeetupScheduleChanged.v1'> {
+  meetupId: UUID;
+  scheduledAt: ISODateTime;
+  scheduleRevision: number;
+}
 export interface MeetupMemberChangedV1 extends EventMetadata<'MeetupMemberChanged.v1'> {meetupId:UUID;userId:UUID;membershipStatus:string}
 export interface PreferenceUpdatedV1 extends EventMetadata<'PreferenceUpdated.v1'> {meetupId:UUID;participantId:UUID}
 export interface LocationUpdatedV1 extends EventMetadata<'LocationUpdated.v1'> {ownerId:UUID;meetupId?:UUID;location:{visibility:'exact'|'approximate'|'hidden'}}
@@ -927,7 +1105,7 @@ export interface MeetupChatMessageCreatedV1 extends EventMetadata<'MeetupChatMes
 export interface DirectChatMessageCreatedV1 extends EventMetadata<'DirectChatMessageCreated.v1'> {conversationId:UUID;messageId:UUID;senderUserId:UUID;recipientUserId:UUID}
 
 export type IntegrationEvent =
-  | MeetupCreatedV1 | MeetupLifecycleV1 | MeetupMemberChangedV1
+  | MeetupCreatedV1 | MeetupLifecycleV1 | MeetupScheduleEventV1 | MeetupMemberChangedV1
   | PreferenceUpdatedV1 | LocationUpdatedV1 | RecommendationReadyV1
   | VoteUpdatedV1 | MeetupFinalizedV1 | MeetupInviteLinkAcceptedV1
   | MeetupChatMessageCreatedV1 | DirectChatMessageCreatedV1;

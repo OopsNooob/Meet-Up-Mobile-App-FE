@@ -15,10 +15,11 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { MapPin, Sparkles, Paperclip, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
+import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
   ChatAttachmentItem,
   ChatBubble,
@@ -172,6 +173,21 @@ export default function ChatScreen() {
       joinMeetup(meetupId);
     }
   }, [socketStatus, meetupId, joinMeetup]);
+
+  useFocusEffect(
+    useCallback(() => {
+      setActiveChatTarget({
+        type: 'meetup',
+        meetupId,
+        refreshLatest: () => {
+          void refreshLatest();
+        },
+      });
+      return () => {
+        setActiveChatTarget(null);
+      };
+    }, [meetupId, refreshLatest])
+  );
 
   useEffect(() => {
     const handleChatEvent = (payload: { meetupId?: string }) => {

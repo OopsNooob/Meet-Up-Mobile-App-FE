@@ -11,6 +11,7 @@ import type {
   CreateRecommendationRunRequest,
   FavoritePlaceResponse,
   FinalizeMeetupResponse,
+  ISODateTime,
   MeetupDetailResponse,
   MeetupListResponse,
   MeetupPageParams,
@@ -64,12 +65,16 @@ export const recommendationService = {
   /** POST /meetups/:meetupId/preference-collection/reopen */
   reopenPreferenceCollection(
     meetupId: UUID,
-    expectedRound: number
+    expectedRound: number,
+    preferenceDeadlineAt?: ISODateTime
   ): Promise<ReopenPreferenceCollectionResponse> {
     return call(async () => {
       const { data } = await apiClient.post<ReopenPreferenceCollectionResponse>(
         `/meetups/${encodeURIComponent(meetupId)}/preference-collection/reopen`,
-        { expectedRound }
+        {
+          expectedRound,
+          ...(preferenceDeadlineAt ? { preferenceDeadlineAt } : {}),
+        }
       );
       return data;
     });

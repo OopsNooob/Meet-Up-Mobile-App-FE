@@ -28,6 +28,7 @@ import {
   scheduleMockNotification,
   useFCM,
 } from '@/hooks/useFCM';
+import { useFriends } from '@/hooks/useFriends';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { recommendationService } from '@/services/recommendationService';
 import { useSchedulingStore } from '@/store/useSchedulingStore';
@@ -37,6 +38,7 @@ import { SkeletonBox } from '@/components/common/Skeleton';
 import { routes } from '@/constants/routes';
 import { getApiErrorText } from '@/utils/apiError';
 import { formatMeetupDateTime } from '@/utils/meetup';
+import { generateUuidV4 } from '@/utils/uuid';
 
 type RecentNotifItem = {
   id: string;
@@ -45,6 +47,7 @@ type RecentNotifItem = {
   body: string;
   time: string;
   scheduledAt?: string;
+  extraData?: Record<string, unknown>;
 };
 
 export default function NotificationsTestScreen() {
@@ -53,12 +56,15 @@ export default function NotificationsTestScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const {
-    expoPushToken,
+    devicePushToken,
+    hasNativePushToken,
     registeredDeviceId,
     registrationError,
     registerTokenWithBackend,
     revokeCurrentDevice,
   } = useFCM();
+  const { friends } = useFriends();
+  const samplePeerId = friends[0]?.user.id ?? 'u2';
 
   const deviceRegistered = Boolean(registeredDeviceId);
   const registrationErrorText = useMemo(
@@ -111,23 +117,25 @@ export default function NotificationsTestScreen() {
     body: string;
     type?: NotifType;
     scheduledAt?: string;
+    extraData?: Record<string, unknown>;
   } | null>(null);
 
   const handleRefresh = useSinglePress(async () => {
     setIsRefreshing(true);
-    if (expoPushToken) {
-      await registerTokenWithBackend(expoPushToken);
+    if (devicePushToken && hasNativePushToken) {
+      await registerTokenWithBackend(devicePushToken);
     }
     setIsRefreshing(false);
   }, 700);
 
   const navigateByType = useSinglePress(
-    (type?: NotifType, scheduledAt?: string) => {
+    (type?: NotifType, scheduledAt?: string, extraData?: Record<string, unknown>) => {
       if (type) {
         openSimulatedNotificationPayload({
           type,
           meetupId: targetMeetupId,
           ...(scheduledAt ? { scheduledAt } : {}),
+          ...(extraData ?? {}),
         });
         return;
       }
@@ -137,23 +145,21 @@ export default function NotificationsTestScreen() {
   );
 
   const handleRegisterDevice = useSinglePress(async () => {
-    const targetToken =
-      expoPushToken && expoPushToken.length >= 20
-        ? expoPushToken
-        : 'ExponentPushToken[dev-simulator-token]';
-    await registerTokenWithBackend(targetToken);
+    if (!devicePushToken || !hasNativePushToken) return;
+    await registerTokenWithBackend(devicePushToken);
   }, 400);
   const handleUnregisterDevice = useSinglePress(async () => {
     await revokeCurrentDevice();
   }, 400);
 
   const handleTest = useSinglePress(
-    (type: NotifType, scheduledAtOverride?: string) => {
-      scheduleMockNotification(
-        type,
-        targetMeetupId,
-        scheduledAtOverride ? { scheduledAt: scheduledAtOverride } : undefined
-      );
+    (type: NotifType, scheduledAtOverride?: string, extraDataOverride?: Record<string, unknown>) => {
+      const payloadExtra: Record<string, unknown> = {
+        notificationId: generateUuidV4(),
+        ...(scheduledAtOverride ? { scheduledAt: scheduledAtOverride } : {}),
+        ...(extraDataOverride ?? {}),
+      };
+      scheduleMockNotification(type, targetMeetupId, payloadExtra);
 
       const inviteMeta = {
         title: t('fe2.dev_notifications.invite_title'),
@@ -179,6 +185,14 @@ export default function NotificationsTestScreen() {
           title: t('fe2.fcm.meetup_updated_title'),
           body: t('fe2.fcm.meetup_updated_body'),
         },
+        'meetup.time_confirmed': {
+          title: t('fe2.fcm.meetup_time_confirmed_title'),
+          body: t('fe2.fcm.meetup_time_confirmed_body'),
+        },
+        'meetup.schedule_changed': {
+          title: t('fe2.fcm.meetup_schedule_changed_title'),
+          body: t('fe2.fcm.meetup_schedule_changed_body'),
+        },
         'meetup.time_finalized': {
           title: t('fe2.fcm.meetup_time_finalized_title'),
           body: t('fe2.fcm.meetup_time_finalized_body'),
@@ -191,6 +205,10 @@ export default function NotificationsTestScreen() {
           title: t('fe2.fcm.meetup_reminder_30m_title'),
           body: t('fe2.fcm.meetup_reminder_30m_body'),
         },
+        'meetup.reminder': {
+          title: t('fe2.fcm.meetup_reminder_title'),
+          body: t('fe2.fcm.meetup_reminder_body'),
+        },
         meetup_finalized: finalizedMeta,
         'meetup.finalized': finalizedMeta,
         meetup_reminder: {
@@ -199,6 +217,14 @@ export default function NotificationsTestScreen() {
         },
         meetup_cancelled: cancelledMeta,
         'meetup.cancelled': cancelledMeta,
+        'chat.meetup_message': {
+          title: t('fe2.fcm.chat_meetup_message_title'),
+          body: t('fe2.fcm.chat_meetup_message_body'),
+        },
+        'chat.direct_message': {
+          title: t('fe2.fcm.chat_direct_message_title'),
+          body: t('fe2.fcm.chat_direct_message_body'),
+        },
         recommendation_ready: {
           title: t('fe2.dev_notifications.recommendations_title'),
           body: t('fe2.dev_notifications.recommendations_body'),
@@ -214,6 +240,7 @@ export default function NotificationsTestScreen() {
         body: item.body,
         type,
         scheduledAt: scheduledAtOverride,
+        extraData: extraDataOverride,
       });
 
       const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -225,6 +252,7 @@ export default function NotificationsTestScreen() {
           body: item.body,
           time: nowStr,
           scheduledAt: scheduledAtOverride,
+          extraData: extraDataOverride,
         },
         ...prev.slice(0, 5),
       ]);
@@ -269,8 +297,9 @@ export default function NotificationsTestScreen() {
         onPress={() => {
           const type = bannerInfo?.type;
           const scheduledAt = bannerInfo?.scheduledAt;
+          const extraData = bannerInfo?.extraData;
           setBannerInfo(null);
-          navigateByType(type, scheduledAt);
+          navigateByType(type, scheduledAt, extraData);
         }}
       />
 
@@ -314,6 +343,11 @@ export default function NotificationsTestScreen() {
               ? t('fe2.dev_notifications.device_registered')
               : t('fe2.dev_notifications.device_unregistered')}
           </Text>
+          <Text style={[styles.tokenHintText, { color: colors.subtext }]}>
+            {hasNativePushToken
+              ? t('fe2.dev_notifications.token_ready_native')
+              : t('fe2.dev_notifications.token_missing_native')}
+          </Text>
           {registrationError && registrationErrorText && (
             <InlineAlert
               tone="danger"
@@ -325,9 +359,14 @@ export default function NotificationsTestScreen() {
             <TouchableOpacity
               style={[
                 styles.smallBtn,
-                { backgroundColor: colors.primaryLight, borderColor: colors.primary },
+                {
+                  backgroundColor: colors.primaryLight,
+                  borderColor: colors.primary,
+                  opacity: hasNativePushToken ? 1 : 0.45,
+                },
               ]}
               onPress={handleRegisterDevice}
+              disabled={!hasNativePushToken}
             >
               <RefreshCw size={13} color={colors.primary} />
               <Text style={[styles.smallBtnText, { color: colors.primary }]}>
@@ -378,19 +417,48 @@ export default function NotificationsTestScreen() {
           <View style={{ gap: 8 }}>
             <TouchableOpacity
               style={[styles.button, { backgroundColor: colors.primary }]}
-              onPress={() => handleTest('meetup.time_finalized')}
+              onPress={() => handleTest('meetup.time_confirmed')}
             >
               <Text style={styles.buttonText}>
-                {t('fe2.dev_notifications.btn_time_finalized')}
+                {t('fe2.dev_notifications.btn_time_confirmed')}
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.button, { backgroundColor: colors.purple }]}
-              onPress={() => handleTest('meetup.time_changed')}
+              onPress={() => handleTest('meetup.schedule_changed')}
             >
               <Text style={styles.buttonText}>
-                {t('fe2.dev_notifications.btn_time_changed')}
+                {t('fe2.dev_notifications.btn_schedule_changed')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.info }]}
+              onPress={() =>
+                handleTest('chat.meetup_message', undefined, {
+                  conversationId: generateUuidV4(),
+                  messageId: generateUuidV4(),
+                })
+              }
+            >
+              <Text style={styles.buttonText}>
+                {t('fe2.dev_notifications.btn_chat_meetup')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: colors.primary }]}
+              onPress={() =>
+                handleTest('chat.direct_message', undefined, {
+                  peerId: samplePeerId,
+                  conversationId: generateUuidV4(),
+                  messageId: generateUuidV4(),
+                })
+              }
+            >
+              <Text style={styles.buttonText}>
+                {t('fe2.dev_notifications.btn_chat_direct')}
               </Text>
             </TouchableOpacity>
 
@@ -502,7 +570,7 @@ export default function NotificationsTestScreen() {
               <TouchableOpacity
                 key={item.id}
                 style={[styles.recentItem, { borderColor: colors.border }]}
-                onPress={() => navigateByType(item.type, item.scheduledAt)}
+                onPress={() => navigateByType(item.type, item.scheduledAt, item.extraData)}
               >
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -542,6 +610,7 @@ const makeStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     cardTitle: { fontSize: 15, fontWeight: '700', color: c.text },
     statusText: { fontSize: 13, fontWeight: '600' },
+    tokenHintText: { fontSize: 12, lineHeight: 17 },
     deviceActions: {
       flexDirection: 'row',
       flexWrap: 'wrap',

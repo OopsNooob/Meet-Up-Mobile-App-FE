@@ -229,10 +229,17 @@ export default function PlaceDetailScreen() {
         ? false
         : !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
   const isAnyFinalized = finalizedCandidateKey !== null || meetupLocked;
+  const isScheduleRevisionOrCycleMismatch =
+    hasServerData &&
+    ((storeState.runScheduleRevisionSnapshot !== null &&
+      storeState.runScheduleRevisionSnapshot !== storeState.scheduleRevision) ||
+      (storeState.runCollectionCycleSnapshot !== null &&
+        storeState.runCollectionCycleSnapshot !== storeState.collectionCycle));
   const isLegacyOrInactiveRun =
     hasServerData &&
     (storeState.runStatus !== 'COMPLETED' ||
       storeState.runPreferenceRound === null ||
+      isScheduleRevisionOrCycleMismatch ||
       (Boolean(storeState.activeRecommendationRunId) &&
         storeState.runId !== storeState.activeRecommendationRunId));
   const voteDeadline =
@@ -965,7 +972,11 @@ export default function PlaceDetailScreen() {
             <InlineAlert
               tone="warning"
               icon={Lock}
-              title={t('fe2.recommendation.run_legacy_locked_notice')}
+              title={t(
+                isScheduleRevisionOrCycleMismatch
+                  ? 'fe2.recommendation.run_stale_revision_locked_notice'
+                  : 'fe2.recommendation.run_legacy_locked_notice'
+              )}
             />
           )}
 

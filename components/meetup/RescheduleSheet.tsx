@@ -16,21 +16,30 @@ import { MeetupDateTimeField } from '@/components/meetup/MeetupDateTimeField';
 import { earliestScheduleTime } from '@/constants/meetup';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
+import type { ApiError } from '@/services/apiClient';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
+import { getApiErrorText } from '@/utils/apiError';
 import { formatMeetupDateTime } from '@/utils/meetup';
 
 export interface RescheduleSheetProps {
   visible: boolean;
   currentScheduledAt: string | null;
+  currentVoteDeadlineAt?: string | null;
   hasExistingOrRunningRun: boolean;
+  showSimulationTools?: boolean;
+  deadlineConflict?: boolean;
+  serverError?: ApiError | null;
   isSaving: boolean;
   onClose: () => void;
   onConfirmSave: (params: {
     newScheduledAtIso: string;
+    voteDeadlineAt?: string | null;
     simulateSaveError: boolean;
     simulateVoteDeadlineConflict: boolean;
   }) => Promise<void>;
 }
+
+type VoteDeadlineMode = 'keep' | 'clear' | 'adjust';
 
 type SheetStep = 'pick' | 'confirm';
 
@@ -48,9 +57,32 @@ function buildInitialPickerDate(currentScheduledAt: string | null): Date {
 
 type BodyProps = Omit<RescheduleSheetProps, 'visible'>;
 
+function buildInitialVoteDeadline(
+  baseMs: number,
+  scheduledDate: Date,
+  currentVoteDeadlineAt?: string | null
+): Date {
+  if (currentVoteDeadlineAt) {
+    const parsed = new Date(currentVoteDeadlineAt);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > baseMs + 10 * 60_000) {
+      return parsed;
+    }
+  }
+  const scheduledMs = scheduledDate.getTime();
+  const safeMs = Math.max(
+    baseMs + 15 * 60_000,
+    Math.min(scheduledMs - 60 * 60_000, scheduledMs - 10 * 60_000)
+  );
+  return new Date(safeMs);
+}
+
 function RescheduleSheetBody({
   currentScheduledAt,
+  currentVoteDeadlineAt,
   hasExistingOrRunningRun,
+  showSimulationTools = true,
+  deadlineConflict = false,
+  serverError,
   isSaving,
   onClose,
   onConfirmSave,
@@ -63,9 +95,18 @@ function RescheduleSheetBody({
   const [selectedDate, setSelectedDate] = useState<Date>(() =>
     buildInitialPickerDate(currentScheduledAt)
   );
+  const [voteDeadlineMode, setVoteDeadlineMode] = useState<VoteDeadlineMode>('keep');
+  const [voteDeadlineDate, setVoteDeadlineDate] = useState<Date>(() =>
+    buildInitialVoteDeadline(openedAt, buildInitialPickerDate(currentScheduledAt), currentVoteDeadlineAt)
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [simulateSaveError, setSimulateSaveError] = useState(false);
   const [simulateDeadlineConflict, setSimulateDeadlineConflict] = useState(false);
+
+  const serverErrorText = useMemo(
+    () => (serverError ? getApiErrorText(t, serverError) : null),
+    [serverError, t]
+  );
 
   const formattedCandidate = useMemo(
     () => formatMeetupDateTime(selectedDate, i18n.language),
@@ -111,12 +152,28 @@ function RescheduleSheetBody({
         return t('scheduling.reschedule.error_same');
       }
     }
+    if (voteDeadlineMode === 'adjust') {
+      const dlMs = voteDeadlineDate.getTime();
+      if (!Number.isFinite(dlMs) || dlMs <= Date.now() + 60_000) {
+        return t('scheduling.reschedule.vote_deadline_error_past');
+      }
+      if (dlMs > candidate.getTime()) {
+        return t('scheduling.reschedule.vote_deadline_error_after_schedule');
+      }
+    }
     return null;
   };
 
   const executeSave = async () => {
+    const resolvedVoteDeadlineAt =
+      voteDeadlineMode === 'clear'
+        ? null
+        : voteDeadlineMode === 'adjust'
+          ? voteDeadlineDate.toISOString()
+          : undefined;
     await onConfirmSave({
       newScheduledAtIso: selectedDate.toISOString(),
+      ...(resolvedVoteDeadlineAt !== undefined ? { voteDeadlineAt: resolvedVoteDeadlineAt } : {}),
       simulateSaveError,
       simulateVoteDeadlineConflict: simulateDeadlineConflict,
     });
@@ -210,32 +267,108 @@ function RescheduleSheetBody({
             </View>
           </View>
 
-          {/* Simulation switches for testing error & deadline conflict flows */}
-          <View style={[styles.simBox, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.simTitle, { color: colors.subtext }]}>
-              {t('scheduling.tester.toggle_label')}
-            </Text>
-            <View style={styles.switchRow}>
-              <Text style={[styles.switchLabel, { color: colors.text }]}>
-                {t('scheduling.tester.sim_save_error')}
-              </Text>
-              <Switch
-                value={simulateSaveError}
-                onValueChange={setSimulateSaveError}
-                trackColor={{ false: colors.border, true: colors.danger }}
-              />
+          {serverErrorText && (
+            <InlineAlert
+              tone="danger"
+              title={serverErrorText.title}
+              message={serverErrorText.description}
+            />
+          )}
+
+          {(deadlineConflict || currentVoteDeadlineAt) && (
+            <View
+              style={[
+                styles.deadlineSection,
+                {
+                  backgroundColor: deadlineConflict ? colors.warningLight : colors.surfaceAlt,
+                  borderColor: deadlineConflict ? colors.warning : colors.border,
+                },
+              ]}
+            >
+              {deadlineConflict && (
+                <Text style={[styles.deadlineConflictText, { color: colors.text }]}>
+                  {t('scheduling.reschedule.deadline_conflict_inline')}
+                </Text>
+              )}
+              <View style={styles.presetRow}>
+                {(
+                  [
+                    { key: 'keep', label: t('scheduling.reschedule.keep_existing_deadline') },
+                    { key: 'clear', label: t('scheduling.reschedule.clear_vote_deadline') },
+                    { key: 'adjust', label: t('scheduling.reschedule.adjust_vote_deadline') },
+                  ] as const
+                ).map((item) => {
+                  const active = voteDeadlineMode === item.key;
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={[
+                        styles.presetChip,
+                        {
+                          backgroundColor: active ? colors.primaryLight : colors.surface,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                      onPress={() => {
+                        setVoteDeadlineMode(item.key);
+                        setValidationError(null);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.presetText,
+                          { color: active ? colors.primary : colors.text },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {voteDeadlineMode === 'adjust' && (
+                <MeetupDateTimeField
+                  label={t('scheduling.reschedule.vote_deadline_label')}
+                  value={voteDeadlineDate}
+                  onChange={(next) => {
+                    setVoteDeadlineDate(next);
+                    setValidationError(null);
+                  }}
+                  minimumDate={new Date(openedAt + 5 * 60_000)}
+                  disabled={isSaving}
+                />
+              )}
             </View>
-            <View style={styles.switchRow}>
-              <Text style={[styles.switchLabel, { color: colors.text }]}>
-                {t('scheduling.tester.sim_deadline_conflict')}
+          )}
+
+          {/* Simulation switches for testing error & deadline conflict flows (mock mode only) */}
+          {showSimulationTools && (
+            <View style={[styles.simBox, { backgroundColor: colors.surfaceAlt }]}>
+              <Text style={[styles.simTitle, { color: colors.subtext }]}>
+                {t('scheduling.tester.toggle_label')}
               </Text>
-              <Switch
-                value={simulateDeadlineConflict}
-                onValueChange={setSimulateDeadlineConflict}
-                trackColor={{ false: colors.border, true: colors.warning }}
-              />
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: colors.text }]}>
+                  {t('scheduling.tester.sim_save_error')}
+                </Text>
+                <Switch
+                  value={simulateSaveError}
+                  onValueChange={setSimulateSaveError}
+                  trackColor={{ false: colors.border, true: colors.danger }}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: colors.text }]}>
+                  {t('scheduling.tester.sim_deadline_conflict')}
+                </Text>
+                <Switch
+                  value={simulateDeadlineConflict}
+                  onValueChange={setSimulateDeadlineConflict}
+                  trackColor={{ false: colors.border, true: colors.warning }}
+                />
+              </View>
             </View>
-          </View>
+          )}
 
           <View style={styles.footer}>
             <Button
@@ -261,6 +394,14 @@ function RescheduleSheetBody({
         </ScrollView>
       ) : (
         <View style={styles.body}>
+          {serverErrorText && (
+            <InlineAlert
+              tone="danger"
+              title={serverErrorText.title}
+              message={serverErrorText.description}
+            />
+          )}
+
           <InlineAlert
             tone="warning"
             icon={AlertTriangle}
@@ -393,6 +534,17 @@ const styles = StyleSheet.create({
   presetText: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.bold,
+  },
+  deadlineSection: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    padding: spacing.sm,
+    gap: spacing.sm,
+  },
+  deadlineConflictText: {
+    fontSize: fontSize.xs,
+    lineHeight: fontSize.xs * 1.4,
+    fontWeight: fontWeight.medium,
   },
   simBox: {
     borderRadius: radius.md,

@@ -622,6 +622,7 @@
       "run_status_failed_title": "Recommendation run failed",
       "run_status_failed_desc": "The recommendation run could not complete. Retry or reopen preferences to try again.",
       "run_legacy_locked_notice": "This legacy run cannot be voted on or finalized. Reopen preferences and run a new search.",
+      "run_stale_revision_locked_notice": "These suggestions belong to an earlier schedule or collection cycle. Update recommendations for the active schedule before voting or finalizing.",
       "waiting_organizer_run_title": "No recommendations yet",
       "waiting_organizer_run_host": "Group is in preference round #{{round}}. Tap Find places when everyone is ready.",
       "waiting_organizer_run_member": "Waiting for the organizer to start recommendations for round #{{round}}.",
@@ -794,8 +795,12 @@
       "meetup_updated_body": "Your meetup details changed. Tap to see the latest update.",
       "meetup_time_finalized_title": "🗓️ Meetup time finalized",
       "meetup_time_finalized_body": "The host confirmed the official meetup time. Tap to view latest details.",
+      "meetup_time_confirmed_title": "🗓️ Official meetup time confirmed",
+      "meetup_time_confirmed_body": "The host confirmed the official time. Tap to view latest meetup details and preferences.",
       "meetup_time_changed_title": "🕒 Meetup time changed",
       "meetup_time_changed_body": "The schedule was updated. Previous place suggestions are outdated — tap to view the new time.",
+      "meetup_schedule_changed_title": "🕒 Meetup schedule updated",
+      "meetup_schedule_changed_body": "The official meetup time was updated. Tap to load the latest schedule and status.",
       "meetup_reminder_30m_title": "⏰ Meetup starts in 30 minutes",
       "meetup_reminder_30m_body": "Your finalized meetup begins in 30 minutes. Get ready to head out!",
       "meetup_reminder_30m_body_named": "\"{{title}}\" starts in 30 minutes at the finalized place.",
@@ -808,7 +813,11 @@
       "recommendation_ready_title": "✨ Place suggestions are ready!",
       "recommendation_ready_body": "The best matching places for your 19:00 meetup are ready to view.",
       "nearby_detected_title": "👋 Friends detected nearby!",
-      "nearby_detected_body": "Huy Tran and Bao Linh are within 1 km around you."
+      "nearby_detected_body": "Huy Tran and Bao Linh are within 1 km around you.",
+      "chat_meetup_message_title": "💬 New message in meetup chat",
+      "chat_meetup_message_body": "You have a new group message. Tap to open the meetup chat.",
+      "chat_direct_message_title": "✉️ New direct message",
+      "chat_direct_message_body": "You received a new direct message from a friend. Tap to read and reply."
     },
     "ai_explanation": {
       "screen_title": "Why this suggestion?",
@@ -924,8 +933,14 @@
       "reminder_active_status": "🟢 30-min reminder scheduled ({{time}})",
       "reminder_cancelled_status": "⚪ 30-min reminder cancelled ({{reason}})",
       "reminder_idle_status": "No active 30-minute reminder right now.",
-      "btn_time_finalized": "🗓️ Time Finalized",
-      "btn_time_changed": "🕒 Time Changed",
+      "btn_time_finalized": "🗓️ Time Finalized (local)",
+      "btn_time_changed": "🕒 Time Changed (local)",
+      "btn_time_confirmed": "🗓️ Push 9.5: Time Confirmed",
+      "btn_schedule_changed": "🕒 Push 9.5: Schedule Changed",
+      "btn_chat_meetup": "💬 Push 9.5: Meetup Chat",
+      "btn_chat_direct": "✉️ Push 9.5: Direct Chat",
+      "token_ready_native": "Native FCM/APNs device push token is available on this device.",
+      "token_missing_native": "Native FCM device token is unavailable here (requires an Android dev build with google-services.json).",
       "btn_reminder_30m": "⏰ 30-Min Meetup Reminder",
       "stale_push_section": "Test Stale Push & Moments Shortcut",
       "btn_test_stale_push": "Tap Old 18:00 Push After Changing to 21:00",
@@ -1306,6 +1321,70 @@
     "MEETUP_VOTING_OPEN": {
       "title": "Cannot finish meetup yet",
       "description": "Finalize a place and wait until the scheduled start time before finishing."
+    },
+    "MEETUP_SCHEDULE_REVISION_MISMATCH": {
+      "title": "Schedule changed",
+      "description": "The meetup schedule was updated elsewhere. Reloading the latest meetup state."
+    },
+    "MEETUP_COLLECTION_CYCLE_MISMATCH": {
+      "title": "Collection cycle changed",
+      "description": "The organizer started a new scheduling and preference cycle. Syncing latest details."
+    },
+    "MEETUP_SCHEDULE_REQUIRED": {
+      "title": "Official meetup time required",
+      "description": "Confirm an official meetup time before editing details or running place recommendations."
+    },
+    "MEETUP_TIME_POLL_UNAVAILABLE": {
+      "title": "Time polling is unavailable",
+      "description": "Multi-option time polling is currently disabled on the backend. Please switch to a single fixed time."
+    },
+    "MEETUP_TIME_POLL_NOT_FOUND": {
+      "title": "Time poll not found",
+      "description": "This meetup does not have an active time poll or it has been replaced."
+    },
+    "MEETUP_TIME_POLL_OPEN": {
+      "title": "Time poll is still open",
+      "description": "Wait until the poll deadline or choose End collection early to confirm a time now."
+    },
+    "MEETUP_TIME_POLL_CLOSED": {
+      "title": "Time poll is closed",
+      "description": "The time poll deadline has passed or the host has already finalized a time."
+    },
+    "MEETUP_TIME_POLL_DEADLINE_PASSED": {
+      "title": "Time poll deadline passed",
+      "description": "Early closure is no longer available. Use Finalize time on remaining valid options."
+    },
+    "MEETUP_TIME_POLL_FINALIZED": {
+      "title": "Meetup time already confirmed",
+      "description": "The organizer has already finalized the meetup time. Refreshing details."
+    },
+    "MEETUP_TIME_POLL_EXPIRED": {
+      "title": "All time options expired",
+      "description": "No future time options remain in this poll. The organizer can start a new collection."
+    },
+    "MEETUP_TIME_OPTION_EXPIRED": {
+      "title": "Selected time has passed",
+      "description": "Cannot confirm a past time option. Choose an option still in the future."
+    },
+    "MEETUP_TIME_DEADLINE_CONFLICT": {
+      "title": "Schedule conflicts with deadlines",
+      "description": "The new meetup time conflicts with the invitation or place vote deadline. Clear or adjust the deadline to save."
+    },
+    "PREFERENCE_COLLECTION_CLOSED_EARLY": {
+      "title": "Preference collection ended early",
+      "description": "The organizer closed preference submissions early for this round."
+    },
+    "PREFERENCE_CLOSE_EARLY_UNAVAILABLE": {
+      "title": "Cannot close preferences early",
+      "description": "Preferences cannot be closed early in the current meetup state."
+    },
+    "PREFERENCE_DEADLINE_PASSED": {
+      "title": "Preference deadline passed",
+      "description": "The response deadline for this round has ended. Ask the organizer to reopen preferences if needed."
+    },
+    "PREFERENCE_COLLECTION_OPEN": {
+      "title": "Preferences still collecting",
+      "description": "Wait for the response deadline or choose End collection early before finding places."
     },
     "PREFERENCE_DRAFT_NOT_FOUND": {
       "title": "AI preference draft expired",
@@ -1762,13 +1841,65 @@
       "change_time": "Change time",
       "find_places": "Find places",
       "update_recommendations": "Update suggestions",
-      "save_time": "Save time"
+      "update_recs_refresh": "Update suggestions",
+      "save_time": "Save time",
+      "close_early": "End collection early",
+      "start_new": "Start new",
+      "open_time_poll": "Open time poll",
+      "reopen_round": "Reopen preferences"
+    },
+    "pref_status": {
+      "collecting": "Round {{round}} · Collecting preferences",
+      "deadline_passed": "Round {{round}} · Preference deadline passed",
+      "closed_early": "Round {{round}} · Collection ended early",
+      "locked": "Round {{round}} · Preferences locked",
+      "legacy": "Round {{round}} · Open without deadline",
+      "deadline_at": "Response deadline: {{time}}",
+      "closed_at": "Closed at: {{time}}"
+    },
+    "close_early": {
+      "confirm_title": "End preference collection early?",
+      "confirm_message": "Members will no longer be able to submit or edit preferences in this round. You can then tap Find places immediately.",
+      "confirm_btn": "End collection",
+      "success_toast": "Ended preference collection early for this round"
+    },
+    "reopen_modal": {
+      "title": "Reopen preference round",
+      "desc": "Allow members to update preferences, budget, and travel mode before generating new places.",
+      "round_label": "Current round #{{round}} → reopening round #{{nextRound}}",
+      "deadline_toggle": "Set a new response deadline",
+      "deadline_label": "New preference deadline",
+      "deadline_hint": "Must be in the future and earlier than the official meetup time.",
+      "error_past": "Response deadline must be in the future.",
+      "error_after_schedule": "Response deadline must be earlier than the official meetup time.",
+      "confirm_btn": "Reopen round"
+    },
+    "start_new": {
+      "title": "Start new schedule & preferences",
+      "confirm_title": "Confirm starting a new cycle?",
+      "desc": "Add 2 to 10 future time options and a shared response deadline for the group.",
+      "options_label": "Proposed time options ({{count}}/10)",
+      "option_item": "Time option {{index}}",
+      "add_option": "+ Add time option",
+      "remove_option": "Remove",
+      "deadline_label": "Time poll & preference deadline",
+      "next_confirm": "Continue",
+      "confirm_btn": "Confirm start new",
+      "confirm_message": "Current place suggestions and place votes will move to history. The group will vote on times and submit new preferences.",
+      "error_min_options": "Please provide at least 2 time options.",
+      "error_max_options": "You can propose at most 10 time options.",
+      "error_option_past": "All proposed time options must be in the future.",
+      "error_option_duplicate": "Proposed time options must be distinct instants.",
+      "error_deadline_past": "Response deadline must be in the future.",
+      "error_deadline_after_earliest": "Response deadline must be earlier than the earliest time option.",
+      "success_toast": "Started new time poll & preference cycle"
     },
     "notices": {
       "selecting_time_title": "Finalize meetup time to search places",
       "selecting_time_desc": "The host needs to confirm an official meetup time before searching for places.",
       "waiting_host_first_run_title": "Official meetup time set",
       "waiting_host_first_run_desc": "Waiting for the host to tap Find places for the first recommendations.",
+      "waiting_close_prefs_hint": "Preferences are still open until the deadline. Tap End collection early to run Find places immediately.",
       "no_run_empty_title": "No place search run yet",
       "no_run_empty_host": "Meetup time is saved. Tap Find places when the group is ready.",
       "stale_title": "Suggestions for previous time",
@@ -1794,7 +1925,14 @@
       "error_same": "Please pick a different time from the current meetup schedule.",
       "next_confirm_btn": "Continue",
       "confirm_message": "Meetup time will change to {{time}}. Current recommendations and place votes will no longer be valid. You can update recommendations after saving.",
-      "no_auto_run_note": "Save time only updates the schedule — suggestions will not re-run until the host taps Update suggestions."
+      "no_auto_run_note": "Save time only updates the schedule — suggestions will not re-run until the host taps Update suggestions.",
+      "deadline_conflict_inline": "New meetup time conflicts with the current place vote deadline. Clear or adjust it below, then tap Save time.",
+      "clear_vote_deadline": "Clear place vote deadline",
+      "adjust_vote_deadline": "Adjust place vote deadline",
+      "keep_existing_deadline": "Keep current vote deadline",
+      "vote_deadline_label": "New place vote deadline",
+      "vote_deadline_error_past": "Place vote deadline must be in the future.",
+      "vote_deadline_error_after_schedule": "Place vote deadline cannot be later than the new meetup time."
     },
     "errors": {
       "save_time_title": "Could not save new time",

@@ -27,8 +27,7 @@ import {
   Clapperboard,
   Search,
 } from 'lucide-react-native';
-import { apiClient } from '@/services/apiClient';
-import { computeInvitationDeadline } from '@/constants/meetup';
+import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { formatMeetupDateTime, formatMeetupTime } from '@/utils/meetup';
 import { useFriends } from '@/hooks/useFriends';
 import { useClientPagination } from '@/hooks/useClientPagination';
@@ -39,10 +38,16 @@ import { useSocket } from '@/hooks/useSocket';
 import { PlaceCard, PlaceItem } from '@/components/meetup/PlaceCard';
 import { FilterSortModal } from '@/components/meetup/FilterSortModal';
 import { TravelModeModal } from '@/components/meetup/TravelModeModal';
-import { ScheduleStatusHeader } from '@/components/meetup/ScheduleStatusHeader';
+import {
+  ScheduleStatusHeader,
+  type PreferenceStatusKind,
+} from '@/components/meetup/ScheduleStatusHeader';
 import { RescheduleSheet } from '@/components/meetup/RescheduleSheet';
+import { ReopenPreferenceRoundModal } from '@/components/meetup/ReopenPreferenceRoundModal';
+import { StartNewCollectionSheet } from '@/components/meetup/StartNewCollectionSheet';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { PaginationFooter } from '@/components/common/PaginationFooter';
 import { ErrorState } from '@/components/common/StateViews';
@@ -109,13 +114,23 @@ export default function RecommendationScreen() {
     runId,
     runStatus,
     runPreferenceRound,
+    runScheduleRevisionSnapshot,
+    runCollectionCycleSnapshot,
     runFailureCode,
     runSearchRadius,
     preferenceCollectionStatus,
     preferenceRound,
+    scheduleRevision,
+    collectionCycle,
+    scheduleStatus,
+    preferenceDeadlineAt,
+    preferenceClosedAt,
+    preferenceDeadlinePassed,
     categoryMode,
     selectedLegacyCategories,
     isReopeningPreferenceRound,
+    isClosingPreferenceEarly,
+    isStartingNewCollection,
     activeMeetupDetail,
     meetupMembers,
     missingLocationMemberNames,
@@ -147,12 +162,14 @@ export default function RecommendationScreen() {
     loadRecommendationsForMeetup,
     refreshRecommendationRun,
     reopenPreferenceCollectionOnServer,
+    closePreferenceCollectionEarlyOnServer,
+    startNewCollectionOnServer,
     pollActiveRun,
     loadPlaceDetailsForRun,
     rerunForUpdatedContext,
     sendImpressionToServer,
-    recordImpressionIfNeeded,
     resetAllFiltersAndScenarios,
+    recordImpressionIfNeeded,
   } = storeState;
 
   const participantNamesMap = useMemo(() => {
@@ -196,6 +213,9 @@ export default function RecommendationScreen() {
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [travelModalVisible, setTravelModalVisible] = useState(false);
   const [rescheduleSheetVisible, setRescheduleSheetVisible] = useState(false);
+  const [reopenModalVisible, setReopenModalVisible] = useState(false);
+  const [closeEarlyDialogVisible, setCloseEarlyDialogVisible] = useState(false);
+  const [startNewSheetVisible, setStartNewSheetVisible] = useState(false);
   const [simulateRerunError, setSimulateRerunError] = useState(false);
   const [selectedMapPlace, setSelectedMapPlace] = useState<PlaceItem | null>(null);
 
@@ -205,8 +225,8 @@ export default function RecommendationScreen() {
 
   useEffect(() => {
     ensureMeetupSchedule(meetupId, {
-      scheduledAt: activeMeetupDetail?.scheduledAt ?? scheduledAtSnapshot,
-      previousRunScheduledAt: scheduledAtSnapshot,
+      scheduledAt: activeMeetupDetail?.scheduledAt ?? (scheduledAtSnapshot || null),
+      previousRunScheduledAt: scheduledAtSnapshot || null,
       hasRun: true,
       placeFinalized: finalizedCandidateKey !== null,
       voteDeadlineAt: activeMeetupDetail?.voteDeadlineAt ?? null,
@@ -224,10 +244,11 @@ export default function RecommendationScreen() {
     if (!hasCompletedInitialLoad) return;
     syncFromServerMeetup({
       meetupId,
+      hasServerData,
       detail: activeMeetupDetail ?? null,
       hasRun: hasServerData ? Boolean(runId) && runStatus !== 'IDLE' : true,
       contextStatus,
-      runScheduledAtSnapshot: scheduledAtSnapshot,
+      runScheduledAtSnapshot: scheduledAtSnapshot || null,
       currentMeetupScheduledAt: activeMeetupDetail?.scheduledAt ?? null,
       placeFinalized:
         finalizedCandidateKey !== null || activeMeetupDetail?.status === 'selected',
@@ -359,6 +380,8 @@ export default function RecommendationScreen() {
     subscribe('RecommendationReady', handleMeetupEvent);
     subscribe('RecommendationReady.v1', handleMeetupEvent);
     subscribe('MeetupUpdated.v1', handleMeetupEvent);
+    subscribe('MeetupTimeConfirmed.v1', handleMeetupEvent);
+    subscribe('MeetupScheduleChanged.v1', handleMeetupEvent);
     subscribe('MeetupMemberChanged.v1', handleMeetupEvent);
     subscribe('PreferenceUpdated.v1', handleMeetupEvent);
     subscribe('PreferenceCollectionChanged.v1', handleMeetupEvent);
@@ -463,117 +486,270 @@ export default function RecommendationScreen() {
   );
 
   const effectiveIsOrganizer = useMemo(() => {
+    if (hasServerData) {
+      return activeMeetupDetail?.organizerId === user?.id;
+    }
     if (currentSchedule.roleOverride === 'host') return true;
     if (currentSchedule.roleOverride === 'member') return false;
-    return !hasServerData || activeMeetupDetail?.organizerId === user?.id;
-  }, [currentSchedule.roleOverride, hasServerData, activeMeetupDetail?.organizerId, user?.id]);
+    return true;
+  }, [hasServerData, activeMeetupDetail?.organizerId, user?.id, currentSchedule.roleOverride]);
 
   const rawLifecycleState = deriveScheduleLifecycleState(currentSchedule);
-  const effectiveLifecycleState =
-    hasServerData && runStatus === 'IDLE' && rawLifecycleState !== 'selecting_time'
+  const hasScopeMismatchFromServer =
+    hasServerData &&
+    runStatus === 'COMPLETED' &&
+    ((runScheduleRevisionSnapshot !== null && runScheduleRevisionSnapshot !== scheduleRevision) ||
+      (runCollectionCycleSnapshot !== null && runCollectionCycleSnapshot !== collectionCycle));
+  const isPendingScheduleFromServer =
+    hasServerData && (scheduleStatus === 'PENDING' || !activeMeetupDetail?.scheduledAt);
+  const effectiveLifecycleState = isPendingScheduleFromServer
+    ? 'selecting_time'
+    : hasServerData && runStatus === 'IDLE'
       ? 'time_set_no_run'
       : hasServerData && runStatus === 'RUNNING' && rawLifecycleState !== 'place_finalized'
         ? 'run_in_progress'
-        : rawLifecycleState === 'run_current' && contextStatus === 'STALE_CONTEXT'
+        : rawLifecycleState === 'run_current' &&
+            (contextStatus === 'STALE_CONTEXT' || hasScopeMismatchFromServer)
           ? 'run_stale'
           : rawLifecycleState;
 
   const isStaleReferenceMode =
     effectiveLifecycleState === 'run_stale' || effectiveLifecycleState === 'run_in_progress';
 
+  const preferenceStatusKind: PreferenceStatusKind = useMemo(() => {
+    if (preferenceCollectionStatus === 'LOCKED') return 'locked';
+    if (preferenceClosedAt) return 'closed_early';
+    if (preferenceDeadlinePassed) return 'deadline_passed';
+    if (preferenceDeadlineAt) return 'collecting';
+    return 'legacy';
+  }, [
+    preferenceCollectionStatus,
+    preferenceClosedAt,
+    preferenceDeadlinePassed,
+    preferenceDeadlineAt,
+  ]);
+
   const handleSaveReschedule = useCallback(
     async ({
       newScheduledAtIso,
+      voteDeadlineAt,
       simulateSaveError,
       simulateVoteDeadlineConflict,
     }: {
       newScheduledAtIso: string;
+      voteDeadlineAt?: string | null;
       simulateSaveError: boolean;
       simulateVoteDeadlineConflict: boolean;
     }) => {
       const serverUpdater = hasServerData
-        ? async () => {
-            await apiClient.patch(`/meetups/${encodeURIComponent(meetupId)}`, {
+        ? () =>
+            meetupSchedulingService.changeSchedule(meetupId, {
+              expectedScheduleRevision: currentSchedule.scheduleRevision ?? scheduleRevision,
               scheduledAt: newScheduledAtIso,
-              invitationDeadlineAt: computeInvitationDeadline(
-                new Date(newScheduledAtIso)
-              ).toISOString(),
-            });
-          }
+              ...(voteDeadlineAt !== undefined ? { voteDeadlineAt } : {}),
+            })
         : undefined;
 
       const res = await saveRescheduledTime(meetupId, newScheduledAtIso, {
+        isServerMode: hasServerData,
         simulateSaveError,
         simulateVoteDeadlineConflict,
         serverUpdater,
       });
 
-      setRescheduleSheetVisible(false);
-
       if (!res.ok) {
-        toast.show(t(res.errorKey ?? 'scheduling.errors.save_time_failed'), {
-          tone: 'danger',
-        });
+        if (res.apiError?.serverCode === 'MEETUP_SCHEDULE_REVISION_MISMATCH') {
+          void loadRecommendationsForMeetup(meetupId);
+        }
+        if (!hasServerData) {
+          setRescheduleSheetVisible(false);
+        }
+        const errText = res.apiError
+          ? getApiErrorText(t, res.apiError).description
+          : t(res.errorKey ?? 'scheduling.errors.save_time_failed');
+        toast.show(errText, { tone: 'danger' });
         return;
       }
 
+      setRescheduleSheetVisible(false);
       toast.show(t('scheduling.toast.time_saved'), { tone: 'success' });
+      if (hasServerData) {
+        void loadRecommendationsForMeetup(meetupId);
+      }
     },
-    [hasServerData, meetupId, saveRescheduledTime, toast, t]
+    [
+      hasServerData,
+      meetupId,
+      currentSchedule.scheduleRevision,
+      scheduleRevision,
+      saveRescheduledTime,
+      loadRecommendationsForMeetup,
+      toast,
+      t,
+    ]
   );
 
-  const handleUpdateRecommendations = useCallback(async () => {
-    const res = await runRecommendationUpdate(
+  const handleUpdateRecommendations = useCallback(
+    async (explicitMode?: 'find' | 'refresh' | 'reopen_and_rerun') => {
+      const res = await runRecommendationUpdate(
+        meetupId,
+        async () => {
+          if (hasServerData) {
+            const targetMode =
+              explicitMode ??
+              (effectiveLifecycleState === 'time_set_no_run' &&
+              preferenceCollectionStatus === 'COLLECTING'
+                ? 'find'
+                : 'refresh');
+            return refreshRecommendationRun(meetupId, { mode: targetMode });
+          }
+          await new Promise((r) => setTimeout(r, 380));
+          rerunForUpdatedContext();
+          return true;
+        },
+        { simulateRerunError }
+      );
+
+      if (res.blockedByInProgress) {
+        toast.show(t('scheduling.errors.previous_run_in_progress'), { tone: 'warning' });
+        return;
+      }
+
+      if (!res.ok) {
+        const latestApiError = useRecommendationStore.getState().apiError;
+        const msg =
+          hasServerData && latestApiError
+            ? getApiErrorText(t, latestApiError).description
+            : t(res.errorKey ?? 'scheduling.errors.rerun_failed');
+        toast.show(msg, { tone: 'danger' });
+        return;
+      }
+
+      resetPlacesPagination();
+      toast.show(t('scheduling.toast.recommendations_updated'), { tone: 'success' });
+    },
+    [
       meetupId,
-      async () => {
-        if (hasServerData) {
-          return refreshRecommendationRun(meetupId, { reopenIfLocked: true });
-        }
-        await new Promise((r) => setTimeout(r, 380));
-        rerunForUpdatedContext();
-        return true;
-      },
-      { simulateRerunError }
-    );
-
-    if (res.blockedByInProgress) {
-      toast.show(t('scheduling.errors.previous_run_in_progress'), { tone: 'warning' });
-      return;
-    }
-
-    if (!res.ok) {
-      toast.show(t(res.errorKey ?? 'scheduling.errors.rerun_failed'), {
-        tone: 'danger',
-      });
-      return;
-    }
-
-    resetPlacesPagination();
-    toast.show(t('scheduling.toast.recommendations_updated'), { tone: 'success' });
-  }, [
-    meetupId,
-    runRecommendationUpdate,
-    hasServerData,
-    refreshRecommendationRun,
-    rerunForUpdatedContext,
-    simulateRerunError,
-    resetPlacesPagination,
-    toast,
-    t,
-  ]);
+      runRecommendationUpdate,
+      hasServerData,
+      effectiveLifecycleState,
+      preferenceCollectionStatus,
+      refreshRecommendationRun,
+      rerunForUpdatedContext,
+      simulateRerunError,
+      resetPlacesPagination,
+      toast,
+      t,
+    ]
+  );
 
   const handleResolveVoteDeadline = useCallback(
-    (mode: 'clear' | 'adjust') => {
-      resolveVoteDeadlineConflict(meetupId, mode);
+    async (mode: 'clear' | 'adjust') => {
+      const serverUpdater =
+        hasServerData && currentSchedule.scheduledAt
+          ? (nextVoteDeadline: string | null) =>
+              meetupSchedulingService.changeSchedule(meetupId, {
+                expectedScheduleRevision: currentSchedule.scheduleRevision ?? scheduleRevision,
+                scheduledAt: currentSchedule.scheduledAt as string,
+                voteDeadlineAt: nextVoteDeadline,
+              })
+          : undefined;
+
+      const res = await resolveVoteDeadlineConflict(
+        meetupId,
+        mode,
+        serverUpdater ? { serverUpdater } : undefined
+      );
+
+      if (!res.ok && res.apiError) {
+        if (res.apiError.serverCode === 'MEETUP_SCHEDULE_REVISION_MISMATCH') {
+          void loadRecommendationsForMeetup(meetupId);
+        }
+        toast.show(getApiErrorText(t, res.apiError).description, { tone: 'danger' });
+        return;
+      }
+
       toast.show(
         mode === 'clear'
           ? t('scheduling.toast.deadline_cleared')
           : t('scheduling.toast.deadline_adjusted'),
         { tone: 'success' }
       );
+      if (hasServerData) {
+        void loadRecommendationsForMeetup(meetupId);
+      }
     },
-    [meetupId, resolveVoteDeadlineConflict, toast, t]
+    [
+      hasServerData,
+      currentSchedule.scheduledAt,
+      currentSchedule.scheduleRevision,
+      scheduleRevision,
+      meetupId,
+      resolveVoteDeadlineConflict,
+      loadRecommendationsForMeetup,
+      toast,
+      t,
+    ]
   );
+
+  const handleClosePreferencesEarlyConfirm = useCallback(async () => {
+    const res = await closePreferenceCollectionEarlyOnServer(meetupId);
+    setCloseEarlyDialogVisible(false);
+    if (!res.ok) {
+      if (res.error) {
+        toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+      }
+      return;
+    }
+    toast.show(t('scheduling.close_early.success_toast'), { tone: 'success' });
+  }, [meetupId, closePreferenceCollectionEarlyOnServer, toast, t]);
+
+  const handleReopenModalConfirm = useCallback(
+    async (nextDeadlineIso?: string) => {
+      const res = await reopenPreferenceCollectionOnServer(meetupId, nextDeadlineIso);
+      if (res.ok && res.state) {
+        setReopenModalVisible(false);
+        toast.show(
+          t('fe2.recommendation.reopen_round_success', { round: res.state.preferenceRound }),
+          { tone: 'success' }
+        );
+        return true;
+      }
+      const err = useRecommendationStore.getState().apiError;
+      if (err) {
+        toast.show(getApiErrorText(t, err).description, { tone: 'danger' });
+      }
+      return false;
+    },
+    [meetupId, reopenPreferenceCollectionOnServer, toast, t]
+  );
+
+  const handleStartNewSubmit = useCallback(
+    async ({
+      options,
+      preferenceDeadlineAt: nextDeadlineAt,
+    }: {
+      options: string[];
+      preferenceDeadlineAt: string;
+    }) => {
+      const res = await startNewCollectionOnServer(meetupId, options, nextDeadlineAt);
+      if (res.ok) {
+        setStartNewSheetVisible(false);
+        resetPlacesPagination();
+        toast.show(t('scheduling.start_new.success_toast'), { tone: 'success' });
+        return true;
+      }
+      if (res.error) {
+        toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+      }
+      return false;
+    },
+    [meetupId, startNewCollectionOnServer, resetPlacesPagination, toast, t]
+  );
+
+  const handleOpenTimePoll = useSinglePress(() => {
+    router.push(routes.meetupTimePoll(meetupId));
+  }, 500);
 
   const handleSwitchRole = useCallback(
     (role: SchedulingRoleOverride) => setRoleOverride(meetupId, role),
@@ -672,15 +848,17 @@ export default function RecommendationScreen() {
     loadPlaceDetailsForRun,
   ]);
 
-  const handleReopenRound = useSinglePress(async () => {
-    const res = await reopenPreferenceCollectionOnServer(meetupId);
-    if (res.ok && res.state) {
-      toast.show(
-        t('fe2.recommendation.reopen_round_success', { round: res.state.preferenceRound }),
-        { tone: 'success' }
-      );
-    }
-  }, 600);
+  const handleOpenReopenModal = useSinglePress(() => {
+    setReopenModalVisible(true);
+  }, 400);
+
+  const handleOpenCloseEarlyDialog = useCallback(() => {
+    setCloseEarlyDialogVisible(true);
+  }, []);
+
+  const handleOpenStartNewSheet = useCallback(() => {
+    setStartNewSheetVisible(true);
+  }, []);
 
   // Pull-to-Refresh: chỉ đồng bộ lại trạng thái hiện tại, không tự POST run mới
   const handleRefresh = useSinglePress(async () => {
@@ -817,10 +995,19 @@ export default function RecommendationScreen() {
         schedule={currentSchedule}
         lifecycleState={effectiveLifecycleState}
         isOrganizer={effectiveIsOrganizer}
+        showPrototypeTools={!hasServerData}
+        preferenceStatusKind={hasServerData ? preferenceStatusKind : undefined}
+        preferenceDeadlineAt={hasServerData ? preferenceDeadlineAt : undefined}
+        preferenceClosedAt={hasServerData ? preferenceClosedAt : undefined}
+        isClosingEarly={isClosingPreferenceEarly}
+        isStartingNew={isStartingNewCollection}
         onOpenReschedule={() => setRescheduleSheetVisible(true)}
-        onSearchPlaces={() => void handleUpdateRecommendations()}
-        onUpdateRecommendations={() => void handleUpdateRecommendations()}
-        onResolveVoteDeadline={handleResolveVoteDeadline}
+        onSearchPlaces={() => void handleUpdateRecommendations('find')}
+        onUpdateRecommendations={() => void handleUpdateRecommendations('refresh')}
+        onClosePreferencesEarly={hasServerData ? handleOpenCloseEarlyDialog : undefined}
+        onOpenStartNew={hasServerData ? handleOpenStartNewSheet : undefined}
+        onOpenTimePoll={hasServerData ? handleOpenTimePoll : undefined}
+        onResolveVoteDeadline={(mode) => void handleResolveVoteDeadline(mode)}
         onSwitchRole={handleSwitchRole}
         onSelectScenario={handleSelectScenario}
         onClearRunningPrev={handleClearRunningPrev}
@@ -829,7 +1016,7 @@ export default function RecommendationScreen() {
         onToggleSimulateRerunError={setSimulateRerunError}
       />
 
-      {/* Preference Collection Round Status + Organizer Reopen Control (STT 55a) */}
+      {/* Preference Collection Round Status + Organizer Controls (STT 55a & Phase 9.1–9.3) */}
       {showPreferenceRoundBar && (
         <View
           style={[
@@ -838,32 +1025,36 @@ export default function RecommendationScreen() {
           ]}
         >
           <Badge
-            tone={preferenceCollectionStatus === 'COLLECTING' ? 'primary' : 'warning'}
-            label={t(
-              preferenceCollectionStatus === 'COLLECTING'
-                ? 'fe2.recommendation.round_collecting_badge'
-                : 'fe2.recommendation.round_locked_badge',
-              { round: preferenceRound }
-            )}
+            tone={
+              preferenceStatusKind === 'closed_early'
+                ? 'success'
+                : preferenceStatusKind === 'collecting'
+                  ? 'primary'
+                  : 'warning'
+            }
+            label={t(`scheduling.pref_status.${preferenceStatusKind}`, {
+              round: preferenceRound,
+            })}
           />
           {effectiveIsOrganizer &&
             preferenceCollectionStatus === 'LOCKED' &&
-            runStatus !== 'RUNNING' && (
+            runStatus !== 'RUNNING' &&
+            effectiveLifecycleState !== 'selecting_time' && (
               <View style={styles.roundActionsRow}>
                 <Button
                   size="sm"
                   variant="secondary"
-                  label={t('fe2.recommendation.reopen_round_btn')}
+                  label={t('scheduling.actions.reopen_round')}
                   loading={isReopeningPreferenceRound}
-                  onPress={handleReopenRound}
+                  onPress={handleOpenReopenModal}
                 />
                 <Button
                   size="sm"
                   variant="primary"
                   icon={RefreshCw}
-                  label={t('fe2.recommendation.reopen_and_rerun_btn')}
+                  label={t('scheduling.actions.update_recs_refresh')}
                   loading={currentSchedule.isUpdatingRecommendations}
-                  onPress={() => void handleUpdateRecommendations()}
+                  onPress={() => void handleUpdateRecommendations('refresh')}
                 />
               </View>
             )}
@@ -1156,13 +1347,30 @@ export default function RecommendationScreen() {
                     ? t('scheduling.notices.no_run_empty_host')
                     : t('scheduling.notices.waiting_host_first_run_desc')}
             </Text>
-            {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
+            {effectiveLifecycleState === 'selecting_time' && hasServerData && (
               <Button
-                label={t('scheduling.actions.find_places')}
-                icon={Search}
-                onPress={() => void handleUpdateRecommendations()}
-                loading={currentSchedule.isUpdatingRecommendations}
+                label={t('scheduling.actions.open_time_poll')}
+                icon={Clock}
+                onPress={handleOpenTimePoll}
               />
+            )}
+            {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
+              preferenceStatusKind === 'collecting' && hasServerData ? (
+                <Button
+                  label={t('scheduling.actions.close_early')}
+                  icon={Lock}
+                  variant="secondary"
+                  onPress={handleOpenCloseEarlyDialog}
+                  loading={isClosingPreferenceEarly}
+                />
+              ) : (
+                <Button
+                  label={t('scheduling.actions.find_places')}
+                  icon={Search}
+                  onPress={() => void handleUpdateRecommendations('find')}
+                  loading={currentSchedule.isUpdatingRecommendations}
+                />
+              )
             )}
           </View>
         </View>
@@ -1383,10 +1591,46 @@ export default function RecommendationScreen() {
       <RescheduleSheet
         visible={rescheduleSheetVisible}
         currentScheduledAt={currentSchedule.scheduledAt}
+        currentVoteDeadlineAt={currentSchedule.voteDeadlineAt}
         hasExistingOrRunningRun={currentSchedule.hasRun || currentSchedule.isRunningPreviousRun}
+        showSimulationTools={!hasServerData}
+        deadlineConflict={currentSchedule.voteDeadlineConflict}
+        serverError={currentSchedule.saveApiError}
         isSaving={currentSchedule.isSavingTime}
         onClose={() => setRescheduleSheetVisible(false)}
         onConfirmSave={handleSaveReschedule}
+      />
+
+      {/* Close Preference Collection Early Confirmation */}
+      <ConfirmDialog
+        visible={closeEarlyDialogVisible}
+        title={t('scheduling.close_early.confirm_title')}
+        message={t('scheduling.close_early.confirm_message')}
+        confirmLabel={t('scheduling.close_early.confirm_btn')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={handleClosePreferencesEarlyConfirm}
+        onCancel={() => setCloseEarlyDialogVisible(false)}
+      />
+
+      {/* Reopen Preference Round Modal with optional new deadline */}
+      <ReopenPreferenceRoundModal
+        visible={reopenModalVisible}
+        currentRound={preferenceRound}
+        scheduledAt={currentSchedule.scheduledAt ?? activeMeetupDetail?.scheduledAt ?? null}
+        hasExistingDeadline={Boolean(preferenceDeadlineAt)}
+        isSubmitting={isReopeningPreferenceRound}
+        serverError={apiError}
+        onClose={() => setReopenModalVisible(false)}
+        onConfirm={handleReopenModalConfirm}
+      />
+
+      {/* Start New Time Poll & Preference Collection Sheet */}
+      <StartNewCollectionSheet
+        visible={startNewSheetVisible}
+        isSubmitting={isStartingNewCollection}
+        serverError={apiError}
+        onClose={() => setStartNewSheetVisible(false)}
+        onSubmit={handleStartNewSubmit}
       />
     </View>
   );

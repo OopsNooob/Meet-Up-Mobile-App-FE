@@ -1,3 +1,4 @@
+import type { ApiError } from '@/services/apiClient';
 import type { MeetupStatus } from '@/types/domain';
 
 export type ScheduleLifecycleState =
@@ -26,6 +27,15 @@ export type SchedulingPrototypeScenario =
 
 export interface MeetupScheduleState {
   meetupId: string;
+  hasServerSchedule?: boolean;
+  scheduleRevision?: number;
+  collectionCycle?: number;
+  preferenceRound?: number;
+  preferenceCollectionStatus?: 'COLLECTING' | 'LOCKED';
+  preferenceDeadlineAt?: string | null;
+  preferenceClosedAt?: string | null;
+  preferenceDeadlinePassed?: boolean;
+  invitationDeadlineAt?: string | null;
   scheduledAt: string | null;
   previousRunScheduledAt: string | null;
   voteDeadlineAt: string | null;
@@ -35,6 +45,8 @@ export interface MeetupScheduleState {
   isUpdatingRecommendations: boolean;
   saveError: string | null;
   rerunError: string | null;
+  saveApiError?: ApiError | null;
+  rerunApiError?: ApiError | null;
   voteDeadlineConflict: boolean;
   roleOverride: SchedulingRoleOverride;
   rescheduleCount: number;
@@ -45,10 +57,17 @@ export interface MeetupScheduleState {
 }
 
 export type SchedulingNotificationType =
+  | 'meetup.time_confirmed'
+  | 'meetup.schedule_changed'
+  | 'meetup.reminder'
+  | 'meetup.cancelled'
+  | 'meetup.finalized'
+  | 'chat.meetup_message'
+  | 'chat.direct_message'
+  | 'nearby.friend'
   | 'meetup.time_finalized'
   | 'meetup.time_changed'
-  | 'meetup.reminder_30m'
-  | 'meetup.cancelled';
+  | 'meetup.reminder_30m';
 
 export type ReminderCancelReason = 'cancelled' | 'time_changed' | 'member_left' | 'stale';
 
