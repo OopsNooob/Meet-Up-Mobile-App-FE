@@ -10,8 +10,12 @@ import {
 import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import { useTranslation } from 'react-i18next';
 import {
+  AlertTriangle,
   ChevronDown,
+  EyeOff,
+  Lock,
   LocateFixed,
+  MapPin,
   MapPinOff,
   Maximize2,
   Radar,
@@ -20,6 +24,7 @@ import {
   ShieldCheck,
   Users,
   X,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useTheme } from '@/hooks/useTheme';
@@ -656,14 +661,17 @@ export default function FriendMapScreen() {
     ? myLocation.updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null;
 
-  const myPrivacyLabel = useMemo(() => {
-    if (!isSharingEnabled) return t('fe2.map.my_status_off');
+  const myPrivacyStatus = useMemo((): { label: string; Icon: LucideIcon; color: string } => {
+    if (!isSharingEnabled) return { label: t('fe2.map.my_status_off'), Icon: Lock, color: colors.subtext };
     // FE-19: bật chia sẻ nhưng không có GPS → không ghi "Chính xác" như thể đang chia sẻ
-    if (gpsBlockedOrDenied || gpsUnavailable) return t('fe2.map.my_status_no_gps');
-    if (needsLiveMapOptIn) return t('fe2.map.my_status_hidden_map');
-    if (useApproximateLocation) return t('fe2.map.my_status_approx');
-    return t('fe2.map.my_status_precise');
+    if (gpsBlockedOrDenied || gpsUnavailable) {
+      return { label: t('fe2.map.my_status_no_gps'), Icon: AlertTriangle, color: colors.warning };
+    }
+    if (needsLiveMapOptIn) return { label: t('fe2.map.my_status_hidden_map'), Icon: EyeOff, color: colors.subtext };
+    if (useApproximateLocation) return { label: t('fe2.map.my_status_approx'), Icon: ShieldCheck, color: colors.purple };
+    return { label: t('fe2.map.my_status_precise'), Icon: MapPin, color: colors.primary };
   }, [
+    colors,
     isSharingEnabled,
     useApproximateLocation,
     gpsBlockedOrDenied,
@@ -695,8 +703,9 @@ export default function FriendMapScreen() {
             ]}
             onPress={handleGoPrivacy}
           >
+            <myPrivacyStatus.Icon size={14} color={myPrivacyStatus.color} />
             <Text style={[styles.myPrivacyText, { color: colors.text }]} numberOfLines={1}>
-              {myPrivacyLabel}
+              {myPrivacyStatus.label}
             </Text>
           </TouchableOpacity>
 
@@ -1088,6 +1097,9 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       flexShrink: 0,
     },
     myPrivacyPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 12,
