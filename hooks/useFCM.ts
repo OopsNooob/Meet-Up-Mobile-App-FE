@@ -1,17 +1,19 @@
 /**
- * FE-14 — FCM, nhắc lịch và deep link
+ * FE-13 / FE-15 / FE-32 — FCM, nhắc lịch và deep link (Phase 9.5)
  * Hook quản lý:
- *   - Đăng ký FCM token + gửi lên backend
- *   - Xử lý notification ở foreground và background
- *   - Deep link điều hướng đến đúng màn hình meetup / gợi ý / bạn bè gần đây
+ *   - Đăng ký native FCM/APNs device push token lên Backend (/notifications/devices)
+ *   - Xử lý notification ở foreground (chặn banner lặp khi đang mở đúng màn chat)
+ *   - Deep link điều hướng có chờ auth hydrate xong + dedup theo notificationId
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { EventSubscription } from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { router } from 'expo-router';
 import type { ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
+import { getActiveChatTarget } from '@/utils/chatForegroundTracker';
 import { notificationService } from '@/services/notificationService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
@@ -24,7 +26,10 @@ import type { ReminderCancelReason } from '@/types/scheduling';
 import { routes } from '@/constants/routes';
 import i18n from '@/locales/i18n';
 
-// Web và Expo Go Android (SDK 53+) không hỗ trợ expo-notifications — import là lỗi
+const DEVICE_TOKEN_ID_KEY = '@meetup_push_device_token_id_v1';
+const MAX_SEEN_NOTIFICATIONS = 200;
+
+// Web và Expo Go Android (SDK 53+) không hỗ trợ remote push notification
 export const isNotificationsSupported =
   Platform.OS !== 'web' &&
   !(Platform.OS === 'android' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient);
@@ -42,19 +47,66 @@ if (!Notifications) {
   });
 }
 
+function shouldSuppressForegroundChatBanner(data: Record<string, unknown> | undefined): boolean {
+  if (!data) return false;
+  const type = typeof data.type === 'string' ? data.type : undefined;
+  const active = getActiveChatTarget();
+  if (!active || !type) return false;
+
+  if (
+    type === 'chat.meetup_message' &&
+    active.type === 'meetup' &&
+    typeof data.meetupId === 'string' &&
+    data.meetupId === active.meetupId
+  ) {
+    active.refreshLatest();
+    return true;
+  }
+
+  if (
+    type === 'chat.direct_message' &&
+    active.type === 'direct' &&
+    typeof data.peerId === 'string' &&
+    data.peerId === active.peerId
+  ) {
+    active.refreshLatest();
+    return true;
+  }
+
+  return false;
+}
+
 // ──── Cấu hình handler notification khi app ở foreground ──────────────────
 Notifications?.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
+  handleNotification: async (notification) => {
+    const data = notification.request.content.data as Record<string, unknown> | undefined;
+    if (shouldSuppressForegroundChatBanner(data)) {
+      return {
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+        shouldShowBanner: false,
+        shouldShowList: false,
+      };
+    }
+    return {
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    };
+  },
 });
 
-// ──── Deep link mapping theo notification type ────────────────────────────
+// ──── Deep link mapping theo notification type (Phase 9.5 + Legacy Aliases) ─
 export type NotifType =
+  | 'meetup.time_confirmed'
+  | 'meetup.schedule_changed'
+  | 'meetup.reminder'
+  | 'meetup.cancelled'
+  | 'meetup.finalized'
+  | 'chat.meetup_message'
+  | 'chat.direct_message'
+  | 'nearby.friend'
   | 'meetup_invite'
   | 'meetup.invited'
   | 'meetup.updated'
@@ -62,30 +114,90 @@ export type NotifType =
   | 'meetup.time_changed'
   | 'meetup.reminder_30m'
   | 'meetup_finalized'
-  | 'meetup.finalized'
   | 'meetup_reminder'
   | 'meetup_cancelled'
-  | 'meetup.cancelled'
   | 'recommendation_ready'
-  | 'nearby_detected'
-  | 'nearby.friend';
+  | 'nearby_detected';
 
-const NOTIFICATION_KEY_MAP: Record<NotifType, string> = {
-  meetup_invite: 'meetup_invite',
-  'meetup.invited': 'meetup_invite',
-  'meetup.updated': 'meetup_updated',
-  'meetup.time_finalized': 'meetup_time_finalized',
-  'meetup.time_changed': 'meetup_time_changed',
-  'meetup.reminder_30m': 'meetup_reminder_30m',
-  meetup_finalized: 'meetup_finalized',
-  'meetup.finalized': 'meetup_finalized',
-  meetup_reminder: 'meetup_reminder',
-  meetup_cancelled: 'meetup_cancelled',
-  'meetup.cancelled': 'meetup_cancelled',
-  recommendation_ready: 'recommendation_ready',
-  nearby_detected: 'nearby_detected',
-  'nearby.friend': 'nearby_detected',
-};
+function getMockNotificationCopy(type: NotifType): { title: string; body: string } {
+  switch (type) {
+    case 'meetup_invite':
+    case 'meetup.invited':
+      return {
+        title: i18n.t('fe2.fcm.meetup_invite_title'),
+        body: i18n.t('fe2.fcm.meetup_invite_body'),
+      };
+    case 'meetup.updated':
+      return {
+        title: i18n.t('fe2.fcm.meetup_updated_title'),
+        body: i18n.t('fe2.fcm.meetup_updated_body'),
+      };
+    case 'meetup.time_confirmed':
+      return {
+        title: i18n.t('fe2.fcm.meetup_time_confirmed_title'),
+        body: i18n.t('fe2.fcm.meetup_time_confirmed_body'),
+      };
+    case 'meetup.time_finalized':
+      return {
+        title: i18n.t('fe2.fcm.meetup_time_finalized_title'),
+        body: i18n.t('fe2.fcm.meetup_time_finalized_body'),
+      };
+    case 'meetup.schedule_changed':
+      return {
+        title: i18n.t('fe2.fcm.meetup_schedule_changed_title'),
+        body: i18n.t('fe2.fcm.meetup_schedule_changed_body'),
+      };
+    case 'meetup.time_changed':
+      return {
+        title: i18n.t('fe2.fcm.meetup_time_changed_title'),
+        body: i18n.t('fe2.fcm.meetup_time_changed_body'),
+      };
+    case 'meetup.reminder_30m':
+      return {
+        title: i18n.t('fe2.fcm.meetup_reminder_30m_title'),
+        body: i18n.t('fe2.fcm.meetup_reminder_30m_body'),
+      };
+    case 'meetup.reminder':
+    case 'meetup_reminder':
+      return {
+        title: i18n.t('fe2.fcm.meetup_reminder_title'),
+        body: i18n.t('fe2.fcm.meetup_reminder_body'),
+      };
+    case 'meetup.finalized':
+    case 'meetup_finalized':
+      return {
+        title: i18n.t('fe2.fcm.meetup_finalized_title'),
+        body: i18n.t('fe2.fcm.meetup_finalized_body'),
+      };
+    case 'meetup.cancelled':
+    case 'meetup_cancelled':
+      return {
+        title: i18n.t('fe2.fcm.meetup_cancelled_title'),
+        body: i18n.t('fe2.fcm.meetup_cancelled_body'),
+      };
+    case 'chat.meetup_message':
+      return {
+        title: i18n.t('fe2.fcm.chat_meetup_message_title'),
+        body: i18n.t('fe2.fcm.chat_meetup_message_body'),
+      };
+    case 'chat.direct_message':
+      return {
+        title: i18n.t('fe2.fcm.chat_direct_message_title'),
+        body: i18n.t('fe2.fcm.chat_direct_message_body'),
+      };
+    case 'recommendation_ready':
+      return {
+        title: i18n.t('fe2.fcm.recommendation_ready_title'),
+        body: i18n.t('fe2.fcm.recommendation_ready_body'),
+      };
+    case 'nearby.friend':
+    case 'nearby_detected':
+      return {
+        title: i18n.t('fe2.fcm.nearby_detected_title'),
+        body: i18n.t('fe2.fcm.nearby_detected_body'),
+      };
+  }
+}
 
 function sanitizeReminderStateIfStale(
   meetupId: string,
@@ -185,19 +297,44 @@ export async function scheduleMeetupReminder30m(
   return notificationId;
 }
 
+const seenForegroundNotifIds = new Set<string>();
+const seenTappedNotifIds = new Set<string>();
+
+function recordDedupId(bucket: Set<string>, id: string | undefined): boolean {
+  if (!id) return false;
+  if (bucket.has(id)) return true;
+  bucket.add(id);
+  if (bucket.size > MAX_SEEN_NOTIFICATIONS) {
+    const oldest = bucket.values().next().value;
+    if (oldest) bucket.delete(oldest);
+  }
+  return false;
+}
+
+function readNonEmptyId(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+}
+
 function navigateFromNotification(data: Record<string, unknown>) {
   const type = data?.type as NotifType | undefined;
-  const meetupId = (data?.meetupId as string | undefined) ?? 'meetup-1';
-  const placeId = data?.placeId as string | undefined;
-  const friendId = typeof data?.friendId === 'string' ? data.friendId : undefined;
-  const payloadScheduledAt =
-    typeof data?.scheduledAt === 'string' ? data.scheduledAt : undefined;
+  const notificationId = readNonEmptyId(data?.notificationId);
+  if (!type || recordDedupId(seenTappedNotifIds, notificationId)) return;
 
-  if (!type) return;
+  const meetupId = readNonEmptyId(data?.meetupId);
+  const placeId = readNonEmptyId(data?.placeId);
+  const peerId = readNonEmptyId(data?.peerId);
+  const friendId = readNonEmptyId(data?.friendId);
+  const payloadScheduledAt = readNonEmptyId(data?.scheduledAt);
 
-  sanitizeReminderStateIfStale(meetupId, type, payloadScheduledAt);
+  if (meetupId) {
+    sanitizeReminderStateIfStale(meetupId, type, payloadScheduledAt);
+  }
 
   switch (type) {
+    case 'meetup.time_confirmed':
+    case 'meetup.schedule_changed':
+    case 'meetup.reminder':
+    case 'meetup.cancelled':
     case 'meetup_invite':
     case 'meetup.invited':
     case 'meetup.updated':
@@ -205,50 +342,104 @@ function navigateFromNotification(data: Record<string, unknown>) {
     case 'meetup.time_changed':
     case 'meetup.reminder_30m':
     case 'meetup_cancelled':
-    case 'meetup.cancelled':
-      // Always refresh latest meetup time & status before/as detail mounts, even on old pushes
+      if (!meetupId) return;
       void useMeetupStore.getState().refreshDetail(meetupId);
       router.push(routes.meetupDetail(meetupId));
       break;
     case 'meetup_finalized':
     case 'meetup.finalized':
-      void useMeetupStore.getState().refreshDetail(meetupId);
-      if (placeId) {
-        router.push(routes.placeDetail(placeId));
-      } else {
-        router.push(routes.meetupDetail(meetupId));
+      if (!meetupId) {
+        if (placeId) router.push(routes.placeDetail(placeId));
+        return;
       }
-      break;
-    case 'meetup_reminder':
       void useMeetupStore.getState().refreshDetail(meetupId);
+      router.push(routes.meetupDetail(meetupId));
+      break;
+    case 'chat.meetup_message':
+    case 'meetup_reminder':
+      if (!meetupId) return;
       router.push(routes.meetupChat(meetupId));
       break;
+    case 'chat.direct_message':
+      if (!peerId) return;
+      router.push(routes.directChat(peerId, readNonEmptyId(data?.peerName)));
+      break;
     case 'recommendation_ready':
+      if (!meetupId) return;
       router.push(routes.meetupRecommendations(meetupId));
       break;
     case 'nearby_detected':
     case 'nearby.friend':
-      if (friendId) {
-        router.push({ pathname: routes.settingsNearby, params: { friendId } });
-      } else {
-        router.push(routes.settingsNearby);
-      }
+      router.push(
+        friendId ? { pathname: routes.settingsNearby, params: { friendId } } : routes.settingsNearby
+      );
       break;
     default:
       router.push(routes.tabMeetups);
   }
 }
 
+let pendingNotificationData: Record<string, unknown> | null = null;
+const pendingNotificationListeners = new Set<() => void>();
+let initialColdStartChecked = false;
+
+function queueOrNavigateNotification(data: Record<string, unknown>) {
+  const { isHydrated, accessToken } = useAuthStore.getState();
+  if (!isHydrated || !accessToken) {
+    pendingNotificationData = data;
+    pendingNotificationListeners.forEach((listener) => listener());
+    return;
+  }
+  navigateFromNotification(data);
+}
+
+/**
+ * Cold-start & auth-gated notification navigation dispatcher.
+ * Call in RootLayout alongside `usePendingMeetupInvite(isLoggedIn, isHydrated)`.
+ */
+export function usePendingNotification(isLoggedIn: boolean, isHydrated: boolean) {
+  const [queueVersion, setQueueVersion] = useState(0);
+
+  useEffect(() => {
+    const listener = () => setQueueVersion((v) => v + 1);
+    pendingNotificationListeners.add(listener);
+
+    if (Notifications && !initialColdStartChecked) {
+      initialColdStartChecked = true;
+      void Notifications.getLastNotificationResponseAsync().then((lastResponse) => {
+        if (!lastResponse) return;
+        const data = lastResponse.notification.request.content.data as Record<string, unknown>;
+        queueOrNavigateNotification(data);
+      });
+    }
+
+    return () => {
+      pendingNotificationListeners.delete(listener);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isHydrated || !isLoggedIn || !pendingNotificationData) return;
+    const queued = pendingNotificationData;
+    pendingNotificationData = null;
+    navigateFromNotification(queued);
+  }, [isHydrated, isLoggedIn, queueVersion]);
+}
+
 export function openSimulatedNotificationPayload(data: Record<string, unknown>) {
   navigateFromNotification(data);
 }
 
-let cachedExpoPushToken: string | null = null;
+let cachedDevicePushToken: string | null = null;
 let cachedDeviceTokenId: string | null = null;
 
 onLogout(() => {
   const prevId = cachedDeviceTokenId;
   cachedDeviceTokenId = null;
+  pendingNotificationData = null;
+  seenForegroundNotifIds.clear();
+  seenTappedNotifIds.clear();
+  void AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
   if (prevId) {
     void notificationService.revokeDeviceToken(prevId).catch(() => {});
   }
@@ -259,7 +450,7 @@ export function useFCM() {
   const token = useAuthStore((s) => s.accessToken);
   const notifListener = useRef<EventSubscription | null>(null);
   const responseListener = useRef<EventSubscription | null>(null);
-  const [expoPushToken, setExpoPushToken] = useState<string | null>(cachedExpoPushToken);
+  const [devicePushToken, setDevicePushToken] = useState<string | null>(cachedDevicePushToken);
   const [registeredDeviceId, setRegisteredDeviceId] = useState<string | null>(
     cachedDeviceTokenId
   );
@@ -272,19 +463,46 @@ export function useFCM() {
       }
       const platform = Platform.OS === 'ios' ? 'ios' : 'android';
       try {
-        const res = cachedDeviceTokenId
-          ? await notificationService.updateDeviceToken(cachedDeviceTokenId, {
-              token: pushToken,
-              platform,
-            })
-          : await notificationService.registerDeviceToken({
+        let existingId = cachedDeviceTokenId;
+        if (!existingId) {
+          existingId = await AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY).catch(() => null);
+          if (existingId) cachedDeviceTokenId = existingId;
+        }
+
+        let resId: string;
+        if (existingId) {
+          try {
+            const updated = await notificationService.updateDeviceToken(existingId, {
               token: pushToken,
               platform,
             });
-        cachedDeviceTokenId = res.id;
-        setRegisteredDeviceId(res.id);
+            resId = updated.id;
+          } catch (updateErr) {
+            const normUpdate = normalizeApiError(updateErr);
+            if (normUpdate.status !== 403 && normUpdate.status !== 404) {
+              throw updateErr;
+            }
+            cachedDeviceTokenId = null;
+            await AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
+            const created = await notificationService.registerDeviceToken({
+              token: pushToken,
+              platform,
+            });
+            resId = created.id;
+          }
+        } else {
+          const created = await notificationService.registerDeviceToken({
+            token: pushToken,
+            platform,
+          });
+          resId = created.id;
+        }
+
+        cachedDeviceTokenId = resId;
+        await AsyncStorage.setItem(DEVICE_TOKEN_ID_KEY, resId).catch(() => undefined);
+        setRegisteredDeviceId(resId);
         setRegistrationError(null);
-        return res.id;
+        return resId;
       } catch (err) {
         setRegistrationError(normalizeApiError(err));
         return null;
@@ -294,11 +512,15 @@ export function useFCM() {
   );
 
   const revokeCurrentDevice = useCallback(async (): Promise<boolean> => {
-    const targetId = cachedDeviceTokenId ?? registeredDeviceId;
+    const targetId =
+      cachedDeviceTokenId ??
+      registeredDeviceId ??
+      (await AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY).catch(() => null));
     if (!targetId) return true;
     try {
       await notificationService.revokeDeviceToken(targetId);
       cachedDeviceTokenId = null;
+      await AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
       setRegisteredDeviceId(null);
       setRegistrationError(null);
       return true;
@@ -309,9 +531,24 @@ export function useFCM() {
   }, [registeredDeviceId]);
 
   useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY)
+      .then((storedId) => {
+        if (active && storedId && !cachedDeviceTokenId) {
+          cachedDeviceTokenId = storedId;
+          setRegisteredDeviceId(storedId);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!Notifications) return;
 
-    // 1. Xin quyền + lấy FCM token
+    // 1. Xin quyền + lấy native FCM/APNs device push token
     (async () => {
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
@@ -334,39 +571,59 @@ export function useFCM() {
         });
       }
 
-      let pushToken: string;
+      let rawDeviceToken = '';
       try {
-        pushToken = (await Notifications.getExpoPushTokenAsync()).data;
+        const tokenObj = await Notifications.getDevicePushTokenAsync();
+        rawDeviceToken = typeof tokenObj.data === 'string' ? tokenObj.data : '';
       } catch (err) {
         // Build Android thiếu google-services.json → Firebase chưa khởi tạo. App vẫn chạy, chỉ không có thông báo đẩy.
-        console.warn('[FCM] Push chưa cấu hình Firebase (thiếu google-services.json) — bỏ qua đăng ký thông báo đẩy.', err);
+        console.warn(
+          '[FCM] Chưa lấy được native FCM/APNs token (thiếu google-services.json hoặc đang ở simulator) — bỏ qua đăng ký đẩy.',
+          err
+        );
         return;
       }
-      cachedExpoPushToken = pushToken;
-      setExpoPushToken(pushToken);
+
+      if (!rawDeviceToken || rawDeviceToken.length < 20) {
+        console.warn('[FCM] Native device push token rỗng hoặc không hợp lệ — bỏ qua đăng ký.');
+        return;
+      }
+
+      cachedDevicePushToken = rawDeviceToken;
+      setDevicePushToken(rawDeviceToken);
 
       if (token) {
-        await registerTokenWithBackend(pushToken);
+        await registerTokenWithBackend(rawDeviceToken);
       }
     })().catch((err) => console.warn('[FCM] Khởi tạo thông báo đẩy thất bại:', err));
 
     // 2. Foreground notification
     notifListener.current = Notifications.addNotificationReceivedListener((notification) => {
-      console.log('[FCM] Foreground notification received:', notification);
       const data = notification.request.content.data as Record<string, unknown>;
+      const notifId = readNonEmptyId(data?.notificationId);
+      if (recordDedupId(seenForegroundNotifIds, notifId)) return;
+
       const type = data?.type as NotifType | undefined;
-      const meetupId = typeof data?.meetupId === 'string' ? data.meetupId : undefined;
-      const scheduledAt = typeof data?.scheduledAt === 'string' ? data.scheduledAt : undefined;
+      const meetupId = readNonEmptyId(data?.meetupId);
+      const scheduledAt = readNonEmptyId(data?.scheduledAt);
       if (type && meetupId) {
         sanitizeReminderStateIfStale(meetupId, type, scheduledAt);
+        if (
+          type === 'meetup.time_confirmed' ||
+          type === 'meetup.schedule_changed' ||
+          type === 'meetup.cancelled' ||
+          type === 'meetup.finalized' ||
+          type === 'meetup.reminder'
+        ) {
+          void useMeetupStore.getState().refreshDetail(meetupId);
+        }
       }
     });
 
-    // 3. Background / killed state
+    // 3. Background / killed state tap
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
-      console.log('[FCM] User tapped notification:', response);
       const data = response.notification.request.content.data as Record<string, unknown>;
-      navigateFromNotification(data);
+      queueOrNavigateNotification(data);
     });
 
     return () => {
@@ -376,22 +633,13 @@ export function useFCM() {
   }, [token, registerTokenWithBackend]);
 
   return {
-    expoPushToken,
+    devicePushToken,
+    hasNativePushToken: Boolean(devicePushToken && devicePushToken.length >= 20),
     registeredDeviceId,
     registrationError,
     registerTokenWithBackend,
     revokeCurrentDevice,
   };
-}
-
-// ──── Lấy notification khi app mở từ killed state ─────────────────────────
-export async function handleInitialNotification() {
-  if (!Notifications) return;
-  const lastResponse = await Notifications.getLastNotificationResponseAsync();
-  if (lastResponse) {
-    const data = lastResponse.notification.request.content.data as Record<string, unknown>;
-    navigateFromNotification(data);
-  }
 }
 
 // ──── Mock: tạo local notification để test UI ─────────────────────────────
@@ -403,11 +651,11 @@ export async function scheduleMockNotification(
   if (!Notifications) {
     return;
   }
-  const normalizedType = NOTIFICATION_KEY_MAP[type] ?? type;
+  const copy = getMockNotificationCopy(type);
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: i18n.t(`fe2.fcm.${normalizedType}_title` as any),
-      body: i18n.t(`fe2.fcm.${normalizedType}_body` as any),
+      title: copy.title,
+      body: copy.body,
       data: { type, meetupId, ...extraData },
       sound: true,
     },

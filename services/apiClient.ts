@@ -1,5 +1,14 @@
-import axios, { create, getAdapter, isAxiosError, type AxiosAdapter } from 'axios';
+import axios, {
+  create,
+  getAdapter,
+  isAxiosError,
+  isCancel,
+  type AxiosAdapter,
+  type AxiosError,
+  type AxiosRequestConfig,
+} from 'axios';
 import Constants from 'expo-constants';
+import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { toAppError, type AppError, type AppErrorCode } from '@/types/async';
 import type { LogoutReason } from '@/types/auth';
@@ -18,11 +27,13 @@ const PRIVATE_IPV4 = /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[
 
 /**
  * Dev trên máy thật: `localhost`/`10.0.2.2` trong .env không trỏ tới máy tính → thay bằng IP LAN mà app
- * đang dùng để tải bundle từ Metro (`hostUri`, vd. "192.168.1.77:8081"). Emulator cũng gọi được IP LAN.
- * Bỏ qua khi build production, khi chạy tunnel (hostUri không phải IP LAN) hoặc khi .env đã ghi IP/domain thật.
+ * đang dùng để tải bundle từ Metro (`hostUri`, vd. "192.168.1.77:8081").
+ * Trên Android Emulator / iOS Simulator (`!Device.isDevice`): giữ nguyên `10.0.2.2` / `localhost` để không bị
+ * rớt mạng khi IP Wi-Fi LAN thay đổi hoặc firewall chặn.
  */
 function resolveDevHost(url: string): string {
   if (!__DEV__ || Platform.OS === 'web' || !LOCAL_API_HOST.test(url)) return url;
+  if (!Device.isDevice) return url;
   const metroHost = Constants.expoConfig?.hostUri?.split(':')[0];
   return metroHost && PRIVATE_IPV4.test(metroHost) ? url.replace(LOCAL_API_HOST, `$1${metroHost}`) : url;
 }
@@ -47,6 +58,8 @@ declare module 'axios' {
     skipAuthRefresh?: boolean;
     /** Nội bộ: request đã được thử lại sau refresh */
     _retried?: boolean;
+    /** Nội bộ: GET request đã được thử lại 1 lần khi rớt socket keep-alive thoáng qua */
+    _networkRetried?: boolean;
   }
 }
 
@@ -69,6 +82,59 @@ const SERVER_ERROR_CODES: Record<string, AppErrorCode> = {
 const TRANSIENT_ERROR_CODES = new Set<AppErrorCode>(['offline', 'network', 'timeout', 'server']);
 export const isTransientError = (error: AppError) => TRANSIENT_ERROR_CODES.has(error.code);
 
+const TIMEOUT_MESSAGE_REGEX = /\btimeout\b|timed out/i;
+
+function extractNativeErrorDetail(err: AxiosError): string | undefined {
+  const req = err.request as { _response?: unknown } | undefined;
+  const raw =
+    typeof req?._response === 'string' && req._response.trim().length > 0
+      ? req._response
+      : typeof err.message === 'string' && err.message.trim().length > 0
+        ? err.message
+        : undefined;
+  if (!raw) return undefined;
+  return raw
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+/**
+ * Trên Android, OkHttp callTimeout ném InterruptedIOException("timeout") khiến RN XHR bắn `onerror`
+ * với `_response = "timeout"` thay vì `ontimeout` → kiểm tra thêm detail/message để phân biệt `timeout`.
+ */
+function isNativeTimeoutError(err: AxiosError): boolean {
+  if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') return true;
+  const detail = extractNativeErrorDetail(err);
+  if (detail && TIMEOUT_MESSAGE_REGEX.test(detail)) return true;
+  return typeof err.message === 'string' && TIMEOUT_MESSAGE_REGEX.test(err.message);
+}
+
+function redactLogPath(url?: string): string {
+  if (!url) return '/';
+  const pathOnly = url.split('?')[0] ?? '/';
+  return pathOnly
+    .replace(/(\/meetup-invites\/)[^/]+/gi, '$1:redacted')
+    .replace(/(\/friends\/qr-sessions\/)[^/]+/gi, '$1:redacted');
+}
+
+function logDevApiError(err: unknown, error: ApiError, config?: AxiosRequestConfig) {
+  if (!__DEV__) return;
+  const method = (config?.method ?? 'GET').toUpperCase();
+  const path = redactLogPath(config?.url);
+  const axiosCode = isAxiosError(err) ? err.code : undefined;
+  const detail = isAxiosError(err) ? extractNativeErrorDetail(err) : undefined;
+  const parts = [
+    `[api:error] ${method} ${path} -> code=${error.code}`,
+    error.status !== undefined ? `status=${error.status}` : '',
+    error.serverCode ? `serverCode=${error.serverCode}` : '',
+    axiosCode ? `axios=${axiosCode}` : '',
+    detail ? `detail=${detail}` : '',
+  ].filter(Boolean);
+  console.warn(parts.join(' '));
+}
+
 export function toApiError(err: unknown): ApiError {
   if (isAxiosError(err)) {
     const status = err.response?.status;
@@ -84,7 +150,7 @@ export function toApiError(err: unknown): ApiError {
     if (!err.response) {
       // FE-19: máy đang mất mạng → nói rõ "Bạn đang offline" thay vì đổ lỗi cho máy chủ
       if (networkStatus.isOffline()) return { code: 'offline' };
-      return { code: err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT' ? 'timeout' : 'network' };
+      return { code: isNativeTimeoutError(err) ? 'timeout' : 'network' };
     }
     // Không trả message thô từ server/axios (tiếng Anh, có thể lộ chi tiết) — UI dùng errors.<code>
     return {
@@ -165,15 +231,38 @@ apiClient.interceptors.response.use(undefined, async (err: unknown) => {
   const config = isAxiosError(err) ? err.config : undefined;
   const handlers = authHandlers;
 
-  if (!config || !handlers || config.skipAuth) throw error;
+  if (
+    isAxiosError(err) &&
+    !err.response &&
+    !isCancel(err) &&
+    config &&
+    !config._networkRetried &&
+    !config.signal?.aborted &&
+    error.code === 'network' &&
+    !networkStatus.isOffline() &&
+    (config.method ?? 'get').toLowerCase() === 'get'
+  ) {
+    config._networkRetried = true;
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    return apiClient(config);
+  }
+
+  if (!config || !handlers || config.skipAuth) {
+    logDevApiError(err, error, config);
+    throw error;
+  }
 
   // Admin khóa tài khoản giữa phiên → kết thúc phiên ngay, màn Đăng nhập hiện thông báo khóa
   if (error.code === 'account_locked' && !config.skipAuthRefresh) {
+    logDevApiError(err, error, config);
     handlers.onSessionInvalid('locked');
     throw error;
   }
 
-  if (error.status !== 401 || config.skipAuthRefresh || config._retried) throw error;
+  if (error.status !== 401 || config.skipAuthRefresh || config._retried) {
+    logDevApiError(err, error, config);
+    throw error;
+  }
   config._retried = true;
 
   const sentToken = String(config.headers.Authorization ?? '').replace(/^Bearer /, '');
@@ -185,6 +274,7 @@ apiClient.interceptors.response.use(undefined, async (err: unknown) => {
     token = currentToken && currentToken !== sentToken ? currentToken : await refreshOnce(handlers);
   } catch (refreshErr) {
     const refreshError = toApiError(refreshErr);
+    logDevApiError(refreshErr, refreshError, config);
     // Mất mạng/server lỗi khi refresh: giữ phiên, báo lỗi mạng cho request gốc
     if (isTransientError(refreshError)) throw refreshError;
     handlers.onSessionInvalid(refreshError.code === 'account_locked' ? 'locked' : 'expired');

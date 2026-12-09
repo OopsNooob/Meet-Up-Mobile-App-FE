@@ -23,6 +23,8 @@ import {
   Phone,
   Globe,
   RefreshCw,
+  Star,
+  ExternalLink,
 } from 'lucide-react-native';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
@@ -40,7 +42,9 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { routes } from '@/constants/routes';
 import { VOTABLE_MEETUP_STATUSES } from '@/constants/meetup';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProfileStore } from '@/store/useProfileStore';
 import { useToast } from '@/components/common/Toast';
+import { resolveActivityTagLabel } from '@/utils/preferences';
 import { toVoteError } from '@/services/meetupVoteService';
 import { getApiErrorText } from '@/utils/apiError';
 import {
@@ -64,6 +68,8 @@ import {
   useRecommendationStore,
 } from '@/store/useRecommendationStore';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export default function PlaceDetailScreen() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -71,6 +77,7 @@ export default function PlaceDetailScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const catalogTags = useProfileStore((s) => s.tags);
   const { placeId } = useLocalSearchParams<{ placeId: string }>();
 
   const storeState = useRecommendationStore();
@@ -90,6 +97,7 @@ export default function PlaceDetailScreen() {
     placeDetailsRunId,
     isPlaceDetailsLoading,
     placeDetailsError,
+    clearApiError,
     loadRecommendationsForMeetup,
     loadPlaceDetailsForRun,
     castVoteOnServer,
@@ -108,9 +116,20 @@ export default function PlaceDetailScreen() {
   );
 
   const place = useMemo(
-    () => places.find((p) => p.placeId === placeId) ?? places[0],
+    () =>
+      places.find(
+        (p) =>
+          p.placeId === placeId ||
+          p.recommendationPlaceId === placeId ||
+          p.providerPlaceId === placeId
+      ) ?? places[0],
     [places, placeId]
   );
+
+  useEffect(() => {
+    clearApiError();
+    return () => clearApiError();
+  }, [clearApiError]);
 
   const isLoading = storeState.isApiLoading;
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -227,12 +246,30 @@ export default function PlaceDetailScreen() {
       ? true
       : scheduleRecord?.roleOverride === 'member'
         ? false
-        : !hasServerData || storeState.activeMeetupDetail?.organizerId === myUserId;
+        : !hasServerData ||
+          Boolean(
+            storeState.activeMeetupDetail?.organizerId &&
+              myUserId &&
+              storeState.activeMeetupDetail.organizerId.toLowerCase() === myUserId.toLowerCase()
+          );
   const isAnyFinalized = finalizedCandidateKey !== null || meetupLocked;
+  const hasValidVotePlaceId =
+    !hasServerData ||
+    Boolean(
+      (place?.recommendationPlaceId && UUID_REGEX.test(place.recommendationPlaceId)) ||
+        (place?.placeId && UUID_REGEX.test(place.placeId))
+    );
+  const isScheduleRevisionOrCycleMismatch =
+    hasServerData &&
+    ((storeState.runScheduleRevisionSnapshot !== null &&
+      storeState.runScheduleRevisionSnapshot !== storeState.scheduleRevision) ||
+      (storeState.runCollectionCycleSnapshot !== null &&
+        storeState.runCollectionCycleSnapshot !== storeState.collectionCycle));
   const isLegacyOrInactiveRun =
     hasServerData &&
     (storeState.runStatus !== 'COMPLETED' ||
       storeState.runPreferenceRound === null ||
+      isScheduleRevisionOrCycleMismatch ||
       (Boolean(storeState.activeRecommendationRunId) &&
         storeState.runId !== storeState.activeRecommendationRunId));
   const voteDeadline =
@@ -240,7 +277,8 @@ export default function PlaceDetailScreen() {
       ? scheduleRecord.voteDeadlineAt
       : storeState.activeMeetupDetail?.voteDeadlineAt;
   const voteDeadlinePassed = !!voteDeadline && new Date(voteDeadline).getTime() <= openedAt;
-  const voteClosed = isStale || isAnyFinalized || voteDeadlinePassed || isLegacyOrInactiveRun;
+  const voteClosed =
+    isStale || isAnyFinalized || voteDeadlinePassed || isLegacyOrInactiveRun || !hasValidVotePlaceId;
 
   /** Vote/chốt lỗi: báo lý do rõ ràng; meetup vừa đổi trạng thái (409) → tải lại để khóa đúng */
   const handleActionError = (kind: 'vote' | 'finalize') => {
@@ -322,10 +360,23 @@ export default function PlaceDetailScreen() {
     } else {
       recordFeedbackEvent('NavigationOpened', place.canonicalCandidateKey, place.rank);
     }
-    const query = place.address?.trim() ? place.address : `${place.lat},${place.lng}`;
+    const queryText = place.address?.trim()
+      ? `${place.name}, ${place.address}`
+      : place.name;
+    const isGoogleProvider =
+      place.provider === 'google' || place.canonicalCandidateKey.startsWith('google:');
+    const hasRealGooglePlaceId =
+      hasServerData &&
+      isGoogleProvider &&
+      Boolean(place.providerPlaceId?.trim()) &&
+      !place.providerPlaceId.startsWith('ChIJ_p');
     const url =
       safeGoogleMapsUri ??
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      (hasRealGooglePlaceId
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}&query_place_id=${encodeURIComponent(place.providerPlaceId)}`
+        : queryText.trim()
+          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`
+          : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.lat},${place.lng}`)}`);
     Linking.openURL(url).catch(() => {
       Alert.alert(t('fe2.common.error'), t('fe2.common.maps_open_error'));
     });
@@ -722,9 +773,17 @@ export default function PlaceDetailScreen() {
                 <Text style={styles.hoursText}>
                   {t('fe2.place_detail.weather_unavailable_box')}
                 </Text>
-              ) : (
+              ) : place.weather.dataStatus === 'OUT_OF_RANGE' ? (
+                <Text style={styles.hoursText}>
+                  {t('fe2.place_detail.weather_out_of_range_box')}
+                </Text>
+              ) : place.weather.outdoorExposure === 'INDOOR' ? (
                 <Text style={styles.hoursText}>
                   {t('fe2.place_detail.weather_safe_box')}
+                </Text>
+              ) : (
+                <Text style={styles.hoursText}>
+                  {t('fe2.place_detail.weather_neutral_box')}
                 </Text>
               )}
             </View>
@@ -797,7 +856,7 @@ export default function PlaceDetailScreen() {
                           ]}
                         >
                           {t(`preference.level.${tag.level}`)}:{' '}
-                          {t(`tags.${tag.tagCode}`)}
+                          {resolveActivityTagLabel(tag.tagCode, t, catalogTags)}
                         </Text>
                       </View>
                     );
@@ -908,13 +967,25 @@ export default function PlaceDetailScreen() {
             </Text>
           </View>
 
-          {/* Rating & Lazy-Loaded Community Reviews */}
+          {/* Rating & Community Reviews */}
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>{t('fe2.place_detail.rating_section')}</Text>
             {place.rating !== null ? (
               <View style={styles.ratingRow}>
                 <Text style={styles.ratingNumber}>{place.rating.toFixed(1)}</Text>
-                <Text style={{ fontSize: 14 }}>⭐⭐⭐⭐⭐</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  {[1, 2, 3, 4, 5].map((starIdx) => {
+                    const filled = starIdx <= Math.round(place.rating ?? 0);
+                    return (
+                      <Star
+                        key={starIdx}
+                        size={16}
+                        color={filled ? '#f59e0b' : colors.border}
+                        fill={filled ? '#f59e0b' : 'transparent'}
+                      />
+                    );
+                  })}
+                </View>
                 <Text style={styles.reviewCount}>
                   {t('fe2.place_detail.reviews_count', {
                     count: (place.userRatingCount ?? 0).toLocaleString(),
@@ -925,47 +996,85 @@ export default function PlaceDetailScreen() {
               <Text style={styles.noDataHint}>{t('fe2.common.no_rating')}</Text>
             )}
 
-            {/* Community Reviews with Lazy Loading */}
             <View style={styles.reviewsDivider} />
             <Text style={styles.sectionTitle}>
               {t('fe2.place_detail.community_reviews_section')}
             </Text>
-            {visibleReviews.map((rev) => (
-              <View
-                key={rev.id}
-                style={[styles.reviewCard, { backgroundColor: colors.surfaceAlt }]}
-              >
-                <View style={styles.reviewHeader}>
-                  <Text style={styles.reviewAuthor}>
-                    {rev.author} {rev.stars}
-                  </Text>
-                  <Text style={styles.reviewTime}>{rev.time}</Text>
-                </View>
-                <Text style={styles.reviewText}>{rev.text}</Text>
-              </View>
-            ))}
 
-            <PaginationFooter
-              mode="button"
-              compact
-              hasMore={hasMoreReviews}
-              isLoadingMore={isLoadingMoreReviews}
-              onLoadMore={handleLoadMoreReviews}
-              itemCount={visibleReviews.length}
-              totalCount={allReviews.length}
-              loadMoreLabel={t('fe2.place_detail.load_more_reviews_btn')}
-              loadingLabel={t('fe2.place_detail.loading_more_reviews')}
-              endLabel={t('fe2.place_detail.all_reviews_loaded')}
-              loadingSkeleton={<ReviewItemSkeleton />}
-            />
+            {hasServerData ? (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.noDataHint}>
+                  {t('fe2.place_detail.reviews_google_note')}
+                </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.contactBtn,
+                    {
+                      backgroundColor: colors.primaryLight,
+                      borderColor: colors.primary,
+                      alignSelf: 'flex-start',
+                    },
+                  ]}
+                  onPress={handleOpenNavigation}
+                >
+                  <ExternalLink size={14} color={colors.primary} />
+                  <Text style={[styles.contactBtnText, { color: colors.primary }]}>
+                    {t('fe2.place_detail.view_reviews_on_maps')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                {visibleReviews.map((rev) => (
+                  <View
+                    key={rev.id}
+                    style={[styles.reviewCard, { backgroundColor: colors.surfaceAlt }]}
+                  >
+                    <View style={styles.reviewHeader}>
+                      <Text style={styles.reviewAuthor}>
+                        {rev.author} {rev.stars}
+                      </Text>
+                      <Text style={styles.reviewTime}>{rev.time}</Text>
+                    </View>
+                    <Text style={styles.reviewText}>{rev.text}</Text>
+                  </View>
+                ))}
+
+                <PaginationFooter
+                  mode="button"
+                  compact
+                  hasMore={hasMoreReviews}
+                  isLoadingMore={isLoadingMoreReviews}
+                  onLoadMore={handleLoadMoreReviews}
+                  itemCount={visibleReviews.length}
+                  totalCount={allReviews.length}
+                  loadMoreLabel={t('fe2.place_detail.load_more_reviews_btn')}
+                  loadingLabel={t('fe2.place_detail.loading_more_reviews')}
+                  endLabel={t('fe2.place_detail.all_reviews_loaded')}
+                  loadingSkeleton={<ReviewItemSkeleton />}
+                />
+              </>
+            )}
           </View>
+
+          {hasServerData && !hasValidVotePlaceId && !isStale && !isAnyFinalized && !isLegacyOrInactiveRun && (
+            <InlineAlert
+              tone="warning"
+              icon={Lock}
+              title={t('fe2.place_detail.vote_unavailable_refresh_hint')}
+            />
+          )}
 
           {/* Legacy / Inactive Run Lock Notice */}
           {isLegacyOrInactiveRun && !isStale && !isAnyFinalized && (
             <InlineAlert
               tone="warning"
               icon={Lock}
-              title={t('fe2.recommendation.run_legacy_locked_notice')}
+              title={t(
+                isScheduleRevisionOrCycleMismatch
+                  ? 'fe2.recommendation.run_stale_revision_locked_notice'
+                  : 'fe2.recommendation.run_legacy_locked_notice'
+              )}
             />
           )}
 
@@ -1048,13 +1157,13 @@ export default function PlaceDetailScreen() {
 
             {(isOrganizer || isFinalized) && (
             <TouchableOpacity
-              disabled={isStale || isAnyFinalized || isLegacyOrInactiveRun || !isOrganizer}
+              disabled={isStale || isAnyFinalized || isLegacyOrInactiveRun || !isOrganizer || !hasValidVotePlaceId}
               style={[
                 styles.actionBtn,
                 isFinalized
                   ? { backgroundColor: colors.successLight, borderColor: colors.success }
                   : { backgroundColor: colors.infoLight, borderColor: colors.info },
-                (isStale || isLegacyOrInactiveRun || (isAnyFinalized && !isFinalized)) && {
+                (isStale || isLegacyOrInactiveRun || !hasValidVotePlaceId || (isAnyFinalized && !isFinalized)) && {
                   opacity: 0.55,
                 },
               ]}

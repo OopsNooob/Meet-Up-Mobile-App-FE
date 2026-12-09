@@ -6,34 +6,60 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Navigation, X } from 'lucide-react-native';
+import { Lock, Navigation, ShieldCheck, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Button } from '@/components/common/Button';
+import { InlineAlert } from '@/components/common/InlineAlert';
 import { radius, spacing } from '@/theme';
-import { MOCK_MEETUP_MEMBERS } from '@/store/useRecommendationStore';
+import type { ApiError } from '@/services/apiClient';
+import { getApiErrorText } from '@/utils/apiError';
 import type { RoutingPreference, TravelMode } from '@/types/recommendation';
 
 interface TravelModeModalProps {
   visible: boolean;
   onClose: () => void;
-  memberTravelModes: Record<string, TravelMode>;
-  onSelectTravelMode: (participantId: string, mode: TravelMode) => void;
+  currentMode: TravelMode;
+  canEdit: boolean;
+  lockedReasonText?: string;
+  isLoading?: boolean;
+  isSaving?: boolean;
+  error?: ApiError | null;
+  onSelectMode: (mode: TravelMode) => void | Promise<void>;
   routingPreference: RoutingPreference;
 }
 
 export function TravelModeModal({
   visible,
   onClose,
-  memberTravelModes,
-  onSelectTravelMode,
+  currentMode,
+  canEdit,
+  lockedReasonText,
+  isLoading = false,
+  isSaving = false,
+  error = null,
+  onSelectMode,
   routingPreference,
 }: TravelModeModalProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const handleClose = useSinglePress(onClose, 400);
+  const handleSelectTwoWheeler = useSinglePress(() => {
+    if (!canEdit || isSaving || isLoading || currentMode === 'TWO_WHEELER') return;
+    return onSelectMode('TWO_WHEELER');
+  }, 400);
+  const handleSelectDrive = useSinglePress(() => {
+    if (!canEdit || isSaving || isLoading || currentMode === 'DRIVE') return;
+    return onSelectMode('DRIVE');
+  }, 400);
+
+  const errorText = useMemo(
+    () => (error ? getApiErrorText(t, error) : null),
+    [error, t]
+  );
 
   const styles = useMemo(
     () =>
@@ -116,6 +142,9 @@ export function TravelModeModal({
           borderColor: colors.primary,
           backgroundColor: colors.primaryLight,
         },
+        modeBtnDisabled: {
+          opacity: 0.55,
+        },
         modeBtnText: {
           fontSize: 13,
           fontWeight: '600',
@@ -124,6 +153,22 @@ export function TravelModeModal({
         modeBtnTextActive: {
           fontWeight: '700',
           color: colors.primary,
+        },
+        privacyBox: {
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+          gap: 8,
+          backgroundColor: colors.surfaceAlt,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 10,
+        },
+        privacyText: {
+          flex: 1,
+          fontSize: 12,
+          color: colors.subtext,
+          lineHeight: 17,
         },
         betaBox: {
           backgroundColor: colors.warningLight,
@@ -178,7 +223,7 @@ export function TravelModeModal({
     [colors]
   );
 
-  const hasTwoWheeler = Object.values(memberTravelModes).includes('TWO_WHEELER');
+  const isTwoWheeler = currentMode === 'TWO_WHEELER';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -199,63 +244,83 @@ export function TravelModeModal({
 
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             <Text style={styles.subtitle}>
-              {t('fe2.recommendation.travel_modal_subtitle')}
+              {t('fe2.travel_mode.my_mode_subtitle')}
             </Text>
 
-            {/* Member Travel Modes (TWO_WHEELER vs DRIVE only) */}
-            {MOCK_MEETUP_MEMBERS.map((member) => {
-              const currentMode = memberTravelModes[member.participantId] ?? 'TWO_WHEELER';
-              const displayName =
-                member.name === 'Bạn' ? t('fe2.common.you') : member.name;
+            {errorText && (
+              <InlineAlert
+                tone="danger"
+                title={errorText.title}
+                message={errorText.description}
+              />
+            )}
 
-              return (
-                <View key={member.participantId} style={styles.memberCard}>
-                  <View style={styles.memberHeader}>
-                    <Text style={styles.memberName}>{displayName}</Text>
-                  </View>
-                  <View style={styles.modeRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.modeBtn,
-                        currentMode === 'TWO_WHEELER' && styles.modeBtnActive,
-                      ]}
-                      onPress={() => onSelectTravelMode(member.participantId, 'TWO_WHEELER')}
-                    >
-                      <Text style={{ fontSize: 15 }}>🛵</Text>
-                      <Text
-                        style={[
-                          styles.modeBtnText,
-                          currentMode === 'TWO_WHEELER' && styles.modeBtnTextActive,
-                        ]}
-                      >
-                        {t('fe2.recommendation.travel_mode_two_wheeler')}
-                      </Text>
-                    </TouchableOpacity>
+            {!canEdit && lockedReasonText && (
+              <InlineAlert
+                tone="warning"
+                icon={Lock}
+                title={lockedReasonText}
+              />
+            )}
 
-                    <TouchableOpacity
-                      style={[
-                        styles.modeBtn,
-                        currentMode === 'DRIVE' && styles.modeBtnActive,
-                      ]}
-                      onPress={() => onSelectTravelMode(member.participantId, 'DRIVE')}
-                    >
-                      <Text style={{ fontSize: 15 }}>🚗</Text>
-                      <Text
-                        style={[
-                          styles.modeBtnText,
-                          currentMode === 'DRIVE' && styles.modeBtnTextActive,
-                        ]}
-                      >
-                        {t('fe2.recommendation.travel_mode_drive')}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              );
-            })}
+            {/* Personal Travel Mode Selector (TWO_WHEELER vs DRIVE) */}
+            <View style={styles.memberCard}>
+              <View style={styles.memberHeader}>
+                <Text style={styles.memberName}>{t('fe2.travel_mode.my_mode_title')}</Text>
+                {(isLoading || isSaving) && (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                )}
+              </View>
+              <View style={styles.modeRow}>
+                <TouchableOpacity
+                  disabled={!canEdit || isSaving || isLoading}
+                  style={[
+                    styles.modeBtn,
+                    currentMode === 'TWO_WHEELER' && styles.modeBtnActive,
+                    (!canEdit || isSaving || isLoading) && styles.modeBtnDisabled,
+                  ]}
+                  onPress={handleSelectTwoWheeler}
+                >
+                  <Text style={{ fontSize: 15 }}>🛵</Text>
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      currentMode === 'TWO_WHEELER' && styles.modeBtnTextActive,
+                    ]}
+                  >
+                    {t('fe2.recommendation.travel_mode_two_wheeler')}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={!canEdit || isSaving || isLoading}
+                  style={[
+                    styles.modeBtn,
+                    currentMode === 'DRIVE' && styles.modeBtnActive,
+                    (!canEdit || isSaving || isLoading) && styles.modeBtnDisabled,
+                  ]}
+                  onPress={handleSelectDrive}
+                >
+                  <Text style={{ fontSize: 15 }}>🚗</Text>
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      currentMode === 'DRIVE' && styles.modeBtnTextActive,
+                    ]}
+                  >
+                    {t('fe2.recommendation.travel_mode_drive')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.privacyBox}>
+              <ShieldCheck size={16} color={colors.primary} style={{ marginTop: 1 }} />
+              <Text style={styles.privacyText}>{t('fe2.travel_mode.privacy_note')}</Text>
+            </View>
 
             {/* Google Maps Two-Wheeler Caution Note (FE-24) */}
-            {hasTwoWheeler && (
+            {isTwoWheeler && (
               <View style={styles.betaBox}>
                 <Text style={styles.betaText}>
                   {t('fe2.recommendation.two_wheeler_beta_note')}

@@ -15,10 +15,11 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { MapPin, Paperclip, X, CalendarPlus } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
+import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
   ChatAttachmentItem,
   ChatBubble,
@@ -147,6 +148,21 @@ export default function DirectChatScreen() {
       if (initialScrollTimerRef.current) clearTimeout(initialScrollTimerRef.current);
     };
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      setActiveChatTarget({
+        type: 'direct',
+        peerId,
+        refreshLatest: () => {
+          void refreshLatest();
+        },
+      });
+      return () => {
+        setActiveChatTarget(null);
+      };
+    }, [peerId, refreshLatest])
+  );
 
   useEffect(() => {
     const handleDirectEvent = (payload: {

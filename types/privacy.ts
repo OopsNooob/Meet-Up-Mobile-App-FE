@@ -14,6 +14,7 @@ export interface PrivacySettings {
   isLocationSharingEnabled: boolean; // Hiệu lực thực tế tại thời điểm đọc
   useApproximateLocation: boolean; // Làm tròn 2 số thập phân, sai số >= 1000m
   nearbyFeatureEnabled: boolean; // Cờ độc lập cho tính năng phát hiện bạn ở gần
+  friendLiveLocationEnabled: boolean; // Cho phép hiện marker trực tiếp trên bản đồ bạn bè
   selectedFriendIds: string[]; // 1..100 UUID bạn bè được chia sẻ khi ở mode selected_friends
   updatedAt: string | null;
 }
@@ -23,6 +24,7 @@ export interface SavePrivacySettingsPayload {
   sharingExpiresAt: string | null;
   useApproximateLocation: boolean;
   nearbyFeatureEnabled: boolean;
+  friendLiveLocationEnabled: boolean;
   selectedFriendIds: string[];
 }
 
