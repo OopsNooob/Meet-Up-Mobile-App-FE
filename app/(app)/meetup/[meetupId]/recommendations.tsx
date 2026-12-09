@@ -158,6 +158,7 @@ export default function RecommendationScreen() {
     currentViewerId,
     votedCandidateKey,
     finalizedCandidateKey,
+    favoriteCandidateKeys,
     placeDetailsRunId,
     isPlaceDetailsLoading,
     placeDetailsError,
@@ -1657,6 +1658,7 @@ export default function RecommendationScreen() {
                 currentViewerName={currentViewerMember?.name ?? t('fe2.common.you')}
                 isVoted={votedCandidateKey === item.canonicalCandidateKey}
                 isFinalized={finalizedCandidateKey === item.canonicalCandidateKey}
+                isFavorite={favoriteCandidateKeys.includes(item.canonicalCandidateKey)}
                 onPress={handlePlacePress}
                 onWhyPress={handleWhyPress}
               />
