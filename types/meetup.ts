@@ -24,8 +24,17 @@ export interface Meetup {
   chosenRunId: string | null;
   chosenRecommendationPlaceId: string | null;
   chosenAt: string | null;
-  /** Run gợi ý mới nhất của meetup — xem MeetupSummaryResponse.latestRecommendationRunId (đề xuất, chờ BE) */
+  /** Run gợi ý đang hiệu lực — BE PR #19 trả `activeRecommendationRunId` (fallback `latestRecommendationRunId` của mock/BE cũ) */
   latestRunId: string | null;
+  /** BE PR #19 — lịch & chu kỳ thu thập sở thích (vắng khi mock/BE cũ) */
+  scheduleStatus?: 'PENDING';
+  scheduleRevision?: number;
+  collectionCycle?: number;
+  preferenceCollectionStatus?: 'COLLECTING' | 'LOCKED';
+  preferenceRound?: number;
+  preferenceDeadlineAt?: string;
+  preferenceClosedAt?: string;
+  preferenceDeadlinePassed?: boolean;
 }
 
 export interface MeetupMember {

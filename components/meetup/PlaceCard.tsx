@@ -7,7 +7,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
-import { CheckCircle2, Flag, Sparkles, Vote } from 'lucide-react-native';
+import { CheckCircle2, Flag, Heart, Sparkles, Vote } from 'lucide-react-native';
 import { Badge } from '@/components/common/Badge';
 import { useProfileStore } from '@/store/useProfileStore';
 import { getBusinessStatusInfo, getPriceLevelLabel } from '@/utils/placeDetails';
@@ -34,6 +34,8 @@ type Props = {
   currentViewerName?: string;
   isVoted?: boolean;
   isFinalized?: boolean;
+  /** Quán nằm trong danh sách yêu thích của chính mình (chỉ hiển thị, không ảnh hưởng xếp hạng) */
+  isFavorite?: boolean;
   onPress?: (place: PlaceItem) => void;
   onWhyPress?: (place: PlaceItem) => void;
 };
@@ -46,6 +48,7 @@ export function PlaceCard({
   currentViewerName = 'Bạn',
   isVoted = false,
   isFinalized = false,
+  isFavorite = false,
   onPress,
   onWhyPress,
 }: Props) {
@@ -109,6 +112,9 @@ export function PlaceCard({
             {isFinalized && <Badge label={t('fe2.recommendation.finalized_badge')} tone="success" icon={Flag} />}
             {!isFinalized && isVoted && (
               <Badge label={t('fe2.recommendation.voted_badge')} tone="primary" icon={CheckCircle2} />
+            )}
+            {isFavorite && (
+              <Badge label={t('fe2.recommendation.favorite_badge')} tone="danger" icon={Heart} />
             )}
             {closedStatusInfo && (
               <Badge label={closedStatusInfo.label} tone={closedStatusInfo.tone} />

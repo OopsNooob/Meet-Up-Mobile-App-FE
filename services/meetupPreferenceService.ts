@@ -5,11 +5,12 @@ import type {
   MeetupPreferenceInput,
   MeetupPreferenceSummaryResponse,
   MeetupPreferenceTagResponse,
+  MeetupPreferenceWriteScope,
   SetMeetupPreferencesRequest,
   SuggestMeetupPreferencesRequest,
   SuggestMeetupPreferencesResponse,
 } from '@/types/api';
-import type { MeetupError } from '@/types/meetup';
+import type { Meetup, MeetupError } from '@/types/meetup';
 import type {
   MeetupMemberPreference,
   MeetupPreferenceOverview,
@@ -103,6 +104,17 @@ export function getMeetupPreferenceStatus(pref: { hasExplicitMeetupPreference: b
   return pref.tagCount > 0 ? 'profile_default' : 'not_set';
 }
 
+/**
+ * BE PR #19: PUT preferences + AI suggest gửi kèm chu kỳ/vòng hiện tại (đọc từ GET detail),
+ * bắt buộc sau khi host bấm **Tạo mới** (`start-new`). Lệch → 409 `*_MISMATCH` → màn hình refetch.
+ */
+export function getPreferenceWriteScope(meetup: Pick<Meetup, 'collectionCycle' | 'preferenceRound'>): MeetupPreferenceWriteScope {
+  return {
+    ...(meetup.collectionCycle !== undefined ? { expectedCollectionCycle: meetup.collectionCycle } : {}),
+    ...(meetup.preferenceRound !== undefined ? { expectedPreferenceRound: meetup.preferenceRound } : {}),
+  };
+}
+
 export const meetupPreferenceService = {
   getMine(meetupId: string): Promise<MyMeetupPreference> {
     return call(async () => toMine((await apiClient.get<MeetupMemberPreferenceResponse>(MEETUP_PREFERENCE_PATHS.mine(meetupId))).data));
@@ -117,9 +129,12 @@ export const meetupPreferenceService = {
     preferences: readonly MeetupPreferenceInput[],
     budgetVnd: number | null,
     draft?: PreferenceDraftLink | null,
+    scope: MeetupPreferenceWriteScope = {},
   ): Promise<MyMeetupPreference> {
     return call(async () => {
+      // Không gửi maxTravelSeconds/travelMode → BE giữ giá trị đã lưu (omit = preserve, FE2 chỉnh phương tiện)
       const body: SetMeetupPreferencesRequest = {
+        ...scope,
         preferences: [...preferences],
         budgetVnd,
         ...(draft ? { aiSuggestionId: draft.suggestionId, aiSuggestionRevision: draft.revision } : {}),
@@ -132,9 +147,15 @@ export const meetupPreferenceService = {
    * AI draft: không truyền gì để mở phiên mới (chưa tốn lượt AI), rồi gửi `message` kèm `suggestionId` + `revision`
    * của lần trả lời trước. `skipBudget` = bỏ qua câu hỏi ngân sách (cần phiên, không kèm message).
    */
-  suggest(meetupId: string, request: SuggestMeetupPreferencesRequest = {}): Promise<PreferenceDraft> {
+  suggest(
+    meetupId: string,
+    request: SuggestMeetupPreferencesRequest = {},
+    scope: MeetupPreferenceWriteScope = {},
+  ): Promise<PreferenceDraft> {
     return call(async () =>
-      toDraft((await apiClient.post<SuggestMeetupPreferencesResponse>(MEETUP_PREFERENCE_PATHS.suggest(meetupId), request)).data),
+      toDraft(
+        (await apiClient.post<SuggestMeetupPreferencesResponse>(MEETUP_PREFERENCE_PATHS.suggest(meetupId), { ...scope, ...request })).data,
+      ),
     );
   },
 
@@ -153,11 +174,7 @@ export const meetupPreferenceService = {
               tagCount: mine.tags?.length ?? 0,
             }
           : null,
-        group: {
-          totalParticipants: data.totalParticipants,
-          submittedCount: data.submittedCount,
-          fallbackCount: data.fallbackCount,
-        },
+        group: { totalParticipants: data.totalParticipants },
       };
     } catch (err) {
       const error = toPreferenceError(err);

@@ -59,8 +59,8 @@ export type MeetupPreferenceStatus = 'set' | 'profile_default' | 'not_set';
  */
 export type MeetupPreferenceOverview = {
   me: { status: MeetupPreferenceStatus; tagCount: number } | null;
-  /** null = backend không cho xem tóm tắt nhóm */
-  group: { totalParticipants: number; submittedCount: number; fallbackCount: number } | null;
+  /** null = backend không cho xem tóm tắt nhóm. BE PR #19 bỏ `submittedCount`/`fallbackCount` (privacy) → chỉ còn tổng số người. */
+  group: { totalParticipants: number } | null;
 };
 
 /** Trạng thái chọn trong UI: tagCode → mức. Tag không có key = chưa chọn. */

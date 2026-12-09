@@ -264,6 +264,20 @@ export default function FriendMapScreen() {
     mapRef.current?.animateToRegion(targetRegion, 500);
   }, [myLocation, isMapFocused]);
 
+  // Hiện chấm "Bạn" cả khi chưa bật chia sẻ: đã có quyền GPS → lấy vị trí cục bộ (locateSelf KHÔNG gửi lên server,
+  // không hỏi quyền lại). Đang chia sẻ thì watcher của startSharing đã cập nhật vị trí nên bỏ qua.
+  const localFixRequestedRef = useRef(false);
+  useEffect(() => {
+    if (!isMapFocused || gpsPermission !== 'granted' || isSharingEnabled || myLocation) return;
+    if (localFixRequestedRef.current) return;
+    localFixRequestedRef.current = true;
+    void locateSelf();
+  }, [isMapFocused, gpsPermission, isSharingEnabled, myLocation, locateSelf]);
+  useEffect(() => {
+    // Mỗi lần mở lại tab bản đồ được thử lấy vị trí cục bộ một lần nữa
+    if (!isMapFocused) localFixRequestedRef.current = false;
+  }, [isMapFocused]);
+
   const loadFriendLocations = useCallback(async (force = false) => {
     const now = Date.now();
     if (!force && hasLoadedRef.current && now - lastAutoSyncAtRef.current < AUTO_SYNC_COOLDOWN_MS) {

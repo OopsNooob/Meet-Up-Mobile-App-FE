@@ -28,9 +28,9 @@ type Pending = { kind: 'vote' | 'finalize'; placeId: string } | null;
 /**
  * FE-12 — bảng vote của một meetup.
  *
- * Run dùng để vote (backend chưa có API "run hiện tại"):
+ * Run dùng để vote:
  *   1. `meetup.chosenRunId` (đã chốt) → 2. run người dùng chọn (khi có kết quả gợi ý mới)
- *   → 3. `meetup.latestRunId` (run hiện tại của meetup — trường ĐỀ XUẤT, chờ BE) → 4. run đang mở ở màn Gợi ý (FE2 store).
+ *   → 3. `meetup.latestRunId` (= `activeRecommendationRunId` của BE PR #19) → 4. run đang mở ở màn Gợi ý (FE2 store).
  *   Không có → `runId = null`, màn hình hướng người dùng sang màn Gợi ý. Hook này KHÔNG tự tạo run mới.
  *
  * Realtime: `VoteUpdated` → refetch số phiếu; `MeetupFinalized` → refetch; `RecommendationReady` run khác → báo có kết quả mới.

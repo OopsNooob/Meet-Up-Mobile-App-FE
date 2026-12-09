@@ -59,14 +59,9 @@ export function MeetupPreferenceSection({ meetup, myId }: { meetup: MeetupDetail
                 <View style={styles.groupRow}>
                   <Users size={iconSize.sm} color={colors.subtext} />
                   <Text style={[styles.hint, { color: colors.subtext }]} testID="meetup-preference-count">
-                    {t('meetup.preferences.group_count', { submitted: group.submittedCount, total: group.totalParticipants })}
+                    {t('meetup.preferences.group_total', { count: group.totalParticipants })}
                   </Text>
                 </View>
-              )}
-              {group && group.fallbackCount > 0 && (
-                <Text style={[styles.hint, { color: colors.subtext }]} testID="meetup-preference-fallback-count">
-                  {t('meetup.preferences.group_fallback', { count: group.fallbackCount })}
-                </Text>
               )}
             </View>
           );

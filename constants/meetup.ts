@@ -104,13 +104,15 @@ export function getInvitationBlockReason(
 /** FE-09: sở thích meetup chỉnh được trước khi chốt (selected/cancelled/finished → chỉ xem) */
 export const PREFERENCE_EDITABLE_MEETUP_STATUSES: readonly MeetupStatus[] = EDITABLE_MEETUP_STATUSES;
 
-export type PreferenceLockReason = 'meetup_locked' | 'not_accepted';
+/** `round_locked` (BE PR #19): vòng sở thích đã khóa — quá hạn / host đóng sớm; chờ host mở lại vòng hoặc tạo đợt mới */
+export type PreferenceLockReason = 'meetup_locked' | 'not_accepted' | 'round_locked';
 
 /** null = được chỉnh. Người tạo cũng là participant `accepted` nên dùng chung luật. */
 export function getPreferenceLockReason(meetup: MeetupDetail, userId: string | null | undefined): PreferenceLockReason | null {
   if (!PREFERENCE_EDITABLE_MEETUP_STATUSES.includes(meetup.status)) return 'meetup_locked';
   const accepted = getMyMember(meetup, userId)?.status === 'accepted' || isMeetupOrganizer(meetup, userId);
-  return accepted ? null : 'not_accepted';
+  if (!accepted) return 'not_accepted';
+  return meetup.preferenceCollectionStatus === 'LOCKED' ? 'round_locked' : null;
 }
 
 /** FE-12: vote/chốt chỉ khi meetup còn mở (chưa chốt/hủy/kết thúc). Backend là nơi quyết định cuối cùng. */

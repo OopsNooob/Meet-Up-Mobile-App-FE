@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MapPin, Sparkles, Paperclip, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
@@ -575,7 +576,8 @@ export default function ChatScreen() {
         </View>
       )}
 
-      <View style={styles.inputBar}>
+      {/* SafeAreaView (native) cộng vùng thanh điều hướng Android / home indicator iOS vào padding dưới → ô nhập không bị đè */}
+      <SafeAreaView edges={['bottom']} style={styles.inputBar}>
         <TouchableOpacity
           style={[
             styles.actionIconBtn,
@@ -620,7 +622,7 @@ export default function ChatScreen() {
         >
           <Text style={styles.sendIcon}>➤</Text>
         </TouchableOpacity>
-      </View>
+      </SafeAreaView>
 
       <ChatAttachmentSheet
         visible={sheetVisible}
