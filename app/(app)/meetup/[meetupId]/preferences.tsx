@@ -25,7 +25,7 @@ import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { useMeetupRealtime } from '@/hooks/useMeetupRealtime';
 import { loadProfilePrefill, useMyMeetupPreference, type MyMeetupPreferenceData } from '@/hooks/useMyMeetupPreference';
 import { useTheme } from '@/hooks/useTheme';
-import { MAX_BUDGET_VND, meetupPreferenceService, toPreferenceError } from '@/services/meetupPreferenceService';
+import { getPreferenceWriteScope, MAX_BUDGET_VND, meetupPreferenceService, toPreferenceError } from '@/services/meetupPreferenceService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { MeetupDetail, MeetupError, MeetupStatus } from '@/types/meetup';
@@ -232,7 +232,7 @@ function PreferenceForm({
     setSaving(true);
     setSubmitError(null);
     try {
-      const result = await meetupPreferenceService.saveMine(meetup.id, inputs, budget, draftLink);
+      const result = await meetupPreferenceService.saveMine(meetup.id, inputs, budget, draftLink, getPreferenceWriteScope(meetup));
       const savedSelection = toSelection(result.tags);
       setBaselineBudget(result.budgetVnd);
       setBudgetText(formatBudgetVnd(result.budgetVnd));
@@ -335,6 +335,14 @@ function PreferenceForm({
           message={t('meetup.preferences.locked.message')}
         />
       )}
+      {lockReason === 'round_locked' && (
+        <InlineAlert
+          tone="info"
+          icon={Lock}
+          title={t('meetup.preferences.locked.round_locked_title')}
+          message={t('meetup.preferences.locked.round_locked_message')}
+        />
+      )}
       {lockReason === 'not_accepted' && (
         <InlineAlert
           tone="warning"
@@ -362,6 +370,7 @@ function PreferenceForm({
       {editable && (
         <PreferenceAiAssistant
           meetupId={meetup.id}
+          writeScope={getPreferenceWriteScope(meetup)}
           disabled={saving || resetting}
           onProposal={applyDraft}
           onSessionReset={() => setDraftLink(null)}

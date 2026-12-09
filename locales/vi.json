@@ -211,8 +211,7 @@
         "profile_default": "Bạn chưa chọn riêng — gợi ý địa điểm đang dùng sở thích trong hồ sơ ({{count}} tag).",
         "not_set": "Bạn chưa chọn sở thích nào và hồ sơ cũng trống. Chọn để gợi ý địa điểm hợp ý bạn hơn."
       },
-      "group_count": "{{submitted}}/{{total}} thành viên đã chọn riêng cho meetup này",
-      "group_fallback": "{{count}} người còn lại đang dùng sở thích trong hồ sơ",
+      "group_total": "{{count}} thành viên cùng chọn sở thích cho meetup này",
       "open_edit": "Chọn sở thích",
       "open_view": "Xem sở thích",
       "locked": {
@@ -222,7 +221,9 @@
         "message": "Không thể sửa sở thích nữa. Bạn chỉ có thể xem lựa chọn đã lưu.",
         "not_accepted_title": "Chưa thể chọn sở thích",
         "invited_message": "Bạn cần chấp nhận lời mời trước khi chọn sở thích cho meetup này.",
-        "not_accepted_message": "Chỉ thành viên đã tham gia meetup mới chọn được sở thích."
+        "not_accepted_message": "Chỉ thành viên đã tham gia meetup mới chọn được sở thích.",
+        "round_locked_title": "Vòng sở thích đã khóa",
+        "round_locked_message": "Đã hết hạn hoặc người tạo đã đóng sớm. Chờ người tạo mở vòng mới để sửa."
       },
       "prefilled_title": "Đã điền sẵn từ hồ sơ của bạn",
       "prefilled_message": "Chỉnh lại nếu lần này bạn muốn khác, rồi bấm Lưu để áp dụng riêng cho meetup này.",
@@ -628,6 +629,7 @@
       "log_rank_prefix": "Hạng #{{rank}}",
       "vote_count_badge": "{{count}} phiếu",
       "voted_badge": "Đã bình chọn",
+      "favorite_badge": "Yêu thích",
       "finalized_badge": "Đã chốt",
       "loading_more_places": "Đang tải thêm địa điểm phù hợp...",
       "all_places_loaded": "Đã hiển thị tất cả {{count}} địa điểm phù hợp nhất",

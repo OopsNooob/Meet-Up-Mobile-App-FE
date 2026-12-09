@@ -138,7 +138,15 @@ const toMeetup = (dto: MeetupSummaryResponse): Meetup => ({
   chosenRunId: dto.chosenRunId ?? null,
   chosenRecommendationPlaceId: dto.chosenRecommendationPlaceId ?? null,
   chosenAt: dto.chosenAt ?? null,
-  latestRunId: dto.latestRecommendationRunId ?? null,
+  latestRunId: dto.activeRecommendationRunId ?? dto.latestRecommendationRunId ?? null,
+  scheduleStatus: dto.scheduleStatus,
+  scheduleRevision: dto.scheduleRevision,
+  collectionCycle: dto.collectionCycle,
+  preferenceCollectionStatus: dto.preferenceCollectionStatus,
+  preferenceRound: dto.preferenceRound,
+  preferenceDeadlineAt: dto.preferenceDeadlineAt,
+  preferenceClosedAt: dto.preferenceClosedAt,
+  preferenceDeadlinePassed: dto.preferenceDeadlinePassed,
 });
 
 const toMember = (dto: MeetupParticipantResponse): MeetupMember => ({

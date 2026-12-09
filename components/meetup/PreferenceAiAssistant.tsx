@@ -6,6 +6,7 @@ import { Button, Card, InlineAlert, TextField } from '@/components/common';
 import { useTheme } from '@/hooks/useTheme';
 import { MAX_SUGGEST_MESSAGE_LENGTH, meetupPreferenceService, toPreferenceError } from '@/services/meetupPreferenceService';
 import { fontSize, fontWeight, iconSize, radius, spacing } from '@/theme';
+import type { MeetupPreferenceWriteScope } from '@/types/api';
 import type { MeetupError } from '@/types/meetup';
 import type { PreferenceDraft } from '@/types/preference';
 import { getMeetupErrorMessage } from '@/utils/meetup';
@@ -17,6 +18,8 @@ const FALLBACK_REASONS = ['disabled', 'rate_limited', 'turn_limit', 'unsupported
 
 export interface PreferenceAiAssistantProps {
   meetupId: string;
+  /** Chu kỳ/vòng hiện tại (BE PR #19) — gửi kèm mỗi lượt suggest */
+  writeScope?: MeetupPreferenceWriteScope;
   /** Form đang lưu → khóa gửi tin */
   disabled?: boolean;
   /** AI đã đủ thông tin → điền vào form. Màn cha KHÔNG tự lưu. */
@@ -32,7 +35,7 @@ export interface PreferenceAiAssistantProps {
  * Server giữ hội thoại theo `suggestionId` + `revision`; app chỉ hiển thị các lượt của phiên hiện tại.
  * Kết quả chỉ là bản nháp: người dùng xem lại trong form rồi tự bấm Lưu.
  */
-export function PreferenceAiAssistant({ meetupId, disabled, onProposal, onSessionReset, onStaleState }: PreferenceAiAssistantProps) {
+export function PreferenceAiAssistant({ meetupId, writeScope, disabled, onProposal, onSessionReset, onStaleState }: PreferenceAiAssistantProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const [draft, setDraft] = useState<PreferenceDraft | null>(null);
@@ -65,7 +68,7 @@ export function PreferenceAiAssistant({ meetupId, disabled, onProposal, onSessio
     setError(null);
     setNotice(null);
     try {
-      const next = await meetupPreferenceService.suggest(meetupId, request);
+      const next = await meetupPreferenceService.suggest(meetupId, request, writeScope);
       if (myText) {
         addTurn('me', myText);
         setMessage('');

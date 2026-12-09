@@ -211,8 +211,7 @@
         "profile_default": "You haven't picked anything yet — recommendations use your profile preferences ({{count}} tag(s)).",
         "not_set": "You haven't picked any preferences and your profile is empty. Pick some for better place suggestions."
       },
-      "group_count": "{{submitted}}/{{total}} members chose preferences for this meetup",
-      "group_fallback": "{{count}} other(s) are using their profile preferences",
+      "group_total": "{{count}} member(s) are choosing preferences for this meetup",
       "open_edit": "Choose preferences",
       "open_view": "View preferences",
       "locked": {
@@ -222,7 +221,9 @@
         "message": "Preferences can no longer be changed. You can only view what was saved.",
         "not_accepted_title": "You can't choose preferences yet",
         "invited_message": "Accept the invitation before choosing preferences for this meetup.",
-        "not_accepted_message": "Only members who joined this meetup can choose preferences."
+        "not_accepted_message": "Only members who joined this meetup can choose preferences.",
+        "round_locked_title": "Preference round is closed",
+        "round_locked_message": "The deadline passed or the organizer closed it early. Wait for the organizer to open a new round to edit."
       },
       "prefilled_title": "Pre-filled from your profile",
       "prefilled_message": "Adjust if you feel different this time, then tap Save to apply it to this meetup only.",
@@ -628,6 +629,7 @@
       "log_rank_prefix": "Rank #{{rank}}",
       "vote_count_badge": "{{count}} votes",
       "voted_badge": "Voted",
+      "favorite_badge": "Favorite",
       "finalized_badge": "Finalized",
       "loading_more_places": "Loading more matching places...",
       "all_places_loaded": "Showing all {{count}} best matching places",
