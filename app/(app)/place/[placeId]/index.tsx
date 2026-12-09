@@ -25,6 +25,20 @@ import {
   RefreshCw,
   Star,
   ExternalLink,
+  Bike,
+  CalendarClock,
+  Car,
+  Clock,
+  CloudOff,
+  CloudRain,
+  CloudSun,
+  House,
+  Info,
+  Route,
+  ShieldCheck,
+  Target,
+  TrafficCone,
+  Trees,
 } from 'lucide-react-native';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { useTheme } from '@/hooks/useTheme';
@@ -144,35 +158,35 @@ export default function PlaceDetailScreen() {
         author: t('fe2.place_detail.review_1_author'),
         time: t('fe2.place_detail.review_1_time'),
         text: t('fe2.place_detail.review_1_text'),
-        stars: '⭐⭐⭐⭐⭐',
+        stars: 5,
       },
       {
         id: 'r2',
         author: t('fe2.place_detail.review_2_author'),
         time: t('fe2.place_detail.review_2_time'),
         text: t('fe2.place_detail.review_2_text'),
-        stars: '⭐⭐⭐⭐⭐',
+        stars: 5,
       },
       {
         id: 'r3',
         author: t('fe2.place_detail.review_3_author'),
         time: t('fe2.place_detail.review_3_time'),
         text: t('fe2.place_detail.review_3_text'),
-        stars: '⭐⭐⭐⭐',
+        stars: 4,
       },
       {
         id: 'r4',
         author: t('fe2.place_detail.review_4_author'),
         time: t('fe2.place_detail.review_4_time'),
         text: t('fe2.place_detail.review_4_text'),
-        stars: '⭐⭐⭐⭐⭐',
+        stars: 5,
       },
       {
         id: 'r5',
         author: t('fe2.place_detail.review_5_author'),
         time: t('fe2.place_detail.review_5_time'),
         text: t('fe2.place_detail.review_5_text'),
-        stars: '⭐⭐⭐⭐⭐',
+        stars: 5,
       },
     ],
     [t]
@@ -615,54 +629,39 @@ export default function PlaceDetailScreen() {
 
             <View style={styles.badgeRow}>
               {place.opening.statusAtScheduled === 'OPEN' && (
-                <View style={[styles.badge, { backgroundColor: colors.successLight }]}>
-                  <Text style={[styles.badgeText, { color: colors.success }]}>
-                    {t('fe2.recommendation.open_at_scheduled', { time: scheduledTimeLabel })}
-                  </Text>
-                </View>
+                <Badge
+                  label={t('fe2.recommendation.open_at_scheduled', { time: scheduledTimeLabel })}
+                  tone="success"
+                  icon={Clock}
+                />
               )}
               {place.opening.statusAtScheduled === 'CLOSED' && (
-                <View style={[styles.badge, { backgroundColor: colors.dangerLight }]}>
-                  <Text style={[styles.badgeText, { color: colors.danger }]}>
-                    {t('fe2.recommendation.closed_at_scheduled', { time: scheduledTimeLabel })}
-                  </Text>
-                </View>
+                <Badge
+                  label={t('fe2.recommendation.closed_at_scheduled', { time: scheduledTimeLabel })}
+                  tone="danger"
+                  icon={Clock}
+                />
               )}
               {place.opening.statusAtScheduled === 'UNKNOWN' && (
-                <View style={[styles.badge, { backgroundColor: colors.surfaceAlt }]}>
-                  <Text style={[styles.badgeText, { color: colors.placeholder }]}>
-                    {t('fe2.recommendation.unknown_at_scheduled')}
-                  </Text>
-                </View>
+                <Badge label={t('fe2.recommendation.unknown_at_scheduled')} tone="neutral" icon={Clock} />
               )}
               {place.opening.fallbackToRegularHours && (
-                <View style={[styles.badge, { backgroundColor: colors.infoLight }]}>
-                  <Text style={[styles.badgeText, { color: colors.info }]}>
-                    {t('fe2.recommendation.regular_hours_badge')}
-                  </Text>
-                </View>
+                <Badge label={t('fe2.recommendation.regular_hours_badge')} tone="info" icon={CalendarClock} />
               )}
             </View>
 
             {place.opening.closingStatus === 'CLOSING_SOON' &&
               place.opening.nextClosingAt && (
-                <View
-                  style={[
-                    styles.alertBox,
-                    { backgroundColor: colors.warningLight, borderColor: colors.warning },
-                  ]}
-                >
-                  <Text style={[styles.alertTitle, { color: colors.warning }]}>
-                    {t('fe2.place_detail.closing_soon_alert_title')}
-                  </Text>
-                  <Text style={[styles.alertBody, { color: colors.text }]}>
-                    {t('fe2.place_detail.closing_soon_alert_body', {
-                      closeTime: place.opening.nextClosingAt,
-                      mins: closingMins ?? 45,
-                      scheduledTime: scheduledTimeLabel,
-                    })}
-                  </Text>
-                </View>
+                <InlineAlert
+                  tone="warning"
+                  icon={Clock}
+                  title={t('fe2.place_detail.closing_soon_alert_title')}
+                  message={t('fe2.place_detail.closing_soon_alert_body', {
+                    closeTime: place.opening.nextClosingAt,
+                    mins: closingMins ?? 45,
+                    scheduledTime: scheduledTimeLabel,
+                  })}
+                />
               )}
 
             {displayedHoursLines.length > 0 ? (
@@ -681,9 +680,12 @@ export default function PlaceDetailScreen() {
             ) : null}
 
             {place.opening.fallbackToRegularHours && (
-              <Text style={[styles.noDataHint, { color: colors.info }]}>
-                {t('fe2.place_detail.regular_hours_hint')}
-              </Text>
+              <View style={styles.iconNoteRow}>
+                <CalendarClock size={14} color={colors.info} />
+                <Text style={[styles.noDataHint, styles.iconNoteText, { color: colors.info }]}>
+                  {t('fe2.place_detail.regular_hours_hint')}
+                </Text>
+              </View>
             )}
           </View>
 
@@ -694,97 +696,65 @@ export default function PlaceDetailScreen() {
                 {t('fe2.place_detail.weather_section')}
               </Text>
               <View style={styles.badgeRow}>
-                {place.weather.outdoorExposure !== 'UNKNOWN' && (
-                  <View
-                    style={[
-                      styles.badge,
-                      {
-                        backgroundColor:
-                          place.weather.outdoorExposure === 'OUTDOOR'
-                            ? colors.infoLight
-                            : colors.surfaceAlt,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        {
-                          color:
-                            place.weather.outdoorExposure === 'OUTDOOR'
-                              ? colors.info
-                              : colors.subtext,
-                        },
-                      ]}
-                    >
-                      {place.weather.outdoorExposure === 'OUTDOOR'
-                        ? t('fe2.recommendation.outdoor_badge')
-                        : t('fe2.recommendation.indoor_badge')}
-                    </Text>
-                  </View>
-                )}
+                {place.weather.outdoorExposure !== 'UNKNOWN' &&
+                  (place.weather.outdoorExposure === 'OUTDOOR' ? (
+                    <Badge label={t('fe2.recommendation.outdoor_badge')} tone="info" icon={Trees} />
+                  ) : (
+                    <Badge label={t('fe2.recommendation.indoor_badge')} tone="neutral" icon={House} />
+                  ))}
 
                 {place.weather.dataStatus === 'AVAILABLE' &&
                   place.weather.temperatureCelsius !== null && (
-                    <View style={[styles.badge, { backgroundColor: colors.surfaceAlt }]}>
-                      <Text style={[styles.badgeText, { color: colors.text }]}>
-                        {t('fe2.recommendation.weather_ok_badge', {
-                          temp: place.weather.temperatureCelsius,
-                          prob: place.weather.precipitationProbabilityPct ?? 0,
-                        })}
-                      </Text>
-                    </View>
+                    <Badge
+                      label={t('fe2.recommendation.weather_ok_badge', {
+                        temp: place.weather.temperatureCelsius,
+                        prob: place.weather.precipitationProbabilityPct ?? 0,
+                      })}
+                      tone="neutral"
+                      icon={CloudSun}
+                    />
                   )}
               </View>
 
               {place.weather.weatherWarning?.code === 'POSSIBLE_RAIN' ? (
-                <View
-                  style={[
-                    styles.alertBox,
-                    { backgroundColor: colors.dangerLight, borderColor: colors.danger },
-                  ]}
-                >
-                  <Text style={[styles.alertBody, { color: colors.danger, fontWeight: '600' }]}>
-                    {(() => {
-                      const sDate = new Date(place.weather.weatherWarning.forecastWindow.startsAt);
-                      const eDate = new Date(place.weather.weatherWarning.forecastWindow.endsAt);
-                      const valid = !Number.isNaN(sDate.getTime()) && !Number.isNaN(eDate.getTime());
-                      if (!valid) return t('fe2.place_detail.possible_rain_box_no_window');
-                      const windowText = `${formatMeetupTime(sDate, i18n.language)}–${formatMeetupTime(eDate, i18n.language)}`;
-                      return t('fe2.place_detail.possible_rain_box', { window: windowText });
-                    })()}
-                  </Text>
-                </View>
+                <InlineAlert
+                  tone="danger"
+                  icon={CloudRain}
+                  title={(() => {
+                    const sDate = new Date(place.weather.weatherWarning.forecastWindow.startsAt);
+                    const eDate = new Date(place.weather.weatherWarning.forecastWindow.endsAt);
+                    const valid = !Number.isNaN(sDate.getTime()) && !Number.isNaN(eDate.getTime());
+                    if (!valid) return t('fe2.place_detail.possible_rain_box_no_window');
+                    const windowText = `${formatMeetupTime(sDate, i18n.language)}–${formatMeetupTime(eDate, i18n.language)}`;
+                    return t('fe2.place_detail.possible_rain_box', { window: windowText });
+                  })()}
+                />
               ) : place.weather.hasWeatherWarning ? (
-                <View
-                  style={[
-                    styles.alertBox,
-                    { backgroundColor: colors.dangerLight, borderColor: colors.danger },
-                  ]}
-                >
-                  <Text style={[styles.alertBody, { color: colors.danger, fontWeight: '600' }]}>
-                    {t('fe2.place_detail.weather_warning_box', {
-                      prob: place.weather.precipitationProbabilityPct ?? 80,
-                      wind: place.weather.windSpeedKmh ?? 25,
-                    })}
-                  </Text>
-                </View>
-              ) : place.weather.dataStatus === 'UNAVAILABLE' ? (
-                <Text style={styles.hoursText}>
-                  {t('fe2.place_detail.weather_unavailable_box')}
-                </Text>
-              ) : place.weather.dataStatus === 'OUT_OF_RANGE' ? (
-                <Text style={styles.hoursText}>
-                  {t('fe2.place_detail.weather_out_of_range_box')}
-                </Text>
-              ) : place.weather.outdoorExposure === 'INDOOR' ? (
-                <Text style={styles.hoursText}>
-                  {t('fe2.place_detail.weather_safe_box')}
-                </Text>
+                <InlineAlert
+                  tone="danger"
+                  icon={CloudRain}
+                  title={t('fe2.place_detail.weather_warning_box', {
+                    prob: place.weather.precipitationProbabilityPct ?? 80,
+                    wind: place.weather.windSpeedKmh ?? 25,
+                  })}
+                />
               ) : (
-                <Text style={styles.hoursText}>
-                  {t('fe2.place_detail.weather_neutral_box')}
-                </Text>
+                (() => {
+                  const note =
+                    place.weather.dataStatus === 'UNAVAILABLE'
+                      ? { Icon: CloudOff, text: t('fe2.place_detail.weather_unavailable_box') }
+                      : place.weather.dataStatus === 'OUT_OF_RANGE'
+                        ? { Icon: CloudOff, text: t('fe2.place_detail.weather_out_of_range_box') }
+                        : place.weather.outdoorExposure === 'INDOOR'
+                          ? { Icon: ShieldCheck, text: t('fe2.place_detail.weather_safe_box') }
+                          : { Icon: Info, text: t('fe2.place_detail.weather_neutral_box') };
+                  return (
+                    <View style={styles.iconNoteRow}>
+                      <note.Icon size={14} color={colors.subtext} />
+                      <Text style={[styles.hoursText, styles.iconNoteText]}>{note.text}</Text>
+                    </View>
+                  );
+                })()
               )}
             </View>
           )}
@@ -796,9 +766,12 @@ export default function PlaceDetailScreen() {
               { borderColor: colors.purple, borderWidth: 1 },
             ]}
           >
-            <Text style={[styles.sectionTitle, { color: colors.purple }]}>
-              🎯 {t('fe2.place_detail.viewer_section_title')}
-            </Text>
+            <View style={styles.iconNoteRow}>
+              <Target size={16} color={colors.purple} />
+              <Text style={[styles.sectionTitle, { color: colors.purple }]}>
+                {t('fe2.place_detail.viewer_section_title')}
+              </Text>
+            </View>
 
             {utilityRows.map((row, idx) => {
               const pct = Math.round(row.value * 100);
@@ -865,42 +838,23 @@ export default function PlaceDetailScreen() {
               </View>
             )}
 
-            <Text style={styles.privacyNote}>
-              {t('fe2.place_detail.viewer_privacy_note')}
-            </Text>
+            <View style={styles.iconNoteRow}>
+              <Lock size={12} color={colors.placeholder} />
+              <Text style={[styles.privacyNote, styles.iconNoteText]}>
+                {t('fe2.place_detail.viewer_privacy_note')}
+              </Text>
+            </View>
           </View>
 
           {/* ETA, Travel Mode & Traffic */}
           <View style={styles.card}>
             <View style={styles.sectionTopRow}>
               <Text style={styles.sectionTitle}>{t('fe2.place_detail.eta_section_estimated')}</Text>
-              <View
-                style={[
-                  styles.smallBadge,
-                  {
-                    backgroundColor:
-                      effectiveRoutingPreference === 'TRAFFIC_AWARE'
-                        ? colors.successLight
-                        : colors.warningLight,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.smallBadgeText,
-                    {
-                      color:
-                        effectiveRoutingPreference === 'TRAFFIC_AWARE'
-                          ? colors.success
-                          : colors.warning,
-                    },
-                  ]}
-                >
-                  {effectiveRoutingPreference === 'TRAFFIC_AWARE'
-                    ? t('fe2.recommendation.traffic_aware_badge')
-                    : t('fe2.recommendation.traffic_unaware_badge')}
-                </Text>
-              </View>
+              {effectiveRoutingPreference === 'TRAFFIC_AWARE' ? (
+                <Badge label={t('fe2.recommendation.traffic_aware_badge')} tone="success" icon={TrafficCone} />
+              ) : (
+                <Badge label={t('fe2.recommendation.traffic_unaware_badge')} tone="warning" icon={Route} />
+              )}
             </View>
 
             <View style={styles.etaSummary}>
@@ -935,7 +889,7 @@ export default function PlaceDetailScreen() {
                 hasTravelMode && effectiveRoutingPreference === 'TRAFFIC_AWARE'
                   ? Math.max(0, etaMin - staticMin)
                   : 0;
-              const modeIcon = m.travelMode === 'DRIVE' ? '🚗' : '🛵';
+              const ModeIcon = m.travelMode === 'DRIVE' ? Car : Bike;
               const modeLabel =
                 m.travelMode === 'DRIVE'
                   ? t('fe2.recommendation.travel_mode_drive')
@@ -943,11 +897,13 @@ export default function PlaceDetailScreen() {
 
               return (
                 <View key={m.participantId} style={styles.memberRow}>
-                  <Text style={styles.memberName}>
-                    {hasTravelMode ? `${modeIcon} ` : ''}
-                    {m.name === 'Bạn' ? t('fe2.common.you') : m.name}
-                    {hasTravelMode ? ` • ${modeLabel}` : ''}
-                  </Text>
+                  <View style={[styles.iconNoteRow, styles.iconNoteText]}>
+                    {hasTravelMode && <ModeIcon size={14} color={colors.subtext} />}
+                    <Text style={styles.memberName}>
+                      {m.name === 'Bạn' ? t('fe2.common.you') : m.name}
+                      {hasTravelMode ? ` • ${modeLabel}` : ''}
+                    </Text>
+                  </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     {deltaMin > 0 && (
                       <Text style={{ fontSize: 11, color: colors.warning, fontWeight: '600' }}>
@@ -962,9 +918,12 @@ export default function PlaceDetailScreen() {
               );
             })}
 
-            <Text style={styles.noDataHint}>
-              {t('fe2.place_detail.no_departure_note')}
-            </Text>
+            <View style={styles.iconNoteRow}>
+              <Info size={14} color={colors.placeholder} />
+              <Text style={[styles.noDataHint, styles.iconNoteText]}>
+                {t('fe2.place_detail.no_departure_note')}
+              </Text>
+            </View>
           </View>
 
           {/* Rating & Community Reviews */}
@@ -1031,9 +990,14 @@ export default function PlaceDetailScreen() {
                     style={[styles.reviewCard, { backgroundColor: colors.surfaceAlt }]}
                   >
                     <View style={styles.reviewHeader}>
-                      <Text style={styles.reviewAuthor}>
-                        {rev.author} {rev.stars}
-                      </Text>
+                      <View style={styles.iconNoteRow}>
+                        <Text style={styles.reviewAuthor}>{rev.author}</Text>
+                        <View style={styles.reviewStars}>
+                          {Array.from({ length: rev.stars }, (_, i) => (
+                            <Star key={i} size={12} color={colors.warning} fill={colors.warning} />
+                          ))}
+                        </View>
+                      </View>
                       <Text style={styles.reviewTime}>{rev.time}</Text>
                     </View>
                     <Text style={styles.reviewText}>{rev.text}</Text>
@@ -1287,20 +1251,9 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       alignSelf: 'flex-start',
     },
     badgeText: { fontSize: 12, fontWeight: '600' },
-    smallBadge: {
-      borderRadius: 6,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-    },
-    smallBadgeText: { fontSize: 11, fontWeight: '700' },
-    alertBox: {
-      borderRadius: 10,
-      borderWidth: 1,
-      padding: 10,
-      gap: 4,
-    },
-    alertTitle: { fontSize: 13, fontWeight: '800' },
-    alertBody: { fontSize: 12, lineHeight: 18 },
+    iconNoteRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    iconNoteText: { flexShrink: 1 },
+    reviewStars: { flexDirection: 'row', gap: 1 },
     hoursText: { fontSize: 13, color: c.subtext, lineHeight: 19 },
     noDataHint: {
       fontSize: 12,

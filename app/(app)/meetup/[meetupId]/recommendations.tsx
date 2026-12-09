@@ -28,6 +28,12 @@ import {
   CalendarClock,
   Clapperboard,
   Search,
+  Info,
+  MapPin,
+  CloudOff,
+  CloudRain,
+  TrafficCone,
+  Target,
 } from 'lucide-react-native';
 import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { formatMeetupDateTime, formatMeetupTime } from '@/utils/meetup';
@@ -1331,6 +1337,7 @@ export default function RecommendationScreen() {
             { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
           ]}
         >
+          <Lock size={14} color={colors.warning} />
           <Text style={[styles.alertBannerText, { color: colors.warning }]}>
             {t('fe2.recommendation.run_legacy_locked_notice')}
           </Text>
@@ -1346,6 +1353,7 @@ export default function RecommendationScreen() {
               { backgroundColor: colors.infoLight, borderBottomColor: colors.info },
             ]}
           >
+            <MapPin size={14} color={colors.info} />
             <Text style={[styles.alertBannerText, { color: colors.info }]}>
               {t('fe2.recommendation.search_radius_expanded_banner', {
                 fromKm: formatKm(runSearchRadius.initialSearchRadiusMeters),
@@ -1364,6 +1372,7 @@ export default function RecommendationScreen() {
               { backgroundColor: colors.infoLight, borderBottomColor: colors.info },
             ]}
           >
+            <Info size={14} color={colors.info} />
             <Text style={[styles.alertBannerText, { color: colors.info }]}>
               {t('fe2.recommendation.result_below_k_banner', {
                 count: processedPlaces.length,
@@ -1380,6 +1389,7 @@ export default function RecommendationScreen() {
             { backgroundColor: colors.surfaceAlt, borderBottomColor: colors.border },
           ]}
         >
+          <CloudOff size={14} color={colors.subtext} />
           <Text style={[styles.alertBannerText, { color: colors.subtext }]}>
             {t('fe2.recommendation.weather_unavailable_banner')}
           </Text>
@@ -1394,6 +1404,7 @@ export default function RecommendationScreen() {
             { backgroundColor: colors.infoLight, borderBottomColor: colors.info },
           ]}
         >
+          <CloudRain size={14} color={colors.info} />
           <Text style={[styles.alertBannerText, { color: colors.info }]}>
             {t('fe2.recommendation.weather_relaxed_banner')}
           </Text>
@@ -1408,6 +1419,7 @@ export default function RecommendationScreen() {
             { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
           ]}
         >
+          <TrafficCone size={14} color={colors.warning} />
           <Text style={[styles.alertBannerText, { color: colors.warning }]}>
             {t('fe2.recommendation.traffic_fallback_banner')}
           </Text>
@@ -1419,6 +1431,7 @@ export default function RecommendationScreen() {
         ((!isRealMeetup && !hasServerData) ||
           (hasServerData && missingLocationMemberNames.length > 0)) && (
           <View style={styles.missingBanner}>
+            <AlertTriangle size={14} color={colors.warning} />
             <Text style={styles.missingText}>
               {t('fe2.recommendation.missing_location', {
                 name: hasServerData
@@ -1837,8 +1850,9 @@ export default function RecommendationScreen() {
                   </Text>
                 </View>
                 <View style={styles.metaRow}>
+                  <Target size={13} color={colors.purple} />
                   <Text style={[styles.metaText, { color: colors.purple }]}>
-                    🎯 {Math.round(selectedMapPlace.viewerFeature.memberUtility * 100)}%
+                    {Math.round(selectedMapPlace.viewerFeature.memberUtility * 100)}%
                   </Text>
                 </View>
               </View>
@@ -2033,23 +2047,30 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontWeight: '700',
     },
     alertBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
       borderBottomWidth: 1,
       paddingHorizontal: 16,
       paddingVertical: 8,
     },
     alertBannerText: {
+      flexShrink: 1,
       fontSize: 12,
       lineHeight: 17,
       fontWeight: '600',
     },
     missingBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
       backgroundColor: c.warningLight,
       borderBottomWidth: 1,
       borderBottomColor: c.warning,
       paddingHorizontal: 16,
       paddingVertical: 7,
     },
-    missingText: { fontSize: 12, color: c.warning },
+    missingText: { flexShrink: 1, fontSize: 12, color: c.warning },
     controlBar: {
       flexDirection: 'row',
       alignItems: 'center',

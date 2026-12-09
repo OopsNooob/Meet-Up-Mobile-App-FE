@@ -12,6 +12,8 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
+import { AlertTriangle, Lightbulb, ListChecks, Sparkles, Target, X } from 'lucide-react-native';
+import { Badge } from '@/components/common/Badge';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { ErrorState } from '@/components/common/StateViews';
 import { ExplanationSkeleton } from '@/components/common/Skeleton';
@@ -164,22 +166,10 @@ export default function AiExplanationScreen() {
 
   const badgeConfig =
     serverAiExplanation?.source === 'ai'
-      ? {
-          bg: colors.purpleLight,
-          fg: colors.purple,
-          label: t('fe2.ai_explanation.source_ai_badge'),
-        }
+      ? { tone: 'purple' as const, icon: Sparkles, label: t('fe2.ai_explanation.source_ai_badge') }
       : serverAiExplanation?.source === 'rule_fallback'
-        ? {
-            bg: colors.surfaceAlt,
-            fg: colors.subtext,
-            label: t('fe2.ai_explanation.source_fallback_badge'),
-          }
-        : {
-            bg: colors.purpleLight,
-            fg: colors.purple,
-            label: t('fe2.ai_explanation.ai_badge'),
-          };
+        ? { tone: 'neutral' as const, icon: Lightbulb, label: t('fe2.ai_explanation.source_fallback_badge') }
+        : { tone: 'purple' as const, icon: Sparkles, label: t('fe2.ai_explanation.ai_badge') };
 
   const travelModeLabel =
     place.viewerFeature.travelMode === 'DRIVE'
@@ -198,7 +188,7 @@ export default function AiExplanationScreen() {
         <View style={styles.header}>
           <Text style={styles.title}>{t('fe2.ai_explanation.screen_title')}</Text>
           <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
-            <Text style={[styles.closeText, { color: colors.placeholder }]}>✕</Text>
+            <X size={20} color={colors.placeholder} />
           </TouchableOpacity>
         </View>
 
@@ -262,11 +252,7 @@ export default function AiExplanationScreen() {
                 </View>
               )}
               <View style={{ gap: 8 }}>
-                <View style={[styles.aiBadge, { backgroundColor: badgeConfig.bg }]}>
-                  <Text style={[styles.aiBadgeText, { color: badgeConfig.fg }]}>
-                    {badgeConfig.label}
-                  </Text>
-                </View>
+                <Badge label={badgeConfig.label} tone={badgeConfig.tone} icon={badgeConfig.icon} />
                 <Text style={styles.explanationText}>{aiSummaryText}</Text>
               </View>
 
@@ -277,9 +263,12 @@ export default function AiExplanationScreen() {
                   { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
                 ]}
               >
-                <Text style={[styles.sectionTitle, { color: colors.purple }]}>
-                  🎯 {t('fe2.ai_explanation.viewer_reason_section')}
-                </Text>
+                <View style={styles.sectionTitleRow}>
+                  <Target size={14} color={colors.purple} />
+                  <Text style={[styles.sectionTitle, { color: colors.purple }]}>
+                    {t('fe2.ai_explanation.viewer_reason_section')}
+                  </Text>
+                </View>
                 <Text style={styles.factMeta}>
                   •{' '}
                   {t('fe2.ai_explanation.viewer_fit_line', {
@@ -305,9 +294,10 @@ export default function AiExplanationScreen() {
                   { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
                 ]}
               >
-                <Text style={styles.sectionTitle}>
-                  ✨ {t('fe2.ai_explanation.facts_section')}
-                </Text>
+                <View style={styles.sectionTitleRow}>
+                  <ListChecks size={14} color={colors.text} />
+                  <Text style={styles.sectionTitle}>{t('fe2.ai_explanation.facts_section')}</Text>
+                </View>
                 <View style={styles.highlightsList}>
                   <Text style={styles.factMeta}>
                     • {t('fe2.ai_explanation.highlight_avg_eta', { mins: avgEtaMin })}
@@ -327,9 +317,12 @@ export default function AiExplanationScreen() {
                     { backgroundColor: colors.warningLight, borderColor: colors.warning },
                   ]}
                 >
-                  <Text style={[styles.sectionTitle, { color: colors.warning }]}>
-                    ⚠️ {t('fe2.ai_explanation.warnings_section')}
-                  </Text>
+                  <View style={styles.sectionTitleRow}>
+                    <AlertTriangle size={14} color={colors.warning} />
+                    <Text style={[styles.sectionTitle, { color: colors.warning }]}>
+                      {t('fe2.ai_explanation.warnings_section')}
+                    </Text>
+                  </View>
                   {friendlyWarnings.map((w, idx) => (
                     <Text
                       key={idx}
@@ -375,7 +368,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     },
     title: { fontSize: 18, fontWeight: '800', color: c.text },
     closeBtn: { padding: 4 },
-    closeText: { fontSize: 18 },
     placeName: {
       fontSize: 13,
       color: c.placeholder,
@@ -394,13 +386,6 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontSize: 12,
       fontWeight: '700',
     },
-    aiBadge: {
-      borderRadius: 8,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      alignSelf: 'flex-start',
-    },
-    aiBadgeText: { fontSize: 11, fontWeight: '700' },
     explanationText: { fontSize: 14, color: c.subtext, lineHeight: 22 },
     sectionBox: {
       borderRadius: 10,
@@ -408,6 +393,7 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       padding: 12,
       gap: 6,
     },
+    sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     sectionTitle: {
       fontSize: 13,
       fontWeight: '700',

@@ -7,8 +7,25 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
-import { CheckCircle2, Flag, Heart, Sparkles, Vote } from 'lucide-react-native';
+import {
+  Bike,
+  CalendarClock,
+  Car,
+  CheckCircle2,
+  Clock,
+  CloudRain,
+  CloudSun,
+  Flag,
+  Heart,
+  House,
+  Sparkles,
+  Star,
+  Target,
+  Trees,
+  Vote,
+} from 'lucide-react-native';
 import { Badge } from '@/components/common/Badge';
+import { iconSize } from '@/theme';
 import { useProfileStore } from '@/store/useProfileStore';
 import { getBusinessStatusInfo, getPriceLevelLabel } from '@/utils/placeDetails';
 import { resolveActivityTagLabel } from '@/utils/preferences';
@@ -144,55 +161,35 @@ export function PlaceCard({
       {/* Status chips: Rating + Scheduled Opening (FE-23) + Regular Hours fallback */}
       <View style={styles.infoRow}>
         {place.rating !== null ? (
-          <View style={[styles.chip, { backgroundColor: colors.warningLight }]}>
-            <Text style={[styles.chipText, { color: colors.subtext }]}>
-              ⭐ {place.rating.toFixed(1)}
-            </Text>
-          </View>
+          <Badge label={place.rating.toFixed(1)} tone="warning" icon={Star} />
         ) : (
-          <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.chipText, { color: colors.placeholder }]}>
-              {t('fe2.common.no_rating')}
-            </Text>
-          </View>
+          <Badge label={t('fe2.common.no_rating')} tone="neutral" icon={Star} />
         )}
 
-        {priceLabel && (
-          <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.chipText, { color: colors.subtext }]}>{priceLabel}</Text>
-          </View>
-        )}
+        {priceLabel && <Badge label={priceLabel} tone="neutral" />}
 
         {place.opening.statusAtScheduled === 'OPEN' && (
-          <View style={[styles.chip, { backgroundColor: colors.successLight }]}>
-            <Text style={[styles.chipText, { color: colors.success }]}>
-              {t('fe2.recommendation.open_at_scheduled', { time: scheduledTimeText })}
-            </Text>
-          </View>
+          <Badge
+            label={t('fe2.recommendation.open_at_scheduled', { time: scheduledTimeText })}
+            tone="success"
+            icon={Clock}
+          />
         )}
 
         {place.opening.statusAtScheduled === 'CLOSED' && (
-          <View style={[styles.chip, { backgroundColor: colors.dangerLight }]}>
-            <Text style={[styles.chipText, { color: colors.danger }]}>
-              {t('fe2.recommendation.closed_at_scheduled', { time: scheduledTimeText })}
-            </Text>
-          </View>
+          <Badge
+            label={t('fe2.recommendation.closed_at_scheduled', { time: scheduledTimeText })}
+            tone="danger"
+            icon={Clock}
+          />
         )}
 
         {place.opening.statusAtScheduled === 'UNKNOWN' && (
-          <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.chipText, { color: colors.placeholder }]}>
-              {t('fe2.recommendation.unknown_at_scheduled')}
-            </Text>
-          </View>
+          <Badge label={t('fe2.recommendation.unknown_at_scheduled')} tone="neutral" icon={Clock} />
         )}
 
         {place.opening.fallbackToRegularHours && (
-          <View style={[styles.chip, { backgroundColor: colors.infoLight }]}>
-            <Text style={[styles.chipText, { color: colors.info }]}>
-              {t('fe2.recommendation.regular_hours_badge')}
-            </Text>
-          </View>
+          <Badge label={t('fe2.recommendation.regular_hours_badge')} tone="info" icon={CalendarClock} />
         )}
       </View>
 
@@ -204,6 +201,7 @@ export function PlaceCard({
             { backgroundColor: colors.warningLight, borderColor: colors.warning },
           ]}
         >
+          <Clock size={iconSize.sm - 4} color={colors.warning} />
           <Text style={[styles.closingSoonText, { color: colors.warning }]}>
             {t('fe2.recommendation.closing_soon_badge', {
               closeTime: place.opening.nextClosingAt,
@@ -217,58 +215,36 @@ export function PlaceCard({
       {(weatherPolicy !== 'OFF' || hasPossibleRain) && (
         <View style={styles.infoRow}>
           {place.weather.outdoorExposure === 'INDOOR' && (
-            <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
-              <Text style={[styles.chipText, { color: colors.subtext }]}>
-                {t('fe2.recommendation.indoor_badge')}
-              </Text>
-            </View>
+            <Badge label={t('fe2.recommendation.indoor_badge')} tone="neutral" icon={House} />
           )}
           {place.weather.outdoorExposure === 'OUTDOOR' && (
-            <View style={[styles.chip, { backgroundColor: colors.infoLight }]}>
-              <Text style={[styles.chipText, { color: colors.info }]}>
-                {t('fe2.recommendation.outdoor_badge')}
-              </Text>
-            </View>
+            <Badge label={t('fe2.recommendation.outdoor_badge')} tone="info" icon={Trees} />
           )}
           {hasPossibleRain ? (
-            <View
-              style={[
-                styles.chip,
-                { backgroundColor: colors.dangerLight, borderWidth: 1, borderColor: colors.danger },
-              ]}
-            >
-              <Text style={[styles.chipText, { color: colors.danger }]}>
-                {t('fe2.recommendation.possible_rain_badge')}
-              </Text>
-            </View>
+            <Badge label={t('fe2.recommendation.possible_rain_badge')} tone="danger" icon={CloudRain} />
           ) : (
             place.weather.dataStatus === 'AVAILABLE' &&
             place.weather.hasWeatherWarning && (
-              <View
-                style={[
-                  styles.chip,
-                  { backgroundColor: colors.dangerLight, borderWidth: 1, borderColor: colors.danger },
-                ]}
-              >
-                <Text style={[styles.chipText, { color: colors.danger }]}>
-                  {t('fe2.recommendation.weather_warn_badge', {
-                    prob: place.weather.precipitationProbabilityPct ?? 80,
-                  })}
-                </Text>
-              </View>
+              <Badge
+                label={t('fe2.recommendation.weather_warn_badge', {
+                  prob: place.weather.precipitationProbabilityPct ?? 80,
+                })}
+                tone="danger"
+                icon={CloudRain}
+              />
             )
           )}
           {place.weather.dataStatus === 'AVAILABLE' &&
             !place.weather.hasWeatherWarning &&
             place.weather.temperatureCelsius !== null && (
-              <View style={[styles.chip, { backgroundColor: colors.surfaceAlt }]}>
-                <Text style={[styles.chipText, { color: colors.subtext }]}>
-                  {t('fe2.recommendation.weather_ok_badge', {
-                    temp: place.weather.temperatureCelsius,
-                    prob: place.weather.precipitationProbabilityPct ?? 0,
-                  })}
-                </Text>
-              </View>
+              <Badge
+                label={t('fe2.recommendation.weather_ok_badge', {
+                  temp: place.weather.temperatureCelsius,
+                  prob: place.weather.precipitationProbabilityPct ?? 0,
+                })}
+                tone="neutral"
+                icon={CloudSun}
+              />
             )}
         </View>
       )}
@@ -311,7 +287,7 @@ export function PlaceCard({
             hasTravelMode && routingPreference === 'TRAFFIC_AWARE'
               ? Math.max(0, etaMin - staticMin)
               : 0;
-          const modeIcon = m.travelMode === 'DRIVE' ? '🚗' : '🛵';
+          const ModeIcon = m.travelMode === 'DRIVE' ? Car : Bike;
           const modeLabel =
             m.travelMode === 'DRIVE'
               ? t('fe2.recommendation.travel_mode_drive')
@@ -319,13 +295,15 @@ export function PlaceCard({
 
           return (
             <View key={m.participantId} style={styles.memberRow}>
-              <Text style={[styles.memberName, { color: colors.subtext }]}>
-                {hasTravelMode ? `${modeIcon} ` : ''}
-                {m.name === 'Bạn' ? t('fe2.common.you') : m.name}
-                {hasTravelMode && (
-                  <Text style={{ fontSize: 11, color: colors.placeholder }}> • {modeLabel}</Text>
-                )}
-              </Text>
+              <View style={styles.memberNameRow}>
+                {hasTravelMode && <ModeIcon size={iconSize.sm - 4} color={colors.subtext} />}
+                <Text style={[styles.memberName, { color: colors.subtext }]}>
+                  {m.name === 'Bạn' ? t('fe2.common.you') : m.name}
+                  {hasTravelMode && (
+                    <Text style={{ fontSize: 11, color: colors.placeholder }}> • {modeLabel}</Text>
+                  )}
+                </Text>
+              </View>
               <View style={styles.memberEtaRight}>
                 {trafficDeltaMin > 0 && (
                   <Text style={[styles.trafficDeltaText, { color: colors.warning }]}>
@@ -349,8 +327,8 @@ export function PlaceCard({
         ]}
       >
         <View style={styles.viewerTopRow}>
+          <Target size={iconSize.sm - 4} color={colors.purple} />
           <Text style={[styles.viewerMatchText, { color: colors.purple }]}>
-            🎯{' '}
             {t('fe2.recommendation.viewer_match_label', {
               name: currentViewerName === 'Bạn' ? t('fe2.common.you') : currentViewerName,
               score: viewerScorePct,
@@ -439,16 +417,17 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
     },
     scaleBadgeText: { fontSize: 11, fontWeight: '600' },
     infoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
-    chip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
-    chipText: { fontSize: 11, fontWeight: '600' },
     closingSoonBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
       borderRadius: 8,
       borderWidth: 1,
       paddingHorizontal: 10,
       paddingVertical: 6,
       marginBottom: 8,
     },
-    closingSoonText: { fontSize: 11, fontWeight: '700' },
+    closingSoonText: { flexShrink: 1, fontSize: 11, fontWeight: '700' },
     etaSectionHint: { fontSize: 11, fontWeight: '600', marginBottom: 4 },
     etaRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
     etaBox: { flex: 1, borderRadius: 8, padding: 8, alignItems: 'center' },
@@ -461,6 +440,7 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       alignItems: 'center',
       paddingHorizontal: 4,
     },
+    memberNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
     memberName: { fontSize: 12 },
     memberEtaRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     trafficDeltaText: { fontSize: 11, fontWeight: '600' },
@@ -475,10 +455,10 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
     },
     viewerTopRow: {
       flexDirection: 'row',
-      justifyContent: 'space-between',
       alignItems: 'center',
+      gap: 6,
     },
-    viewerMatchText: { fontSize: 12, fontWeight: '700' },
+    viewerMatchText: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
     viewerTagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     tagPill: {
       borderRadius: 6,

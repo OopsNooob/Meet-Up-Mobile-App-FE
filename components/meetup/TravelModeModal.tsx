@@ -9,7 +9,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Lock, Navigation, ShieldCheck, X } from 'lucide-react-native';
+import { Bike, Car, Lock, Navigation, Route, ShieldCheck, TrafficCone, X } from 'lucide-react-native';
+import { Badge } from '@/components/common/Badge';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Button } from '@/components/common/Button';
@@ -170,19 +171,6 @@ export function TravelModeModal({
           color: colors.subtext,
           lineHeight: 17,
         },
-        betaBox: {
-          backgroundColor: colors.warningLight,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderColor: colors.warning,
-          padding: 10,
-        },
-        betaText: {
-          fontSize: 12,
-          color: colors.warning,
-          lineHeight: 17,
-          fontWeight: '500',
-        },
         routingCard: {
           backgroundColor: colors.surfaceAlt,
           borderRadius: radius.md,
@@ -197,16 +185,6 @@ export function TravelModeModal({
           color: colors.subtext,
           textTransform: 'uppercase',
           letterSpacing: 0.5,
-        },
-        routingBadge: {
-          alignSelf: 'flex-start',
-          paddingHorizontal: 10,
-          paddingVertical: 4,
-          borderRadius: 8,
-        },
-        routingBadgeText: {
-          fontSize: 12,
-          fontWeight: '700',
         },
         routingNote: {
           fontSize: 12,
@@ -281,7 +259,7 @@ export function TravelModeModal({
                   ]}
                   onPress={handleSelectTwoWheeler}
                 >
-                  <Text style={{ fontSize: 15 }}>🛵</Text>
+                  <Bike size={16} color={currentMode === 'TWO_WHEELER' ? colors.primary : colors.subtext} />
                   <Text
                     style={[
                       styles.modeBtnText,
@@ -301,7 +279,7 @@ export function TravelModeModal({
                   ]}
                   onPress={handleSelectDrive}
                 >
-                  <Text style={{ fontSize: 15 }}>🚗</Text>
+                  <Car size={16} color={currentMode === 'DRIVE' ? colors.primary : colors.subtext} />
                   <Text
                     style={[
                       styles.modeBtnText,
@@ -321,11 +299,7 @@ export function TravelModeModal({
 
             {/* Google Maps Two-Wheeler Caution Note (FE-24) */}
             {isTwoWheeler && (
-              <View style={styles.betaBox}>
-                <Text style={styles.betaText}>
-                  {t('fe2.recommendation.two_wheeler_beta_note')}
-                </Text>
-              </View>
+              <InlineAlert tone="warning" title={t('fe2.recommendation.two_wheeler_beta_note')} />
             )}
 
             {/* Read-only Server Traffic Routing Badge (FE-24: No client toggle) */}
@@ -333,33 +307,11 @@ export function TravelModeModal({
               <Text style={styles.sectionTitle}>
                 {t('fe2.recommendation.routing_status_section')}
               </Text>
-              <View
-                style={[
-                  styles.routingBadge,
-                  {
-                    backgroundColor:
-                      routingPreference === 'TRAFFIC_AWARE'
-                        ? colors.successLight
-                        : colors.warningLight,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.routingBadgeText,
-                    {
-                      color:
-                        routingPreference === 'TRAFFIC_AWARE'
-                          ? colors.success
-                          : colors.warning,
-                    },
-                  ]}
-                >
-                  {routingPreference === 'TRAFFIC_AWARE'
-                    ? t('fe2.recommendation.traffic_aware_badge')
-                    : t('fe2.recommendation.traffic_unaware_badge')}
-                </Text>
-              </View>
+              {routingPreference === 'TRAFFIC_AWARE' ? (
+                <Badge label={t('fe2.recommendation.traffic_aware_badge')} tone="success" icon={TrafficCone} />
+              ) : (
+                <Badge label={t('fe2.recommendation.traffic_unaware_badge')} tone="warning" icon={Route} />
+              )}
               <Text style={styles.routingNote}>
                 {t('fe2.recommendation.routing_config_note')}
               </Text>
