@@ -1,12 +1,21 @@
 import { useCallback, useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Inbox, Send } from 'lucide-react-native';
-import { AsyncView, Button, Screen, useToast } from '@/components/common';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PaginationFooter,
+  Screen,
+  useToast,
+} from '@/components/common';
 import { FriendRow } from '@/components/friend/FriendRow';
 import { RelationshipActions } from '@/components/friend/RelationshipActions';
 import { routes } from '@/constants/routes';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useFriendRequests } from '@/hooks/useFriends';
 import { useTheme } from '@/hooks/useTheme';
 import { useFriendStore } from '@/store/useFriendStore';
@@ -23,6 +32,15 @@ export default function FriendRequestsScreen() {
   const [tab, setTab] = useState<FriendRequestDirection>('incoming');
   const [refreshing, setRefreshing] = useState(false);
 
+  const isIncoming = tab === 'incoming';
+  const activeRequests = isIncoming ? incoming : outgoing;
+  const activeState = isIncoming ? incomingState : outgoingState;
+
+  const { visibleItems, hasMore, isLoadingMore, loadMore, reset } = useClientPagination(
+    activeRequests,
+    { initialCount: 15, pageSize: 15, resetKey: tab },
+  );
+
   useFocusEffect(
     useCallback(() => {
       void useFriendStore.getState().refreshAll();
@@ -32,17 +50,13 @@ export default function FriendRequestsScreen() {
   const onRefresh = async () => {
     setRefreshing(true);
     const error = await useFriendStore.getState().refreshAll();
+    reset();
     setRefreshing(false);
     if (error) toast.show(getFriendErrorMessage(t, error), { tone: 'danger' });
   };
 
-  const isIncoming = tab === 'incoming';
-
-  return (
-    <Screen
-      scroll
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-    >
+  const tabsBar = (
+    <View style={styles.tabsWrap}>
       <View style={styles.tabs} accessibilityRole="tablist">
         <Button
           label={t('friend.incoming_tab', { count: incoming.length })}
@@ -59,35 +73,73 @@ export default function FriendRequestsScreen() {
           onPress={() => setTab('outgoing')}
         />
       </View>
+    </View>
+  );
 
-      <AsyncView
-        state={isIncoming ? incomingState : outgoingState}
-        onRetry={refresh}
-        empty={
-          isIncoming
-            ? { icon: Inbox, title: t('friend.incoming_empty_title') }
-            : {
-                icon: Send,
-                title: t('friend.outgoing_empty_title'),
-                actionLabel: t('friend.find_friends'),
-                onAction: () => router.push(routes.friendSearch),
-              }
+  if (activeState.status === 'loading') {
+    return (
+      <Screen padded={false}>
+        {tabsBar}
+        <LoadingState />
+      </Screen>
+    );
+  }
+
+  if (activeState.status === 'error') {
+    return (
+      <Screen padded={false}>
+        {tabsBar}
+        <ErrorState error={activeState.error} onRetry={refresh} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen padded={false}>
+      {tabsBar}
+      <FlatList
+        data={visibleItems}
+        keyExtractor={(request) => request.id}
+        contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
         }
-      >
-        {(requests) => (
-          <View style={styles.list}>
-            {requests.map((request) => (
-              <FriendRow key={request.id} user={request.user} actions={<RelationshipActions user={request.user} />} />
-            ))}
-          </View>
+        ListEmptyComponent={
+          isIncoming ? (
+            <EmptyState icon={Inbox} title={t('friend.incoming_empty_title')} />
+          ) : (
+            <EmptyState
+              icon={Send}
+              title={t('friend.outgoing_empty_title')}
+              actionLabel={t('friend.find_friends')}
+              onAction={() => router.push(routes.friendSearch)}
+            />
+          )
+        }
+        renderItem={({ item: request }) => (
+          <FriendRow user={request.user} actions={<RelationshipActions user={request.user} />} />
         )}
-      </AsyncView>
+        ListFooterComponent={
+          activeRequests.length > 0 ? (
+            <PaginationFooter
+              hasMore={hasMore}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={loadMore}
+              itemCount={visibleItems.length}
+              totalCount={activeRequests.length}
+            />
+          ) : null
+        }
+        onEndReached={hasMore ? loadMore : undefined}
+        onEndReachedThreshold={0.4}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  tabsWrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xs },
   tabs: { flexDirection: 'row', gap: spacing.sm },
   tab: { flex: 1 },
-  list: { gap: spacing.sm },
+  listContent: { padding: spacing.lg, gap: spacing.sm, flexGrow: 1 },
 });

@@ -1642,6 +1642,7 @@
     "privacy_hint": "History only includes the time and the chosen place — MeetUp does not keep your routes or GPS locations.",
     "empty_title": "No finished meetups yet",
     "empty_description": "Meetups that picked a place and have finished will appear here.",
+    "empty_selected_description": "You currently have {{count}} finalized meetup(s). A meetup appears in history once its scheduled time arrives and the organizer taps Finish meetup.",
     "go_meetups": "View my meetups",
     "chosen_place_title": "Chosen place",
     "directions": "Directions",

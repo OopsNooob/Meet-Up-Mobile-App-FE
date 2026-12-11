@@ -14,6 +14,7 @@ import type {
   MeetupListResponse,
   MeetupParticipantResponse,
   MeetupSummaryResponse,
+  OffsetPage,
   UpdateMeetupRequest,
 } from '@/types/api';
 import { mapServerTimePoll } from '@/utils/timePoll';
@@ -44,8 +45,10 @@ export const MEETUP_PATHS = {
     `/meetups/${encodeURIComponent(meetupId)}/participants/${encodeURIComponent(userId)}`,
 } as const;
 
-export const MEETUP_LIST_PAGE_SIZE = 50;
+export const MEETUP_LIST_PAGE_SIZE = 10;
 export const MEETUP_HISTORY_PAGE_SIZE = 20;
+const MEETUP_BULK_PAGE_SIZE = 50;
+const MAX_MEETUP_PAGES = 10;
 
 const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   MEETUP_NOT_FOUND: 'meetup_not_found',
@@ -200,12 +203,31 @@ export const meetupService = {
     return [...DEFAULT_MEETUP_PLACE_TYPES];
   },
 
-  listMine(): Promise<Meetup[]> {
+  listPage(offset = 0, limit = MEETUP_LIST_PAGE_SIZE): Promise<OffsetPage<Meetup>> {
     return call(async () => {
       const { data } = await apiClient.get<MeetupListResponse>(MEETUP_PATHS.list, {
-        params: { offset: 0, limit: MEETUP_LIST_PAGE_SIZE },
+        params: { offset, limit },
       });
-      return data.items.map(toMeetup);
+      return {
+        items: data.items.map(toMeetup),
+        total: data.total,
+        offset: data.offset,
+        limit: data.limit,
+      };
+    });
+  },
+
+  listMine(): Promise<Meetup[]> {
+    return call(async () => {
+      const items: Meetup[] = [];
+      for (let page = 0; page < MAX_MEETUP_PAGES; page += 1) {
+        const { data } = await apiClient.get<MeetupListResponse>(MEETUP_PATHS.list, {
+          params: { offset: items.length, limit: MEETUP_BULK_PAGE_SIZE },
+        });
+        items.push(...data.items.map(toMeetup));
+        if (data.items.length < MEETUP_BULK_PAGE_SIZE || items.length >= data.total) break;
+      }
+      return items;
     });
   },
 

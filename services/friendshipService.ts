@@ -1,4 +1,5 @@
 import { apiClient, toApiError, type ApiError } from '@/services/apiClient';
+import type { OffsetPage } from '@/types/api';
 import type {
   Friend,
   FriendError,
@@ -136,16 +137,31 @@ async function call<T>(request: () => Promise<T>, fallbackFor404?: FriendErrorCo
 
 export const friendshipService = {
   /** `myUserId` để biết lời mời pending là mình gửi hay người kia gửi */
-  search(query: string, myUserId: string | null): Promise<UserSearchResult[]> {
+  searchPage(
+    query: string,
+    myUserId: string | null,
+    offset = 0,
+    limit = SEARCH_LIMIT,
+  ): Promise<OffsetPage<UserSearchResult>> {
     return call(async () => {
       const { data } = await apiClient.get<PageDto<FriendSearchItemDto>>(FRIEND_PATHS.search, {
-        params: { q: query, offset: 0, limit: SEARCH_LIMIT },
+        params: { q: query, offset, limit },
       });
-      return data.items.map(({ friendship, ...user }) => ({
-        user: toFriendUser(user),
-        ...toRelationship(friendship, myUserId),
-      }));
+      return {
+        items: data.items.map(({ friendship, ...user }) => ({
+          user: toFriendUser(user),
+          ...toRelationship(friendship, myUserId),
+        })),
+        total: data.total,
+        offset: data.offset,
+        limit: data.limit,
+      };
     });
+  },
+
+  async search(query: string, myUserId: string | null): Promise<UserSearchResult[]> {
+    const page = await this.searchPage(query, myUserId, 0, SEARCH_LIMIT);
+    return page.items;
   },
 
   listFriends(): Promise<Friend[]> {

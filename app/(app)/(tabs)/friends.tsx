@@ -1,11 +1,21 @@
 import { useCallback, useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Inbox, QrCode, ScanLine, Search, UserMinus, Users } from 'lucide-react-native';
-import { AsyncView, Button, ConfirmDialog, Screen, useToast } from '@/components/common';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PaginationFooter,
+  Screen,
+  useToast,
+} from '@/components/common';
 import { FriendRow } from '@/components/friend/FriendRow';
 import { routes } from '@/constants/routes';
+import { useClientPagination } from '@/hooks/useClientPagination';
 import { useFriends, useIncomingRequestCount } from '@/hooks/useFriends';
 import { useTheme } from '@/hooks/useTheme';
 import { useFriendStore } from '@/store/useFriendStore';
@@ -18,10 +28,15 @@ export default function FriendsTab() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();
-  const { state, refresh, unfriend, pendingUserIds } = useFriends();
+  const { state, friends, refresh, unfriend, pendingUserIds } = useFriends();
   const incomingCount = useIncomingRequestCount();
   const [refreshing, setRefreshing] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<Friend | null>(null);
+
+  const { visibleItems, hasMore, isLoadingMore, loadMore, reset } = useClientPagination(friends, {
+    initialCount: 15,
+    pageSize: 15,
+  });
 
   // Chưa có realtime (TODO(BE-03)): tải lại mỗi lần quay lại tab
   useFocusEffect(
@@ -33,6 +48,7 @@ export default function FriendsTab() {
   const onRefresh = async () => {
     setRefreshing(true);
     const error = await useFriendStore.getState().refreshAll();
+    reset();
     setRefreshing(false);
     if (error) toast.show(getFriendErrorMessage(t, error), { tone: 'danger' });
   };
@@ -48,12 +64,8 @@ export default function FriendsTab() {
     setConfirmTarget(null);
   };
 
-  return (
-    <Screen
-      scroll
-      edges={['left', 'right']}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-    >
+  const headerActions = (
+    <View style={styles.headerBlock}>
       <View style={styles.actions}>
         <Button
           label={t('friend.find_friends')}
@@ -89,39 +101,75 @@ export default function FriendsTab() {
           testID="friend-scan-button"
         />
       </View>
+    </View>
+  );
 
-      <AsyncView
-        state={state}
-        onRetry={refresh}
-        empty={{
-          icon: Users,
-          title: t('friend.list_empty_title'),
-          description: t('friend.list_empty_description'),
-          actionLabel: t('friend.find_friends'),
-          onAction: () => router.push(routes.friendSearch),
-        }}
-      >
-        {(friends) => (
-          <View style={styles.list}>
-            {friends.map((friend) => (
-              <FriendRow
-                key={friend.user.id}
-                user={friend.user}
-                actions={
-                  <Button
-                    label={t('friend.unfriend')}
-                    icon={UserMinus}
-                    variant="ghost"
-                    size="sm"
-                    disabled={pendingUserIds[friend.user.id] === true}
-                    onPress={() => setConfirmTarget(friend)}
-                  />
-                }
+  if (state.status === 'error') {
+    return (
+      <Screen edges={['left', 'right']}>
+        {headerActions}
+        <ErrorState error={state.error} onRetry={refresh} />
+      </Screen>
+    );
+  }
+
+  if (state.status === 'loading') {
+    return (
+      <Screen edges={['left', 'right']}>
+        {headerActions}
+        <LoadingState />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen edges={['left', 'right']} padded={false}>
+      <FlatList
+        data={visibleItems}
+        keyExtractor={(friend) => friend.user.id}
+        contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+        ListHeaderComponent={headerActions}
+        ListEmptyComponent={
+          <EmptyState
+            icon={Users}
+            title={t('friend.list_empty_title')}
+            description={t('friend.list_empty_description')}
+            actionLabel={t('friend.find_friends')}
+            onAction={() => router.push(routes.friendSearch)}
+          />
+        }
+        renderItem={({ item: friend }) => (
+          <FriendRow
+            user={friend.user}
+            actions={
+              <Button
+                label={t('friend.unfriend')}
+                icon={UserMinus}
+                variant="ghost"
+                size="sm"
+                disabled={pendingUserIds[friend.user.id] === true}
+                onPress={() => setConfirmTarget(friend)}
               />
-            ))}
-          </View>
+            }
+          />
         )}
-      </AsyncView>
+        ListFooterComponent={
+          friends.length > 0 ? (
+            <PaginationFooter
+              hasMore={hasMore}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={loadMore}
+              itemCount={visibleItems.length}
+              totalCount={friends.length}
+            />
+          ) : null
+        }
+        onEndReached={hasMore ? loadMore : undefined}
+        onEndReachedThreshold={0.4}
+      />
 
       <ConfirmDialog
         visible={confirmTarget !== null}
@@ -137,7 +185,8 @@ export default function FriendsTab() {
 }
 
 const styles = StyleSheet.create({
+  headerBlock: { gap: spacing.md },
   actions: { flexDirection: 'row', gap: spacing.sm },
   action: { flex: 1 },
-  list: { gap: spacing.sm },
+  listContent: { padding: spacing.lg, gap: spacing.sm, flexGrow: 1 },
 });

@@ -1642,6 +1642,7 @@
     "privacy_hint": "Lịch sử chỉ gồm thời gian và địa điểm đã chốt — MeetUp không lưu lộ trình hay vị trí GPS của bạn.",
     "empty_title": "Chưa có meetup nào kết thúc",
     "empty_description": "Meetup đã chốt địa điểm và kết thúc sẽ xuất hiện ở đây.",
+    "empty_selected_description": "Bạn đang có {{count}} meetup đã chốt địa điểm. Meetup sẽ xuất hiện trong lịch sử sau khi tới giờ hẹn và người tạo bấm Kết thúc meetup.",
     "go_meetups": "Xem meetup của tôi",
     "chosen_place_title": "Địa điểm đã chốt",
     "directions": "Chỉ đường",
