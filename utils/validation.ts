@@ -33,17 +33,6 @@ export function validateDisplayName(displayName: string): string | undefined {
   if (name.length > DISPLAY_NAME_MAX_LENGTH) return 'validation.display_name_too_long';
 }
 
-/** Giới hạn của BE cho `avatarUrl` (UpdateProfileRequest) */
-export const AVATAR_URL_MAX_LENGTH = 1000;
-
-/** Link avatar: rỗng = xóa ảnh (hợp lệ); có nhập thì phải là http(s) URL */
-export function validateAvatarUrl(value: string): string | undefined {
-  const url = value.trim();
-  if (!url) return undefined;
-  if (url.length > AVATAR_URL_MAX_LENGTH) return 'validation.avatar_url_too_long';
-  if (!/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(url)) return 'validation.avatar_url_invalid';
-}
-
 type RegisterField ='displayName' | 'email' | 'password' | 'confirmPassword';
 
 export function validateRegister(input: Record<RegisterField, string>): FieldErrors<RegisterField> {
