@@ -18,7 +18,7 @@ import {
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CalendarPlus, FileText, MapPin, Paperclip, Send, X } from 'lucide-react-native';
+import { CalendarPlus, FileText, Lock, MapPin, MessageCircle, Paperclip, Send, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
@@ -30,7 +30,7 @@ import {
 import { ChatAttachmentSheet } from '@/components/meetup/ChatAttachmentSheet';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { PaginationHeader } from '@/components/common/PaginationHeader';
-import { ErrorState } from '@/components/common/StateViews';
+import { EmptyState, ErrorState } from '@/components/common/StateViews';
 import { ChatSkeleton } from '@/components/common/Skeleton';
 import { useCursorList } from '@/hooks/useCursorList';
 import { useFriends } from '@/hooks/useFriends';
@@ -56,6 +56,7 @@ import {
 
 const MAX_ATTACHMENTS_PER_MESSAGE = 5;
 const PAGE_LIMIT = 50;
+const normalizeId = (id?: string | null) => (id ?? '').trim().toLowerCase();
 
 export default function DirectChatScreen() {
   const { t } = useTranslation();
@@ -67,8 +68,14 @@ export default function DirectChatScreen() {
   }>();
 
   const currentUserId = useAuthStore((s) => s.user?.id ?? 'u1');
-  const { friends } = useFriends();
-  const matchedFriend = friends.find((f) => f.user.id === peerId);
+  const { state: friendsState, friends } = useFriends();
+  const normalizedPeerId = normalizeId(peerId);
+  const normalizedCurrentUserId = normalizeId(currentUserId);
+  const matchedFriend = friends.find((f) => normalizeId(f.user.id) === normalizedPeerId);
+  const [forbiddenPeerId, setForbiddenPeerId] = useState<string | null>(null);
+  const isUnfriended =
+    forbiddenPeerId === normalizedPeerId ||
+    (friendsState.status === 'success' && !matchedFriend);
   const peerName = paramPeerName || matchedFriend?.user.name || `#${peerId.slice(0, 6)}`;
   const currentUserName = t('fe2.common.you');
 
@@ -86,8 +93,9 @@ export default function DirectChatScreen() {
   const { status: socketStatus, on, off } = useSocket();
 
   const resolveSenderName = useCallback(
-    (senderId: string) => (senderId === currentUserId ? currentUserName : peerName),
-    [currentUserId, currentUserName, peerName]
+    (senderId: string) =>
+      normalizeId(senderId) === normalizedCurrentUserId ? currentUserName : peerName,
+    [normalizedCurrentUserId, currentUserName, peerName]
   );
 
   const {
@@ -170,10 +178,12 @@ export default function DirectChatScreen() {
       senderUserId?: string;
       recipientUserId?: string;
     }) => {
+      const senderId = normalizeId(payload?.senderUserId);
+      const recipientId = normalizeId(payload?.recipientUserId);
       if (
-        payload?.senderUserId &&
-        payload.senderUserId !== peerId &&
-        payload.recipientUserId !== peerId
+        senderId &&
+        senderId !== normalizedPeerId &&
+        recipientId !== normalizedPeerId
       ) {
         return;
       }
@@ -185,7 +195,7 @@ export default function DirectChatScreen() {
       off('direct:chat-message');
       off('DirectChatMessageCreated.v1');
     };
-  }, [on, off, socketStatus, peerId, refreshLatest]);
+  }, [on, off, socketStatus, normalizedPeerId, refreshLatest]);
 
   const showFeedback = (msg: string) => {
     setFeedbackBanner(msg);
@@ -230,8 +240,11 @@ export default function DirectChatScreen() {
     router.push(routes.meetupCreate);
   }, 600);
 
+  const visiblePendingAttachments = isUnfriended ? [] : pendingAttachments;
+
   const handleOpenAttachmentSheet = useSinglePress(() => {
-    if (pendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+    if (isUnfriended) return;
+    if (visiblePendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
@@ -249,7 +262,8 @@ export default function DirectChatScreen() {
   };
 
   const handlePickLibrary = async () => {
-    const remaining = MAX_ATTACHMENTS_PER_MESSAGE - pendingAttachments.length;
+    if (isUnfriended) return;
+    const remaining = MAX_ATTACHMENTS_PER_MESSAGE - visiblePendingAttachments.length;
     if (remaining <= 0) {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
@@ -260,7 +274,8 @@ export default function DirectChatScreen() {
   };
 
   const handleTakePhoto = async () => {
-    const remaining = MAX_ATTACHMENTS_PER_MESSAGE - pendingAttachments.length;
+    if (isUnfriended) return;
+    const remaining = MAX_ATTACHMENTS_PER_MESSAGE - visiblePendingAttachments.length;
     if (remaining <= 0) {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
@@ -271,7 +286,8 @@ export default function DirectChatScreen() {
   };
 
   const handlePickDocument = async () => {
-    const remaining = MAX_ATTACHMENTS_PER_MESSAGE - pendingAttachments.length;
+    if (isUnfriended) return;
+    const remaining = MAX_ATTACHMENTS_PER_MESSAGE - visiblePendingAttachments.length;
     if (remaining <= 0) {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
@@ -284,7 +300,8 @@ export default function DirectChatScreen() {
     setPendingAttachments((prev) => prev.filter((item) => item.id !== attId));
   };
 
-  const canSend = inputText.trim().length > 0 || pendingAttachments.length > 0;
+  const canSend =
+    !isUnfriended && (inputText.trim().length > 0 || visiblePendingAttachments.length > 0);
 
   const sendOptimisticMessage = async (newMsg: ChatMessage, outboundText?: string) => {
     const clientMessageId = newMsg.clientMessageId || newMsg.id;
@@ -302,6 +319,17 @@ export default function DirectChatScreen() {
         )
       );
     } catch (err) {
+      const apiErr = normalizeApiError(err);
+      if (apiErr.serverCode === 'DIRECT_CHAT_FORBIDDEN' || apiErr.status === 403) {
+        setForbiddenPeerId(normalizedPeerId);
+        setSheetVisible(false);
+        setPendingAttachments([]);
+        setMessages((prev) =>
+          prev.filter((m) => m.id !== newMsg.id && m.clientMessageId !== clientMessageId)
+        );
+        showFeedback(t('fe2.direct_chat.unfriended_banner'));
+        return;
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === newMsg.id || m.clientMessageId === clientMessageId
@@ -314,10 +342,11 @@ export default function DirectChatScreen() {
   };
 
   const handleSend = useSinglePress(async () => {
+    if (isUnfriended) return;
     const text = inputText.trim();
-    if (!text && pendingAttachments.length === 0) return;
+    if (!text && visiblePendingAttachments.length === 0) return;
     const attachmentsToSend =
-      pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
+      visiblePendingAttachments.length > 0 ? [...visiblePendingAttachments] : undefined;
     const clientMessageId = generateUuidV4();
     const newMsg: ChatMessage = {
       id: clientMessageId,
@@ -337,7 +366,7 @@ export default function DirectChatScreen() {
   }, 450);
 
   const handleShareLocation = useSinglePress(async () => {
-    if (isLocating) return;
+    if (isLocating || isUnfriended) return;
     setIsLocating(true);
     try {
       const res = await getCurrentChatLocation();
@@ -371,6 +400,7 @@ export default function DirectChatScreen() {
   }, 700);
 
   const handleRetry = useSinglePress(async (messageId: string) => {
+    if (isUnfriended) return;
     const failedMsg = messages.find((m) => m.id === messageId);
     if (!failedMsg) return;
     setMessages((prev) =>
@@ -401,15 +431,17 @@ export default function DirectChatScreen() {
       <Stack.Screen
         options={{
           title: peerName,
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={handleInviteMeetup}
-              style={{ padding: 6 }}
-              accessibilityLabel={t('fe2.map.invite_to_meetup')}
-            >
-              <CalendarPlus size={19} color={colors.primary} />
-            </TouchableOpacity>
-          ),
+          headerRight: isUnfriended
+            ? undefined
+            : () => (
+                <TouchableOpacity
+                  onPress={handleInviteMeetup}
+                  style={{ padding: 6 }}
+                  accessibilityLabel={t('fe2.map.invite_to_meetup')}
+                >
+                  <CalendarPlus size={19} color={colors.primary} />
+                </TouchableOpacity>
+              ),
         }}
       />
 
@@ -423,17 +455,39 @@ export default function DirectChatScreen() {
         <Text style={[styles.peerSubText, { color: colors.subtext }]} numberOfLines={1}>
           {t('fe2.direct_chat.subtitle_with_peer', { name: peerName })}
         </Text>
-        <TouchableOpacity
-          style={[styles.inviteBtn, { backgroundColor: colors.primaryLight }]}
-          onPress={handleInviteMeetup}
-        >
-          <Text style={[styles.inviteBtnText, { color: colors.primary }]}>
-            {t('fe2.map.invite_to_meetup')}
-          </Text>
-        </TouchableOpacity>
+        {isUnfriended ? (
+          <View style={[styles.statusBadge, { backgroundColor: colors.warningLight }]}>
+            <Text style={[styles.statusBadgeText, { color: colors.warning }]}>
+              {t('fe2.direct_chat.status_unfriended')}
+            </Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={[styles.inviteBtn, { backgroundColor: colors.primaryLight }]}
+            onPress={handleInviteMeetup}
+          >
+            <Text style={[styles.inviteBtnText, { color: colors.primary }]}>
+              {t('fe2.map.invite_to_meetup')}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      {feedbackBanner && (
+      {isUnfriended && (
+        <View
+          style={[
+            styles.unfriendedBanner,
+            { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
+          ]}
+        >
+          <Lock size={14} color={colors.warning} />
+          <Text style={[styles.unfriendedBannerText, { color: colors.warning }]}>
+            {t('fe2.direct_chat.unfriended_banner')}
+          </Text>
+        </View>
+      )}
+
+      {!isUnfriended && feedbackBanner && (
         <View
           style={[
             styles.feedbackBanner,
@@ -486,14 +540,23 @@ export default function DirectChatScreen() {
               />
             }
             ListHeaderComponent={
-              <PaginationHeader
-                hasMore={hasMore}
-                isLoadingMore={isLoadingMore}
-                itemCount={messages.length}
-                onLoadMore={handleLoadOlder}
-                errorMessage={loadMoreErrorText?.description ?? null}
-                loadOlderLabel={t('fe2.chat.load_older_btn')}
-                allLoadedLabel={t('fe2.chat.older_loaded')}
+              messages.length > 0 || hasMore || Boolean(loadMoreError) ? (
+                <PaginationHeader
+                  hasMore={hasMore}
+                  isLoadingMore={isLoadingMore}
+                  itemCount={messages.length}
+                  onLoadMore={handleLoadOlder}
+                  errorMessage={loadMoreErrorText?.description ?? null}
+                  loadOlderLabel={t('fe2.chat.load_older_btn')}
+                  allLoadedLabel={t('fe2.chat.older_loaded')}
+                />
+              ) : null
+            }
+            ListEmptyComponent={
+              <EmptyState
+                icon={MessageCircle}
+                title={t('fe2.direct_chat.empty_title')}
+                description={t('fe2.direct_chat.empty_desc', { name: peerName })}
               />
             }
             renderItem={({ item }) => <ChatBubble message={item} onRetry={handleRetry} />}
@@ -502,7 +565,7 @@ export default function DirectChatScreen() {
         </>
       )}
 
-      {pendingAttachments.length > 0 && (
+      {visiblePendingAttachments.length > 0 && (
         <View
           style={[
             styles.pendingStrip,
@@ -511,7 +574,7 @@ export default function DirectChatScreen() {
         >
           <Text style={[styles.pendingCountText, { color: colors.subtext }]}>
             {t('fe2.chat.pending_attachments_label', {
-              count: pendingAttachments.length,
+              count: visiblePendingAttachments.length,
               max: MAX_ATTACHMENTS_PER_MESSAGE,
             })}
           </Text>
@@ -520,7 +583,7 @@ export default function DirectChatScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pendingScroll}
           >
-            {pendingAttachments.map((att) => (
+            {visiblePendingAttachments.map((att) => (
               <View
                 key={att.id}
                 style={[
@@ -557,8 +620,10 @@ export default function DirectChatScreen() {
           style={[
             styles.actionIconBtn,
             { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            isUnfriended && styles.actionDisabled,
           ]}
           onPress={handleOpenAttachmentSheet}
+          disabled={isUnfriended}
           accessibilityLabel={t('fe2.chat.attach_file_btn')}
         >
           <Paperclip size={18} color={colors.primary} />
@@ -568,9 +633,10 @@ export default function DirectChatScreen() {
           style={[
             styles.actionIconBtn,
             { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            isUnfriended && styles.actionDisabled,
           ]}
           onPress={handleShareLocation}
-          disabled={isLocating}
+          disabled={isLocating || isUnfriended}
           accessibilityLabel={t('fe2.chat.share_location_btn')}
         >
           {isLocating ? (
@@ -581,26 +647,34 @@ export default function DirectChatScreen() {
         </TouchableOpacity>
 
         <TextInput
-          style={styles.input}
-          placeholder={t('fe2.chat.input_placeholder')}
+          style={[styles.input, isUnfriended && styles.inputDisabled]}
+          placeholder={
+            isUnfriended
+              ? t('fe2.direct_chat.unfriended_input_locked')
+              : t('fe2.chat.input_placeholder')
+          }
           placeholderTextColor={colors.placeholder}
           value={inputText}
           onChangeText={setInputText}
+          editable={!isUnfriended}
           multiline
           maxLength={2000}
         />
 
         <TouchableOpacity
-          style={[styles.sendBtn, !canSend && { backgroundColor: colors.border }]}
+          style={[
+            styles.sendBtn,
+            (!canSend || isUnfriended) && { backgroundColor: colors.border },
+          ]}
           onPress={handleSend}
-          disabled={!canSend}
+          disabled={!canSend || isUnfriended}
         >
           <Send size={18} color="#fff" />
         </TouchableOpacity>
       </SafeAreaView>
 
       <ChatAttachmentSheet
-        visible={sheetVisible}
+        visible={sheetVisible && !isUnfriended}
         onClose={() => setSheetVisible(false)}
         onPickLibrary={handlePickLibrary}
         onTakePhoto={handleTakePhoto}
@@ -629,6 +703,26 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       borderRadius: 10,
     },
     inviteBtnText: { fontSize: 11, fontWeight: '700' },
+    statusBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 10,
+    },
+    statusBadgeText: { fontSize: 11, fontWeight: '700' },
+    unfriendedBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+    },
+    unfriendedBannerText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      lineHeight: 17,
+    },
     feedbackBanner: {
       paddingHorizontal: 14,
       paddingVertical: 8,
@@ -639,7 +733,7 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontWeight: '600',
       lineHeight: 17,
     },
-    list: { padding: 16, gap: 2 },
+    list: { padding: 16, gap: 2, flexGrow: 1 },
     pendingStrip: {
       borderTopWidth: 1,
       paddingHorizontal: 12,
@@ -692,6 +786,9 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       justifyContent: 'center',
       borderWidth: 1,
     },
+    actionDisabled: {
+      opacity: 0.45,
+    },
     input: {
       flex: 1,
       backgroundColor: c.surfaceAlt,
@@ -701,6 +798,9 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontSize: 14,
       maxHeight: 100,
       color: c.text,
+    },
+    inputDisabled: {
+      opacity: 0.65,
     },
     sendBtn: {
       backgroundColor: c.primary,

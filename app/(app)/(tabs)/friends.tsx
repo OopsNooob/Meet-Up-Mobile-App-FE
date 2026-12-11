@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Inbox, QrCode, ScanLine, Search, UserMinus, Users } from 'lucide-react-native';
+import { Inbox, MessageCircle, QrCode, ScanLine, Search, UserMinus, Users } from 'lucide-react-native';
 import {
   Button,
   ConfirmDialog,
@@ -19,7 +19,7 @@ import { useClientPagination } from '@/hooks/useClientPagination';
 import { useFriends, useIncomingRequestCount } from '@/hooks/useFriends';
 import { useTheme } from '@/hooks/useTheme';
 import { useFriendStore } from '@/store/useFriendStore';
-import { spacing } from '@/theme';
+import { controlHeight, iconSize, radius, spacing } from '@/theme';
 import type { Friend } from '@/types/friend';
 import { getFriendErrorMessage } from '@/utils/friendErrors';
 
@@ -63,6 +63,10 @@ export default function FriendsTab() {
     }
     setConfirmTarget(null);
   };
+
+  const openDirectChat = useCallback((friend: Friend) => {
+    router.push(routes.directChat(friend.user.id, friend.user.name));
+  }, []);
 
   const headerActions = (
     <View style={styles.headerBlock}>
@@ -141,21 +145,48 @@ export default function FriendsTab() {
             onAction={() => router.push(routes.friendSearch)}
           />
         }
-        renderItem={({ item: friend }) => (
-          <FriendRow
-            user={friend.user}
-            actions={
-              <Button
-                label={t('friend.unfriend')}
-                icon={UserMinus}
-                variant="ghost"
-                size="sm"
-                disabled={pendingUserIds[friend.user.id] === true}
-                onPress={() => setConfirmTarget(friend)}
-              />
-            }
-          />
-        )}
+        renderItem={({ item: friend }) => {
+          const isPending = pendingUserIds[friend.user.id] === true;
+          return (
+            <FriendRow
+              user={friend.user}
+              onPress={() => openDirectChat(friend)}
+              disabled={isPending}
+              accessibilityLabel={`${t('friend.chat')} ${friend.user.name}`}
+              actions={
+                <>
+                  <Button
+                    label={t('friend.chat')}
+                    icon={MessageCircle}
+                    variant="secondary"
+                    size="sm"
+                    disabled={isPending}
+                    onPress={() => openDirectChat(friend)}
+                    testID={`friend-chat-${friend.user.id}`}
+                  />
+                  <Pressable
+                    onPress={() => setConfirmTarget(friend)}
+                    disabled={isPending}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('friend.unfriend')}
+                    accessibilityState={{ disabled: isPending }}
+                    testID={`friend-unfriend-${friend.user.id}`}
+                    style={({ pressed }) => [
+                      styles.unfriendIconBtn,
+                      {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: colors.border,
+                        opacity: isPending ? 0.5 : pressed ? 0.75 : 1,
+                      },
+                    ]}
+                  >
+                    <UserMinus size={iconSize.sm} color={colors.danger} />
+                  </Pressable>
+                </>
+              }
+            />
+          );
+        }}
         ListFooterComponent={
           friends.length > 0 ? (
             <PaginationFooter
@@ -189,4 +220,12 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: spacing.sm },
   action: { flex: 1 },
   listContent: { padding: spacing.lg, gap: spacing.sm, flexGrow: 1 },
+  unfriendIconBtn: {
+    width: controlHeight.sm,
+    height: controlHeight.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
