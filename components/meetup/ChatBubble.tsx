@@ -15,13 +15,17 @@ import {
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Download,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
-  Download,
   MapPin,
-  ExternalLink,
   X,
-  Check,
 } from 'lucide-react-native';
 import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
@@ -85,7 +89,10 @@ export function ChatBubble({ message, onRetry }: Props) {
   const [previewImage, setPreviewImage] = useState<ChatAttachmentItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
-  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
+  const [inlineNotice, setInlineNotice] = useState<{
+    text: string;
+    tone: 'success' | 'error';
+  } | null>(null);
 
   const handleRetry = useSinglePress(() => onRetry?.(message.id), 400);
 
@@ -101,9 +108,12 @@ export function ChatBubble({ message, onRetry }: Props) {
       const res = await downloadChatAttachmentToDevice(att);
       if (res.status === 'saved') {
         setSavedIds((prev) => ({ ...prev, [att.id]: true }));
-        setInlineNotice(t('fe2.chat.download_success', { name: att.fileName }));
+        setInlineNotice({
+          text: t('fe2.chat.download_success', { name: att.fileName }),
+          tone: 'success',
+        });
       } else if (res.status === 'error') {
-        setInlineNotice(t('fe2.chat.download_error'));
+        setInlineNotice({ text: t('fe2.chat.download_error'), tone: 'error' });
       }
     } finally {
       setDownloadingId(null);
@@ -113,7 +123,7 @@ export function ChatBubble({ message, onRetry }: Props) {
   const handleOpenLocationMap = useSinglePress((loc: ChatLocationData) => {
     const url = `https://www.google.com/maps/search/?api=1&query=${loc.latitude},${loc.longitude}`;
     Linking.openURL(url).catch(() => {
-      setInlineNotice(t('fe2.common.maps_open_error'));
+      setInlineNotice({ text: t('fe2.common.maps_open_error'), tone: 'error' });
     });
   }, 500);
 
@@ -417,14 +427,36 @@ export function ChatBubble({ message, onRetry }: Props) {
         )}
 
         {inlineNotice ? (
-          <Text
-            style={[
-              styles.inlineNotice,
-              { color: message.isOwn ? '#fde68a' : colors.primary },
-            ]}
-          >
-            {inlineNotice}
-          </Text>
+          <View style={styles.inlineNoticeRow}>
+            {inlineNotice.tone === 'success' ? (
+              <CheckCircle2
+                size={12}
+                color={message.isOwn ? '#bbf7d0' : colors.success}
+              />
+            ) : (
+              <AlertCircle
+                size={12}
+                color={message.isOwn ? '#fde68a' : colors.danger}
+              />
+            )}
+            <Text
+              style={[
+                styles.inlineNotice,
+                {
+                  color:
+                    inlineNotice.tone === 'success'
+                      ? message.isOwn
+                        ? '#bbf7d0'
+                        : colors.success
+                      : message.isOwn
+                        ? '#fde68a'
+                        : colors.danger,
+                },
+              ]}
+            >
+              {inlineNotice.text}
+            </Text>
+          </View>
         ) : null}
       </View>
 
@@ -433,12 +465,16 @@ export function ChatBubble({ message, onRetry }: Props) {
           {formatTime(message.timestamp)}
         </Text>
         {message.isOwn && message.status === 'pending' && (
-          <Text style={[styles.statusText, { color: colors.placeholder }]}>
-            {t('fe2.chat.status_pending')}
-          </Text>
+          <View style={styles.statusRow}>
+            <Clock size={11} color={colors.placeholder} />
+            <Text style={[styles.statusText, { color: colors.placeholder }]}>
+              {t('fe2.chat.status_pending')}
+            </Text>
+          </View>
         )}
         {message.isOwn && message.status === 'error' && (
-          <TouchableOpacity onPress={handleRetry}>
+          <TouchableOpacity style={styles.statusRow} onPress={handleRetry}>
+            <AlertTriangle size={11} color={colors.danger} />
             <Text style={[styles.statusText, { color: colors.danger }]}>
               {t('fe2.chat.status_error')}
             </Text>
@@ -494,7 +530,12 @@ export function ChatBubble({ message, onRetry }: Props) {
 
           {inlineNotice ? (
             <View style={styles.imageModalToast}>
-              <Text style={styles.imageModalToastText}>{inlineNotice}</Text>
+              {inlineNotice.tone === 'success' ? (
+                <CheckCircle2 size={14} color="#4ade80" />
+              ) : (
+                <AlertCircle size={14} color="#fde68a" />
+              )}
+              <Text style={styles.imageModalToastText}>{inlineNotice.text}</Text>
             </View>
           ) : null}
 
@@ -615,10 +656,12 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       fontWeight: '700',
     },
     text: { fontSize: 14, lineHeight: 20 },
-    inlineNotice: { fontSize: 11, fontWeight: '600' },
+    inlineNoticeRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+    inlineNotice: { fontSize: 11, fontWeight: '600', flexShrink: 1 },
     footer: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 4 },
     footerOwn: { justifyContent: 'flex-end' },
     time: { fontSize: 10 },
+    statusRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
     statusText: { fontSize: 10, fontWeight: '600' },
     imageModalBackdrop: {
       flex: 1,
@@ -671,6 +714,9 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       bottom: 42,
       alignSelf: 'center',
       zIndex: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
       backgroundColor: 'rgba(17, 24, 39, 0.9)',
       borderColor: 'rgba(255,255,255,0.2)',
       borderWidth: 1,

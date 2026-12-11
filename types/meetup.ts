@@ -10,7 +10,7 @@ export interface Meetup {
   organizerId: string;
   title: string;
   description: string | null;
-  scheduledAt: string;
+  scheduledAt: string | null;
   invitationDeadlineAt: string;
   voteDeadlineAt: string | null;
   searchRadiusM: number;

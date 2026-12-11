@@ -172,7 +172,10 @@ function buildUpdatePatch(original: Meetup, values: MeetupFormValues): UpdateMee
   const patch: UpdateMeetupRequest = {};
   const title = values.title.trim();
   if (title !== original.title) patch.title = title;
-  if (values.scheduledAt.getTime() !== new Date(original.scheduledAt).getTime()) {
+  if (
+    original.scheduledAt &&
+    values.scheduledAt.getTime() !== new Date(original.scheduledAt).getTime()
+  ) {
     patch.scheduledAt = values.scheduledAt.toISOString();
     patch.invitationDeadlineAt = computeInvitationDeadline(values.scheduledAt).toISOString();
   }

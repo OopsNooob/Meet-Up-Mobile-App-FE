@@ -18,7 +18,7 @@ import {
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MapPin, Paperclip, X, CalendarPlus } from 'lucide-react-native';
+import { CalendarPlus, FileText, MapPin, Paperclip, Send, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
@@ -531,7 +531,7 @@ export default function DirectChatScreen() {
                 {att.kind === 'image' && att.uri ? (
                   <Image source={{ uri: att.uri }} style={styles.pendingThumb} />
                 ) : (
-                  <Text style={{ fontSize: 13 }}>📄</Text>
+                  <FileText size={14} color={colors.primary} />
                 )}
                 <Text
                   style={[styles.pendingChipText, { color: colors.text }]}
@@ -595,7 +595,7 @@ export default function DirectChatScreen() {
           onPress={handleSend}
           disabled={!canSend}
         >
-          <Text style={styles.sendIcon}>➤</Text>
+          <Send size={18} color="#fff" />
         </TouchableOpacity>
       </SafeAreaView>
 
@@ -710,5 +710,4 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       alignItems: 'center',
       justifyContent: 'center',
     },
-    sendIcon: { color: '#fff', fontSize: 16 },
   });

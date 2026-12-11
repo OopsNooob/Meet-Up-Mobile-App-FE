@@ -7,7 +7,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useTimePollStore } from '@/store/useTimePollStore';
 import { fontSize, fontWeight, iconSize, spacing, type Tone } from '@/theme';
 import type { Meetup, MeetupMemberStatus } from '@/types/meetup';
-import { formatMeetupDateTime, formatRadius } from '@/utils/meetup';
+import { formatMeetupDateTime, formatRadius, isMeetupSchedulePending } from '@/utils/meetup';
 import { getFinalizedOption, getTimePollPhase } from '@/utils/timePoll';
 import { TimePollPhaseBadge } from './MeetupScheduleSection';
 
@@ -37,6 +37,8 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
     if (poll === undefined) void useTimePollStore.getState().load(meetup.id).catch(() => {});
   }, [poll, meetup.id]);
   const pollPhase = poll ? getTimePollPhase(poll) : null;
+  const schedulePending = isMeetupSchedulePending(meetup);
+  const displayPollPhase = pollPhase ?? (schedulePending ? 'voting' : null);
   const selectingTime = pollPhase === 'voting' || pollPhase === 'awaiting_host';
   const chosenTime = poll ? getFinalizedOption(poll)?.startsAt : undefined;
 
@@ -49,7 +51,7 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
       </View>
       <View style={styles.badges}>
         <StatusLabel kind={`meetup_${meetup.status}`} />
-        {selectingTime && pollPhase && <TimePollPhaseBadge phase={pollPhase} />}
+        {displayPollPhase && displayPollPhase !== 'finalized' && <TimePollPhaseBadge phase={displayPollPhase} />}
         {isOrganizer && <Badge label={t('meetup.list.organizer_badge')} tone="purple" icon={Crown} />}
         {!isOrganizer && myStatus && (
           <Badge label={t(`meetup.list.my_status.${myStatus}`)} {...MY_STATUS_STYLE[myStatus]} />
@@ -62,7 +64,9 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
             ? pollPhase === 'voting'
               ? t('time_poll.card.voting_until', { time: formatMeetupDateTime(poll.deadlineAt, locale) })
               : t('time_poll.card.awaiting_host')
-            : formatMeetupDateTime(chosenTime ?? meetup.scheduledAt, locale)}
+            : !chosenTime && schedulePending
+              ? t('time_poll.phase.voting')
+              : formatMeetupDateTime(chosenTime ?? meetup.scheduledAt, locale)}
         </Text>
       </View>
       <View style={styles.meta}>

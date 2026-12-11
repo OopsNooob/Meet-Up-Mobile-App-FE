@@ -37,6 +37,7 @@ export interface MeetupFormProps {
   submitLabel: string;
   onSubmit: (values: MeetupFormValues) => Promise<void>;
   mode: 'create' | 'edit';
+  scheduleLocked?: boolean;
   header?: ReactNode;
 }
 
@@ -52,7 +53,7 @@ function isDirty(a: MeetupFormValues, b: MeetupFormValues) {
   );
 }
 
-export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header }: MeetupFormProps) {
+export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, scheduleLocked = false, header }: MeetupFormProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const [values, setValues] = useState<MeetupFormValues>(initialValues);
@@ -84,7 +85,9 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
 
   const validate = (v: MeetupFormValues) => {
     const errors = validateMeetupForm(v, { minScheduledAt: earliestScheduleTime(), titleMaxLength: MEETUP_TITLE_MAX_LENGTH });
-    if (mode === 'edit' && v.scheduledAt.getTime() === initialValues.scheduledAt.getTime()) errors.scheduledAt = undefined;
+    if (mode === 'edit' && (scheduleLocked || v.scheduledAt.getTime() === initialValues.scheduledAt.getTime())) {
+      errors.scheduledAt = undefined;
+    }
     // FE-30: chế độ bình chọn không dùng ô giờ hẹn đơn lẻ
     if (mode === 'create' && v.scheduleMode === 'poll') errors.scheduledAt = undefined;
     return errors;
@@ -190,7 +193,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
             value={values.scheduleMode ?? 'fixed'}
             onChange={changeScheduleMode}
             getLabel={(m) => t(`time_poll.form.mode_${m}`)}
-            disabled={submitting}
+            disabled={submitting || scheduleLocked}
             label={t('time_poll.form.mode_label')}
             testID="meetup-schedule-mode"
           />
@@ -207,7 +210,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
           onChangeOptions={(opts) => update('timeOptions', opts)}
           onChangeDeadline={(d) => update('timePollDeadline', d)}
           errors={pollErrors ?? undefined}
-          disabled={submitting}
+          disabled={submitting || scheduleLocked}
         />
       ) : (
         <MeetupDateTimeField
@@ -217,7 +220,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
           minimumDate={new Date()}
           error={fieldError('scheduledAt')}
           hint={t('meetup.form.scheduled_at_hint', { minutes: MEETUP_MIN_LEAD_MINUTES })}
-          disabled={submitting}
+          disabled={submitting || scheduleLocked}
         />
       )}
 
@@ -228,7 +231,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
           value={values.placeType}
           onChange={(v) => update('placeType', v)}
           getLabel={(code) => t(`meetup.place_types.${code}`, { defaultValue: code })}
-          disabled={submitting}
+          disabled={submitting || scheduleLocked}
           label={t('meetup.form.place_type')}
         />
         {fieldError('placeType') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('placeType')}</Text>}
@@ -244,7 +247,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, header 
           value={values.searchRadiusM as (typeof MEETUP_RADIUS_OPTIONS_M)[number]}
           onChange={(v) => update('searchRadiusM', v)}
           getLabel={(m) => formatRadius(m, locale)}
-          disabled={submitting}
+          disabled={submitting || scheduleLocked}
           label={t('meetup.form.radius')}
         />
         <Text style={[styles.hint, { color: colors.placeholder }]}>{t('meetup.form.radius_hint')}</Text>

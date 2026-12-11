@@ -7,7 +7,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { FriendUser } from '@/types/friend';
 import type { Meetup } from '@/types/meetup';
-import { formatMeetupDateTime, formatRadius } from '@/utils/meetup';
+import { formatMeetupDateTime, formatRadius, isMeetupSchedulePending } from '@/utils/meetup';
 
 export interface MeetupInfoCardProps {
   meetup: Meetup;
@@ -32,7 +32,10 @@ export function MeetupInfoCard({ meetup, organizer, isOrganizerMe, scheduleText 
       </View>
 
       <InfoRow icon={CalendarClock} label={t('meetup.detail.scheduled_at')}>
-        {scheduleText ?? formatMeetupDateTime(meetup.scheduledAt, locale)}
+        {scheduleText ??
+          (isMeetupSchedulePending(meetup)
+            ? t('time_poll.phase.voting')
+            : formatMeetupDateTime(meetup.scheduledAt, locale))}
       </InfoRow>
       <InfoRow icon={MapPin} label={t('meetup.detail.place_type')}>
         {t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })}

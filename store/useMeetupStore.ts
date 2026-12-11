@@ -49,18 +49,31 @@ const INITIAL = {
 
 const getMyUserId = () => useAuthStore.getState().user?.id ?? null;
 
+function getSortableMeetupMs(
+  meetup?: Pick<Meetup, 'scheduledAt' | 'invitationDeadlineAt' | 'createdAt'>,
+): number {
+  const raw = meetup?.scheduledAt ?? meetup?.invitationDeadlineAt ?? meetup?.createdAt;
+  if (!raw) return 0;
+  const ms = new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 function sortMeetups(list: Meetup[]): Meetup[] {
-  const time = (m: Meetup) => new Date(m.scheduledAt).getTime();
-  const active = list.filter((m) => isMeetupActive(m.status)).sort((a, b) => time(a) - time(b));
-  const closed = list.filter((m) => !isMeetupActive(m.status)).sort((a, b) => time(b) - time(a));
+  const active = list
+    .filter((m) => isMeetupActive(m.status))
+    .sort((a, b) => getSortableMeetupMs(a) - getSortableMeetupMs(b));
+  const closed = list
+    .filter((m) => !isMeetupActive(m.status))
+    .sort((a, b) => getSortableMeetupMs(b) - getSortableMeetupMs(a));
   return [...active, ...closed];
 }
 
 const toSummary = ({ members: _members, ...meetup }: MeetupDetail): Meetup => meetup;
 
 function sortInvitationIds(ids: Iterable<string>, details: Record<string, MeetupDetail>): string[] {
-  const time = (id: string) => new Date(details[id]?.scheduledAt ?? 0).getTime();
-  return [...new Set(ids)].filter((id) => details[id]).sort((a, b) => time(a) - time(b));
+  return [...new Set(ids)]
+    .filter((id) => details[id])
+    .sort((a, b) => getSortableMeetupMs(details[a]) - getSortableMeetupMs(details[b]));
 }
 
 let requestSeq = 0;

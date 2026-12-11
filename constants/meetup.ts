@@ -66,8 +66,14 @@ export const canLeaveAfterFinalize = (meetup: MeetupDetail, userId: string | nul
 export const canFinishMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
   isMeetupOrganizer(meetup, userId) && meetup.status === 'selected';
 
-export const isFinishTimeReached = (meetup: Pick<Meetup, 'scheduledAt'>, now: number = Date.now()) =>
-  new Date(meetup.scheduledAt).getTime() <= now;
+export const isFinishTimeReached = (
+  meetup: Pick<Meetup, 'scheduledAt'>,
+  now: number = Date.now(),
+) => {
+  if (!meetup.scheduledAt) return false;
+  const ms = new Date(meetup.scheduledAt).getTime();
+  return Number.isFinite(ms) && ms <= now;
+};
 
 export const isMeetupActive = (status: MeetupStatus) => status !== 'cancelled' && status !== 'finished';
 
