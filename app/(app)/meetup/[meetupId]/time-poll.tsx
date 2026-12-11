@@ -22,6 +22,7 @@ import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { useMeetupTimePoll, useNow } from '@/hooks/useMeetupTimePoll';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { meetupService, getActiveInviteeIds } from '@/services/meetupService';
 import { meetupTimePollService } from '@/services/meetupTimePollService';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -32,6 +33,7 @@ import type { MeetupDetail } from '@/types/meetup';
 import type { MeetupTimePoll } from '@/types/timePoll';
 import { formatMeetupDate, formatMeetupDateTime } from '@/utils/meetup';
 import {
+  canShowVoteCounts,
   formatOptionLabel,
   formatTimezoneLabel,
   getMyOptionIds,
@@ -118,10 +120,19 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
   const [expiredWithUnsaved, setExpiredWithUnsaved] = useState(false);
   const [finalChoice, setFinalChoice] = useState<string | null>(null);
   const [confirmVisible, setConfirmVisible] = useState(false);
+  const [earlyPickMode, setEarlyPickMode] = useState(false);
+  const [earlyConfirmVisible, setEarlyConfirmVisible] = useState(false);
   const savingRef = useRef(false);
 
   const dirty = !sameSet(selected, savedIds);
-  const canEditVotes = active && canParticipate && phase === 'voting';
+  const canEditVotes = active && canParticipate && phase === 'voting' && !earlyPickMode;
+  const showVoteCounts = canShowVoteCounts(poll, isOrganizer);
+
+  const [trackedSavedIds, setTrackedSavedIds] = useState(savedIds);
+  if (!sameSet(trackedSavedIds, savedIds)) {
+    setTrackedSavedIds(savedIds);
+    setSelected(savedIds);
+  }
 
   // Hạn bình chọn qua lúc đang thao tác: lựa chọn chưa lưu không được nhận → báo rõ, trả về bản đã lưu
   const [trackedPhase, setTrackedPhase] = useState(phase);
@@ -129,6 +140,8 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
     if (trackedPhase === 'voting') {
       if (dirty) setExpiredWithUnsaved(true);
       setSelected(savedIds);
+      setEarlyPickMode(false);
+      setEarlyConfirmVisible(false);
     }
     setTrackedPhase(phase);
   }
@@ -153,7 +166,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
     setSaveStatus('saving');
     setSaveError(null);
     try {
-      await useTimePollStore.getState().saveAvailability(meetup.id, myId, selected);
+      await useTimePollStore.getState().saveAvailability(meetup.id, myId, selected, meetup.collectionCycle);
       setSaveStatus('saved');
       setSavedAt(Date.now());
     } catch (err) {
@@ -169,24 +182,27 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
   const handleFinalize = async () => {
     if (!finalChoice) return;
     try {
-      const updated = await useTimePollStore.getState().finalize(meetup.id, finalChoice);
-      const option = updated.options.find((o) => o.id === finalChoice);
-      // Đồng bộ giờ đã chốt vào meetup (PATCH scheduledAt) để gợi ý địa điểm dùng đúng giờ
-      if (option) {
-        try {
-          await meetupService.update(meetup, {
-            title: meetup.title,
-            scheduledAt: new Date(option.startsAt),
-            placeType: meetup.placeType,
-            searchRadiusM: meetup.searchRadiusM,
-            inviteeIds: getActiveInviteeIds(meetup),
-          });
-          meetupService
-            .get(meetup.id)
-            .then((d) => useMeetupStore.getState().setDetail(d))
-            .catch(() => {});
-        } catch {
-          toast.show(t('time_poll.toast.sync_failed'), { tone: 'warning' });
+      const updated = await useTimePollStore.getState().finalize(meetup.id, finalChoice, {
+        expectedCollectionCycle: meetup.collectionCycle,
+      });
+      if (USE_MOCK_API) {
+        const option = updated.options.find((o) => o.id === finalChoice);
+        if (option) {
+          try {
+            await meetupService.update(meetup, {
+              title: meetup.title,
+              scheduledAt: new Date(option.startsAt),
+              placeType: meetup.placeType,
+              searchRadiusM: meetup.searchRadiusM,
+              inviteeIds: getActiveInviteeIds(meetup),
+            });
+            meetupService
+              .get(meetup.id)
+              .then((d) => useMeetupStore.getState().setDetail(d))
+              .catch(() => {});
+          } catch {
+            toast.show(t('time_poll.toast.sync_failed'), { tone: 'warning' });
+          }
         }
       }
     } catch (err) {
@@ -196,11 +212,53 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
     toast.show(t('time_poll.toast.finalized'), { tone: 'success' });
   };
 
+  const handleCloseEarlyAndFinalize = async () => {
+    if (!finalChoice) return;
+    try {
+      await useTimePollStore.getState().closeEarlyAndFinalize(meetup.id, finalChoice, {
+        expectedRound: meetup.preferenceRound ?? 1,
+        expectedCollectionCycle: meetup.collectionCycle,
+      });
+    } catch (err) {
+      const msg = getTimePollErrorMessage(t, err);
+      const code = (err as { code?: string } | undefined)?.code;
+      if (code === 'time_poll_closed') {
+        setEarlyPickMode(false);
+        setEarlyConfirmVisible(false);
+        void useTimePollStore.getState().load(meetup.id);
+      }
+      throw { code: 'unknown', message: msg };
+    }
+    setEarlyConfirmVisible(false);
+    setEarlyPickMode(false);
+    toast.show(t('time_poll.toast.finalized'), { tone: 'success' });
+  };
+
   const finalOption = poll.options.find((o) => o.id === finalChoice);
   const allPast = sortedOptions.every((o) => isOptionInPast(o, now));
 
   const footer =
-    canEditVotes ? (
+    earlyPickMode && active && isOrganizer && phase === 'voting' ? (
+      <View style={styles.footerRow}>
+        <Button
+          label={t('common.cancel')}
+          variant="ghost"
+          style={styles.flex}
+          onPress={() => {
+            setEarlyPickMode(false);
+            setFinalChoice(null);
+          }}
+        />
+        <Button
+          label={t('time_poll.action.close_early_confirm')}
+          icon={CalendarCheck}
+          style={styles.flex}
+          disabled={!finalChoice || allPast}
+          onPress={() => setEarlyConfirmVisible(true)}
+          testID="time-poll-close-early-confirm"
+        />
+      </View>
+    ) : canEditVotes ? (
       <View style={styles.footerColumn}>
         <SaveStatusLine status={saveStatus} dirty={dirty} savedAt={savedAt} error={saveError} />
         <View style={styles.footerRow}>
@@ -226,6 +284,20 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
             testID="time-poll-save"
           />
         </View>
+        {isOrganizer && (
+          <Button
+            label={t('time_poll.action.close_early_start')}
+            icon={CalendarCheck}
+            variant="secondary"
+            fullWidth
+            disabled={allPast || saveStatus === 'saving'}
+            onPress={() => {
+              setFinalChoice(null);
+              setEarlyPickMode(true);
+            }}
+            testID="time-poll-close-early-start"
+          />
+        )}
       </View>
     ) : active && isOrganizer && phase === 'awaiting_host' ? (
       <Button
@@ -267,7 +339,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
           <Globe2 size={iconSize.sm} color={colors.subtext} />
           <Text style={[styles.meta, { color: colors.subtext }]}>{t('time_poll.timezone_note', { tz })}</Text>
         </View>
-        {(phase !== 'voting' || isOrganizer) && (
+        {responders !== null && (phase !== 'voting' || isOrganizer) && (
           <Text style={[styles.meta, { color: colors.text }]}>{t('time_poll.responders', { count: responders })}</Text>
         )}
       </Card>
@@ -284,6 +356,14 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
           icon={AlertTriangle}
           title={t('time_poll.expired_unsaved_title')}
           message={t('time_poll.expired_unsaved_message', { time: formatMeetupDateTime(poll.deadlineAt, locale) })}
+        />
+      )}
+      {earlyPickMode && active && isOrganizer && phase === 'voting' && (
+        <InlineAlert
+          tone={allPast ? 'danger' : 'info'}
+          icon={CalendarCheck}
+          title={allPast ? t('time_poll.all_past_title') : t('time_poll.early_pick_title')}
+          message={allPast ? t('time_poll.all_past_message') : t('time_poll.early_pick_message')}
         />
       )}
       {active && phase === 'awaiting_host' && !isOrganizer && (
@@ -314,21 +394,22 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
                 label={label}
                 mode="checkbox"
                 selected={selected.includes(option.id)}
-                voteCount={isOrganizer ? getVoteCount(poll, option.id) : undefined}
+                voteCount={showVoteCounts ? getVoteCount(poll, option.id) : undefined}
                 past={past}
                 onPress={() => toggle(option.id)}
                 testID={`time-option-${option.id}`}
               />
             );
           }
-          const hostPicking = active && isOrganizer && phase === 'awaiting_host';
+          const hostPicking =
+            active && isOrganizer && (phase === 'awaiting_host' || (phase === 'voting' && earlyPickMode));
           return (
             <TimeOptionRow
               key={option.id}
               label={label}
               mode={hostPicking ? 'radio' : 'readonly'}
               selected={finalChoice === option.id}
-              voteCount={getVoteCount(poll, option.id)}
+              voteCount={showVoteCounts ? getVoteCount(poll, option.id) : undefined}
               mine={savedIds.includes(option.id)}
               past={past}
               chosen={poll.finalizedOptionId === option.id}
@@ -344,7 +425,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         <Text style={[styles.note, { color: colors.placeholder }]}>{t('time_poll.join_anyway_note')}</Text>
       )}
 
-      {__DEV__ && active && <TimePollTester meetupId={meetup.id} phase={phase} />}
+      {__DEV__ && USE_MOCK_API && active && <TimePollTester meetupId={meetup.id} phase={phase} />}
 
       <ConfirmDialog
         visible={confirmVisible}
@@ -361,6 +442,22 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         cancelLabel={t('common.cancel')}
         onCancel={() => setConfirmVisible(false)}
         onConfirm={handleFinalize}
+      />
+
+      <ConfirmDialog
+        visible={earlyConfirmVisible}
+        title={t('time_poll.confirm_early.title')}
+        message={
+          finalOption
+            ? t('time_poll.confirm_early.message', {
+                time: formatMeetupDateTime(finalOption.startsAt, locale),
+              })
+            : undefined
+        }
+        confirmLabel={t('time_poll.action.close_early_confirm')}
+        cancelLabel={t('common.cancel')}
+        onCancel={() => setEarlyConfirmVisible(false)}
+        onConfirm={handleCloseEarlyAndFinalize}
       />
     </Screen>
   );

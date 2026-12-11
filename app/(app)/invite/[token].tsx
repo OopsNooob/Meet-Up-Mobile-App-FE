@@ -138,7 +138,9 @@ export default function MeetupInviteScreen() {
         <View style={styles.row}>
           <CalendarClock size={iconSize.sm} color={colors.subtext} />
           <Text style={{ color: colors.text }}>
-            {data.timeSelection?.status === 'selecting'
+            {data.timeSelection?.status === 'selecting' ||
+            data.scheduleStatus === 'PENDING' ||
+            !data.scheduledAt
               ? t('time_poll.phase.voting')
               : formatMeetupDateTime(data.scheduledAt, i18n.language)}
           </Text>

@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ShieldCheck } from 'lucide-react-native';
+import { AlertTriangle, Lock, MapPin, ShieldCheck, Sparkles } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useFriends } from '@/hooks/useFriends';
 import { useSocket } from '@/hooks/useSocket';
@@ -145,8 +145,22 @@ export default function NearbyScreen() {
             </View>
           )}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{t('fe2.nearby.intro_title')}</Text>
+            <View style={styles.titleRow}>
+              <MapPin size={18} color={colors.primary} />
+              <Text style={styles.cardTitle}>{t('fe2.nearby.intro_title')}</Text>
+            </View>
             <Text style={styles.cardDesc}>{t('fe2.nearby.intro_desc')}</Text>
+            <View
+              style={[
+                styles.privacyWarnRow,
+                { backgroundColor: colors.warningLight, borderColor: colors.warning },
+              ]}
+            >
+              <AlertTriangle size={15} color={colors.warning} style={styles.warnIcon} />
+              <Text style={[styles.privacyWarnText, { color: colors.text }]}>
+                {t('fe2.nearby.intro_privacy_warning')}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.card}>
@@ -185,9 +199,12 @@ export default function NearbyScreen() {
                 },
               ]}
             >
-              <Text style={[styles.label, { color: colors.success }]}>
-                {t('fe2.nearby.detected_title')}
-              </Text>
+              <View style={styles.titleRow}>
+                <Sparkles size={16} color={colors.success} />
+                <Text style={[styles.label, { color: colors.success, flex: 1 }]}>
+                  {t('fe2.nearby.detected_title')}
+                </Text>
+              </View>
               <Text style={[styles.sublabel, { color: colors.text }]}>
                 {t('fe2.nearby.detected_friend_hint', {
                   name: detectedFriends.map((f) => f.name).join(', '),
@@ -210,7 +227,10 @@ export default function NearbyScreen() {
             </View>
           )}
 
-          <Text style={styles.privacyNote}>{t('fe2.nearby.privacy_note')}</Text>
+          <View style={styles.privacyNoteRow}>
+            <Lock size={13} color={colors.placeholder} style={styles.privacyNoteIcon} />
+            <Text style={styles.privacyNote}>{t('fe2.nearby.privacy_note')}</Text>
+          </View>
         </>
       )}
 
@@ -248,8 +268,20 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     container: { flex: 1, backgroundColor: c.background },
     content: { padding: 16, gap: 12, paddingBottom: 32 },
     card: { backgroundColor: c.surface, borderRadius: 14, padding: 16, gap: 8 },
-    cardTitle: { fontSize: 16, fontWeight: '700', color: c.text },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    cardTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: c.text },
     cardDesc: { fontSize: 13, color: c.subtext, lineHeight: 20 },
+    privacyWarnRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      padding: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      marginTop: 2,
+    },
+    warnIcon: { marginTop: 2 },
+    privacyWarnText: { flex: 1, fontSize: 12, lineHeight: 18 },
     row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     policyHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     policyItem: { fontSize: 12, color: c.subtext, lineHeight: 18 },
@@ -257,11 +289,18 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
     sublabel: { fontSize: 12, color: c.placeholder, marginTop: 2 },
     createBtn: { borderRadius: 10, paddingVertical: 11, alignItems: 'center', marginTop: 6 },
     createBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+    privacyNoteRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+    },
+    privacyNoteIcon: { marginTop: 2 },
     privacyNote: {
+      flexShrink: 1,
       fontSize: 11,
       color: c.placeholder,
-      lineHeight: 18,
-      textAlign: 'center',
-      paddingHorizontal: 8,
+      lineHeight: 17,
     },
   });

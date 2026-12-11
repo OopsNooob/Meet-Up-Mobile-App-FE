@@ -1,20 +1,24 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { apiClient, USE_MOCK_API } from '@/services/apiClient';
+import { meetupSchedulingService } from '@/services/meetupSchedulingService';
+import { MEETUP_PATHS, toDetail } from '@/services/meetupService';
+import type { MeetupDetailResponse } from '@/types/api';
+import type { MeetupDetail } from '@/types/meetup';
 import type {
   CreateTimePollInput,
   MeetupTimePoll,
   TimePollError,
   TimePollErrorCode,
 } from '@/types/timePoll';
+import { isTimePollError, mapServerTimePoll } from '@/utils/timePoll';
+
+export { isTimePollError };
 
 /**
- * FE-30 — MOCK bình chọn giờ hẹn. BE "Mục 1 Chọn giờ hẹn" chưa có API nên dữ liệu lưu cục bộ (AsyncStorage)
- * và giả lập độ trễ mạng. Khi BE bàn giao: giữ nguyên chữ ký hàm, thay thân hàm bằng apiClient.
- *
- * Endpoint đề xuất:
- *   GET  /meetups/:id/time-poll                     → MeetupTimePoll | 404
- *   POST /meetups/:id/time-poll                     { options, deadlineAt }
- *   PUT  /meetups/:id/time-poll/availability        { optionIds }   (409 TIME_POLL_CLOSED sau hạn)
- *   POST /meetups/:id/time-poll/finalize            { optionId }    (chỉ host, sau hạn, giờ tương lai)
+ * FE-30 — Dịch vụ Bình chọn giờ hẹn:
+ *   - Real API (`!USE_MOCK_API`): gọi endpoints 9.2 (`GET /meetups/:id`, `PUT /time-poll/votes/me`,
+ *     `POST /time-poll/finalize`, `POST /preference-collection/close-early`).
+ *   - Mock API (`USE_MOCK_API`): lưu cục bộ trong AsyncStorage cho luồng demo offline.
  */
 
 const STORAGE_KEY = '@meetup_time_polls_v1';
@@ -46,13 +50,36 @@ async function save(next: MeetupTimePoll): Promise<MeetupTimePoll> {
 
 const fail = (code: TimePollErrorCode): TimePollError => ({ code });
 
+const SERVER_TIME_POLL_ERRORS: Record<string, TimePollErrorCode> = {
+  MEETUP_TIME_POLL_NOT_FOUND: 'time_poll_not_found',
+  MEETUP_TIME_POLL_CLOSED: 'time_poll_closed',
+  MEETUP_TIME_POLL_DEADLINE_PASSED: 'time_poll_closed',
+  MEETUP_TIME_POLL_OPEN: 'time_poll_not_closed',
+  MEETUP_TIME_POLL_FINALIZED: 'time_poll_finalized',
+  MEETUP_TIME_POLL_EXPIRED: 'time_option_past',
+  MEETUP_TIME_OPTION_EXPIRED: 'time_option_past',
+  MEETUP_TIME_DEADLINE_CONFLICT: 'deadline_conflict',
+  MEETUP_TIME_POLL_UNAVAILABLE: 'time_poll_unavailable',
+  MEETUP_FORBIDDEN: 'not_organizer',
+};
+
+function mapServerTimePollError(err: unknown): TimePollError {
+  if (isTimePollError(err)) return err;
+  const serverCode = (err as { serverCode?: string } | undefined)?.serverCode;
+  if (serverCode && SERVER_TIME_POLL_ERRORS[serverCode]) {
+    return fail(SERVER_TIME_POLL_ERRORS[serverCode]);
+  }
+  return fail('save_failed');
+}
+
 /** Đọc đồng bộ từ cache đã nạp (mock server dùng để gắn trạng thái chọn giờ vào preview link mời) */
 export function peekCachedTimePoll(meetupId: string): MeetupTimePoll | null {
   return db?.[meetupId] ?? null;
 }
 
-export function isTimePollError(err: unknown): err is TimePollError {
-  return typeof err === 'object' && err !== null && typeof (err as TimePollError).code === 'string';
+async function fetchDetailDto(meetupId: string): Promise<MeetupDetailResponse> {
+  const { data } = await apiClient.get<MeetupDetailResponse>(MEETUP_PATHS.meetup(meetupId));
+  return data;
 }
 
 async function getOrThrow(meetupId: string): Promise<MeetupTimePoll> {
@@ -63,11 +90,27 @@ async function getOrThrow(meetupId: string): Promise<MeetupTimePoll> {
 
 export const meetupTimePollService = {
   async get(meetupId: string): Promise<MeetupTimePoll | null> {
+    if (!USE_MOCK_API) {
+      const dto = await fetchDetailDto(meetupId);
+      return dto.timePoll
+        ? mapServerTimePoll(meetupId, dto.timePoll, {
+            createdAt: dto.createdAt,
+            updatedAt: dto.updatedAt,
+            collectionCycle: dto.collectionCycle,
+            preferenceRound: dto.preferenceRound,
+          })
+        : null;
+    }
     await sleep(MOCK_LATENCY_MS / 2);
     return (await load())[meetupId] ?? null;
   },
 
   async create(meetupId: string, input: CreateTimePollInput): Promise<MeetupTimePoll> {
+    if (!USE_MOCK_API) {
+      const existing = await meetupTimePollService.get(meetupId);
+      if (existing) return existing;
+      throw fail('time_poll_unavailable');
+    }
     await sleep(MOCK_LATENCY_MS);
     const now = new Date().toISOString();
     const stamp = Date.now();
@@ -87,7 +130,27 @@ export const meetupTimePollService = {
   },
 
   /** Ghi đè toàn bộ lựa chọn của mình (mảng rỗng = bỏ chọn hết) */
-  async saveAvailability(meetupId: string, userId: string, optionIds: string[]): Promise<MeetupTimePoll> {
+  async saveAvailability(
+    meetupId: string,
+    userId: string,
+    optionIds: string[],
+    expectedCollectionCycle?: number,
+  ): Promise<MeetupTimePoll> {
+    if (!USE_MOCK_API) {
+      try {
+        await meetupSchedulingService.replaceTimePollVotes(meetupId, {
+          optionIds,
+          ...(expectedCollectionCycle && expectedCollectionCycle > 1
+            ? { expectedCollectionCycle }
+            : {}),
+        });
+        const fresh = await meetupTimePollService.get(meetupId);
+        if (!fresh) throw fail('time_poll_not_found');
+        return fresh;
+      } catch (err) {
+        throw mapServerTimePollError(err);
+      }
+    }
     await sleep(MOCK_LATENCY_MS);
     const poll = await getOrThrow(meetupId);
     if (poll.finalizedOptionId) throw fail('time_poll_finalized');
@@ -106,7 +169,26 @@ export const meetupTimePollService = {
     return save({ ...poll, votes, updatedAt: new Date().toISOString() });
   },
 
-  async finalize(meetupId: string, optionId: string): Promise<MeetupTimePoll> {
+  async finalize(
+    meetupId: string,
+    optionId: string,
+    options?: { expectedCollectionCycle?: number },
+  ): Promise<{ poll: MeetupTimePoll; detail: MeetupDetail | null }> {
+    if (!USE_MOCK_API) {
+      try {
+        const dto = await meetupSchedulingService.finalizeTimePoll(meetupId, {
+          optionId,
+          ...(options?.expectedCollectionCycle && options.expectedCollectionCycle > 1
+            ? { expectedCollectionCycle: options.expectedCollectionCycle }
+            : {}),
+        });
+        const detail = toDetail(dto);
+        if (!detail.timePoll) throw fail('time_poll_not_found');
+        return { poll: detail.timePoll, detail };
+      } catch (err) {
+        throw mapServerTimePollError(err);
+      }
+    }
     await sleep(MOCK_LATENCY_MS);
     const poll = await getOrThrow(meetupId);
     if (poll.finalizedOptionId) throw fail('time_poll_finalized');
@@ -114,7 +196,41 @@ export const meetupTimePollService = {
     const option = poll.options.find((o) => o.id === optionId);
     if (!option || new Date(option.startsAt).getTime() <= Date.now()) throw fail('time_option_past');
     const now = new Date().toISOString();
-    return save({ ...poll, finalizedOptionId: optionId, finalizedAt: now, updatedAt: now });
+    const updated = await save({ ...poll, finalizedOptionId: optionId, finalizedAt: now, updatedAt: now });
+    return { poll: updated, detail: null };
+  },
+
+  async closeEarlyAndFinalize(
+    meetupId: string,
+    optionId: string,
+    options: { expectedRound: number; expectedCollectionCycle?: number },
+  ): Promise<{ poll: MeetupTimePoll; detail: MeetupDetail | null }> {
+    if (!USE_MOCK_API) {
+      try {
+        await meetupSchedulingService.closePreferenceCollectionEarly(meetupId, {
+          expectedRound: options.expectedRound,
+          optionId,
+          ...(options.expectedCollectionCycle && options.expectedCollectionCycle > 1
+            ? { expectedCollectionCycle: options.expectedCollectionCycle }
+            : {}),
+        });
+        const dto = await fetchDetailDto(meetupId);
+        const detail = toDetail(dto);
+        if (!detail.timePoll) throw fail('time_poll_not_found');
+        return { poll: detail.timePoll, detail };
+      } catch (err) {
+        throw mapServerTimePollError(err);
+      }
+    }
+    await sleep(MOCK_LATENCY_MS);
+    const poll = await getOrThrow(meetupId);
+    if (poll.finalizedOptionId) throw fail('time_poll_finalized');
+    if (new Date(poll.deadlineAt).getTime() <= Date.now()) throw fail('time_poll_closed');
+    const option = poll.options.find((o) => o.id === optionId);
+    if (!option || new Date(option.startsAt).getTime() <= Date.now()) throw fail('time_option_past');
+    const now = new Date().toISOString();
+    const updated = await save({ ...poll, finalizedOptionId: optionId, finalizedAt: now, updatedAt: now });
+    return { poll: updated, detail: null };
   },
 
   // ---- Công cụ kiểm thử prototype (chỉ dùng trong __DEV__) ----

@@ -345,10 +345,9 @@ export interface MeetupSummaryResponse {
   description?: string | null;
   /**
    * Runtime BE PR #19 returns `ISODateTime | null` when `scheduleStatus === 'PENDING'`.
-   * Kept `ISODateTime` until FE1 updates `services/meetupService.ts`; consumers supporting
-   * pending time polls should check `scheduleStatus === 'PENDING' || !scheduledAt`.
+   * Consumers supporting pending time polls should check `scheduleStatus === 'PENDING' || !scheduledAt`.
    */
-  scheduledAt: ISODateTime;
+  scheduledAt: ISODateTime | null;
   scheduleStatus?: 'PENDING';
   scheduleRevision?: number;
   collectionCycle?: number;
@@ -614,9 +613,8 @@ export interface MeetupInvitePreviewResponse {
   title: string;
   /**
    * Runtime BE PR #19 returns `ISODateTime | null` when `scheduleStatus === 'PENDING'`.
-   * Kept `ISODateTime` alongside `timeSelection?` until FE1 updates `app/(app)/invite/[token].tsx`.
    */
-  scheduledAt: ISODateTime;
+  scheduledAt: ISODateTime | null;
   /** Returned by BE PR #19 when `scheduledAt` is null (pending time poll). */
   scheduleStatus?: 'PENDING';
   expiresAt: ISODateTime;
@@ -835,7 +833,9 @@ export interface RecommendationRunResponse {
   routingPreferenceEffective: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
   weatherPolicyRequested: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
   weatherPolicyEffective: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
-  contextStatus: ContextStatus; warnings: string[];
+  contextStatus: ContextStatus;
+  myVoteRecommendationPlaceId?: UUID | null;
+  warnings: string[];
   results: RecommendationResultResponse[];
 }
 

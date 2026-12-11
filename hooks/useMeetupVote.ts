@@ -59,14 +59,50 @@ export function useMeetupVote(meetup: MeetupDetail | null, myId: string | null, 
         const data = await meetupVoteService.getBoard(meetupId, runId);
         if (id !== requestId.current) return;
         setBoard({ status: 'success', data, updatedAt: new Date().toISOString() });
-        // Đồng bộ phiếu của mình: bộ nhớ phiên → hoặc phiếu FE2 store đang giữ cho cùng run
-        const remembered = myVotes.get(voteKey(myId, runId));
-        const store = useRecommendationStore.getState();
-        const fromStore =
-          store.runId === runId && store.votedCandidateKey
-            ? data.options.find((o) => o.canonicalCandidateKey === store.votedCandidateKey)?.recommendationPlaceId
-            : undefined;
-        setMyVoteId(remembered ?? fromStore ?? null);
+        // Đồng bộ phiếu của mình: ưu tiên myVoteRecommendationPlaceId từ backend, fallback bộ nhớ phiên / FE2 store
+        let resolvedMyVoteId: string | null;
+        if (data.myVoteRecommendationPlaceId !== undefined) {
+          resolvedMyVoteId = data.myVoteRecommendationPlaceId;
+          if (resolvedMyVoteId) {
+            myVotes.set(voteKey(myId, runId), resolvedMyVoteId);
+          } else {
+            myVotes.delete(voteKey(myId, runId));
+          }
+        } else {
+          const remembered = myVotes.get(voteKey(myId, runId));
+          const store = useRecommendationStore.getState();
+          const fromStore =
+            store.runId === runId && store.votedCandidateKey
+              ? data.options.find((o) => o.canonicalCandidateKey === store.votedCandidateKey)?.recommendationPlaceId
+              : undefined;
+          resolvedMyVoteId = remembered ?? fromStore ?? null;
+        }
+        setMyVoteId(resolvedMyVoteId);
+
+        const recStore = useRecommendationStore.getState();
+        if (recStore.activeMeetupId === meetupId && recStore.runId === runId) {
+          const nextCounts: Record<string, number> = { ...recStore.voteCountsByCandidateKey };
+          const nextByPlaceId = new Map<string, number>();
+          for (const opt of data.options) {
+            nextCounts[opt.canonicalCandidateKey] = opt.voteCount;
+            nextByPlaceId.set(opt.recommendationPlaceId, opt.voteCount);
+          }
+          const nextVotedKey =
+            resolvedMyVoteId !== null
+              ? data.options.find((o) => o.recommendationPlaceId === resolvedMyVoteId)?.canonicalCandidateKey ?? null
+              : data.myVoteRecommendationPlaceId === null
+                ? null
+                : recStore.votedCandidateKey;
+          useRecommendationStore.setState({
+            voteCountsByCandidateKey: nextCounts,
+            votedCandidateKey: nextVotedKey,
+            basePlaces: recStore.basePlaces.map((p) => {
+              const pid = p.recommendationPlaceId ?? p.placeId;
+              const count = nextByPlaceId.get(pid);
+              return typeof count === 'number' && count !== p.voteCount ? { ...p, voteCount: count } : p;
+            }),
+          });
+        }
       } catch (err) {
         if (id !== requestId.current) return;
         const error = toMeetupError(err);
@@ -80,7 +116,14 @@ export function useMeetupVote(meetup: MeetupDetail | null, myId: string | null, 
   const refresh = useCallback(() => fetchBoard(true), [fetchBoard]);
 
   useEffect(() => {
-    void fetchBoard(false);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) return fetchBoard(false);
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchBoard]);
 
   const focusedOnce = useRef(false);
@@ -113,9 +156,32 @@ export function useMeetupVote(meetup: MeetupDetail | null, myId: string | null, 
     };
     const sameMeetup = (p: { meetupId?: string } | null) => !p?.meetupId || p.meetupId === meetupId;
 
-    const onVote = (p: { meetupId?: string; runId?: string } | null) => {
+    const onVote = (p: { meetupId?: string; runId?: string; placeId?: string; voteCount?: number } | null) => {
       if (!sameMeetup(p)) return;
       if (p?.runId && p.runId !== handlersRef.current.runId) return;
+      if (p?.placeId && typeof p.voteCount === 'number') {
+        const updatedPlaceId = p.placeId;
+        const updatedVoteCount = p.voteCount;
+        setBoard((prev) => {
+          if (prev.status !== 'success') return prev;
+          let touched = false;
+          const options = prev.data.options.map((o) => {
+            if (o.recommendationPlaceId !== updatedPlaceId) return o;
+            touched = true;
+            return o.voteCount === updatedVoteCount ? o : { ...o, voteCount: updatedVoteCount };
+          });
+          if (!touched) return prev;
+          return {
+            ...prev,
+            data: {
+              ...prev.data,
+              options,
+              totalVotes: options.reduce((s, o) => s + o.voteCount, 0),
+            },
+          };
+        });
+        useRecommendationStore.getState().applyRealtimeVoteUpdate(p);
+      }
       schedule();
     };
     const onFinalized = (p: { meetupId?: string } | null) => {

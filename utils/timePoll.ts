@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
-import { isTimePollError } from '@/services/meetupTimePollService';
-import type { MeetupTimePoll, TimePollOption, TimePollPhase } from '@/types/timePoll';
+import type { MeetupTimePollResponse } from '@/types/api';
+import type { MeetupTimePoll, TimePollError, TimePollOption, TimePollPhase } from '@/types/timePoll';
 import { formatMeetupDate, formatMeetupTime } from '@/utils/meetup';
 
 const MINUTE_MS = 60_000;
@@ -8,21 +8,73 @@ const MINUTE_MS = 60_000;
 /** Chính xác tới phút — 2 khung giờ cùng phút coi là trùng */
 export const toMinuteKey = (d: Date) => Math.floor(d.getTime() / MINUTE_MS);
 
+export function isTimePollError(err: unknown): err is TimePollError {
+  return typeof err === 'object' && err !== null && typeof (err as TimePollError).code === 'string';
+}
+
+export function mapServerTimePoll(
+  meetupId: string,
+  dto: MeetupTimePollResponse,
+  meta?: {
+    createdAt?: string;
+    updatedAt?: string;
+    collectionCycle?: number;
+    preferenceRound?: number;
+  },
+): MeetupTimePoll {
+  const options = [...dto.options].sort(
+    (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime(),
+  );
+  const hasVoteCounts = options.some((o) => typeof o.voteCount === 'number');
+  const voteCounts = hasVoteCounts
+    ? Object.fromEntries(options.map((o) => [o.id, o.voteCount ?? 0]))
+    : undefined;
+  const nowIso = new Date().toISOString();
+  return {
+    id: dto.id,
+    meetupId,
+    options: options.map((o) => ({ id: o.id, startsAt: o.scheduledAt })),
+    deadlineAt: dto.deadlineAt,
+    status: dto.status,
+    myOptionIds: dto.myOptionIds ?? [],
+    voteCounts,
+    hasVoteCounts,
+    isServerBacked: true,
+    collectionCycle: meta?.collectionCycle,
+    preferenceRound: meta?.preferenceRound,
+    votes: {},
+    finalizedOptionId: dto.chosenOptionId ?? null,
+    finalizedAt: dto.closedAt ?? null,
+    createdAt: meta?.createdAt ?? nowIso,
+    updatedAt: meta?.updatedAt ?? nowIso,
+  };
+}
+
 export function getTimePollPhase(poll: MeetupTimePoll, now: number = Date.now()): TimePollPhase {
-  if (poll.finalizedOptionId) return 'finalized';
+  if (poll.status === 'FINALIZED' || poll.finalizedOptionId) return 'finalized';
+  if (poll.status === 'EXPIRED' || poll.status === 'CLOSED') return 'awaiting_host';
   return new Date(poll.deadlineAt).getTime() > now ? 'voting' : 'awaiting_host';
 }
 
 export const getFinalizedOption = (poll: MeetupTimePoll): TimePollOption | undefined =>
   poll.finalizedOptionId ? poll.options.find((o) => o.id === poll.finalizedOptionId) : undefined;
 
-export const getMyOptionIds = (poll: MeetupTimePoll, userId: string | null | undefined): string[] =>
-  userId ? poll.options.filter((o) => (poll.votes[o.id] ?? []).includes(userId)).map((o) => o.id) : [];
+export const getMyOptionIds = (poll: MeetupTimePoll, userId: string | null | undefined): string[] => {
+  if (poll.myOptionIds !== undefined) return poll.myOptionIds;
+  return userId ? poll.options.filter((o) => (poll.votes[o.id] ?? []).includes(userId)).map((o) => o.id) : [];
+};
 
-export const getVoteCount = (poll: MeetupTimePoll, optionId: string) => (poll.votes[optionId] ?? []).length;
+export const canShowVoteCounts = (poll: MeetupTimePoll, isOrganizer: boolean): boolean =>
+  poll.isServerBacked ? Boolean(poll.hasVoteCounts && isOrganizer) : true;
 
-/** Số người đã phản hồi ít nhất một khung giờ */
-export const getResponderCount = (poll: MeetupTimePoll) => new Set(Object.values(poll.votes).flat()).size;
+export const getVoteCount = (poll: MeetupTimePoll, optionId: string) =>
+  poll.voteCounts !== undefined ? (poll.voteCounts[optionId] ?? 0) : (poll.votes[optionId] ?? []).length;
+
+/** Số người đã phản hồi ít nhất một khung giờ (chỉ khả dụng ở chế độ mock) */
+export const getResponderCount = (poll: MeetupTimePoll): number | null => {
+  if (poll.isServerBacked) return null;
+  return new Set(Object.values(poll.votes).flat()).size;
+};
 
 export const isOptionInPast = (option: TimePollOption, now: number = Date.now()) =>
   new Date(option.startsAt).getTime() <= now;

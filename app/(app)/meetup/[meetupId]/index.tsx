@@ -2,7 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Ban, Camera, CheckCircle2, LogOut, Mail, MapPinOff, Pencil, XCircle } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  Ban,
+  CalendarClock,
+  Camera,
+  CheckCircle2,
+  LogOut,
+  Mail,
+  MapPinOff,
+  Pencil,
+  XCircle,
+} from 'lucide-react-native';
 import { Button, Card, ConfirmDialog, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
 import { ChosenPlaceCard } from '@/components/meetup/ChosenPlaceCard';
 import { InvitationResponseActions } from '@/components/meetup/InvitationResponseActions';
@@ -14,6 +25,7 @@ import { MeetupMembersSection } from '@/components/meetup/MeetupMembersSection';
 import { MeetupPreferenceSection } from '@/components/meetup/MeetupPreferenceSection';
 import { MeetupScheduleSection } from '@/components/meetup/MeetupScheduleSection';
 import { PostFinalizeLeaveModal } from '@/components/meetup/PostFinalizeLeaveModal';
+import { RescheduleSheet } from '@/components/meetup/RescheduleSheet';
 import {
   canCancelMeetup,
   canEditMeetup,
@@ -23,6 +35,7 @@ import {
   getMyMember,
   isMeetupActive,
   isMeetupOrganizer,
+  isMeetupScheduleOverdue,
   isFinishTimeReached,
   isPendingInvitation,
 } from '@/constants/meetup';
@@ -34,6 +47,8 @@ import { useMeetupTimePoll, useNow } from '@/hooks/useMeetupTimePoll';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
+import type { ApiError } from '@/services/apiClient';
+import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
@@ -42,7 +57,7 @@ import { useSchedulingStore } from '@/store/useSchedulingStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
 import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
-import { formatMeetupDateTime, getMeetupErrorMessage } from '@/utils/meetup';
+import { formatMeetupDateTime, getMeetupErrorMessage, isMeetupSchedulePending } from '@/utils/meetup';
 import { getTimePollPhase } from '@/utils/timePoll';
 
 type ConfirmAction = 'cancel' | 'leave' | 'finish';
@@ -61,6 +76,10 @@ export default function MeetupDetailScreen() {
   // FE-07: hộp xác nhận đang mở (hủy / rời / kết thúc)
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [postFinalizeLeaveVisible, setPostFinalizeLeaveVisible] = useState(false);
+  const [rescheduleVisible, setRescheduleVisible] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState<ApiError | null>(null);
+  const [rescheduleConflict, setRescheduleConflict] = useState(false);
 
   const scheduleOverride = useSchedulingStore((s) => s.byMeetupId[meetupId]);
   const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
@@ -80,8 +99,8 @@ export default function MeetupDetailScreen() {
   const applyMemberLeftRealtime = useMeetupMembershipStore((s) => s.applyMemberLeftRealtime);
 
   const { status: socketStatus, on, off } = useSocket();
-  // FE-30: bình chọn giờ (mock) — khối Giờ hẹn tách riêng với khối Địa điểm
-  const { poll: timePoll } = useMeetupTimePoll(meetupId);
+  // FE-30: bình chọn giờ (dữ liệu đã được useMeetupDetail tải & đồng bộ vào useTimePollStore)
+  const { poll: timePoll } = useMeetupTimePoll(meetupId, { skipInitialFetch: true });
   const now = useNow(15_000);
 
   useEffect(() => {
@@ -228,6 +247,53 @@ export default function MeetupDetailScreen() {
     setPostFinalizeLeaveVisible(true);
   }, 450);
 
+  const handleOpenReschedule = useSinglePress(() => {
+    setRescheduleError(null);
+    setRescheduleConflict(false);
+    setRescheduleVisible(true);
+  }, 450);
+
+  const handleConfirmReschedule = async ({
+    newScheduledAtIso,
+    voteDeadlineAt,
+  }: {
+    newScheduledAtIso: string;
+    voteDeadlineAt?: string | null;
+    simulateSaveError: boolean;
+    simulateVoteDeadlineConflict: boolean;
+  }) => {
+    if (!meetup || rescheduling) return;
+    setRescheduling(true);
+    setRescheduleError(null);
+    setRescheduleConflict(false);
+    try {
+      const dto = await meetupSchedulingService.changeSchedule(meetup.id, {
+        expectedScheduleRevision: meetup.scheduleRevision ?? 0,
+        scheduledAt: newScheduledAtIso,
+        ...(voteDeadlineAt !== undefined ? { voteDeadlineAt } : {}),
+      });
+      const updatedDetail = await meetupService.get(dto.id).catch(() => null);
+      if (updatedDetail) {
+        useMeetupStore.getState().setDetail(updatedDetail);
+      } else {
+        void refresh();
+      }
+      setRescheduleVisible(false);
+      toast.show(t('scheduling.toast.time_saved'), { tone: 'success' });
+    } catch (err) {
+      const apiErr = err as ApiError;
+      setRescheduleError(apiErr);
+      if (apiErr.serverCode === 'MEETUP_TIME_DEADLINE_CONFLICT') {
+        setRescheduleConflict(true);
+      }
+      if (apiErr.serverCode === 'MEETUP_SCHEDULE_REVISION_MISMATCH') {
+        void refresh();
+      }
+    } finally {
+      setRescheduling(false);
+    }
+  };
+
   const handleSubmitPostFinalizeLeave = useCallback(
     async ({ simulateError }: { simulateError: boolean }) => {
       if (!meetup || !myId) {
@@ -265,7 +331,7 @@ export default function MeetupDetailScreen() {
   }
 
   const isOrganizer = isMeetupOrganizer(meetup, myId);
-  const canEdit = canEditMeetup(meetup, myId);
+  const canEdit = canEditMeetup(meetup, myId, now);
   const canCancel = canCancelMeetup(meetup, myId);
   const canLeave = canLeaveMeetup(meetup, myId);
   const canLeavePostFinalize = canLeaveAfterFinalize(meetup, myId) && !selfLeft;
@@ -281,7 +347,12 @@ export default function MeetupDetailScreen() {
   const showInviteLink = isOrganizer && (meetup.status === 'inviting' || meetup.status === 'choosing');
   // FE-14: đã chốt/kết thúc → dẫn đường + lưu yêu thích (chú ý giữ địa điểm hiển thị ngay cả khi đã rời sau chốt)
   const timePollPhase = timePoll ? getTimePollPhase(timePoll, now) : null;
-  const timeSelecting = timePollPhase === 'voting' || timePollPhase === 'awaiting_host';
+  const timeSelecting = timePoll
+    ? timePollPhase === 'voting' || timePollPhase === 'awaiting_host'
+    : isMeetupSchedulePending(meetup);
+  const isOverdue = !timeSelecting && isMeetupScheduleOverdue(meetup, now);
+  const canRescheduleOverdue =
+    isOrganizer && isOverdue && (meetup.status === 'inviting' || meetup.status === 'choosing');
   const showChosenPlace =
     (meetup.status === 'selected' || meetup.status === 'finished') &&
     (isOrganizer || myStatus === 'accepted' || selfLeft);
@@ -291,7 +362,7 @@ export default function MeetupDetailScreen() {
       scroll
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       footer={
-        canEdit || canCancel || canLeave || canLeavePostFinalize || canFinish ? (
+        canEdit || canRescheduleOverdue || canCancel || canLeave || canLeavePostFinalize || canFinish ? (
           <View style={styles.footerColumn}>
             {canFinish && !finishReady && (
               <Text style={[styles.footerHint, { color: colors.subtext }]} testID="meetup-finish-hint">
@@ -329,6 +400,16 @@ export default function MeetupDetailScreen() {
                 testID="meetup-leave-after-finalize"
               />
             )}
+            {canRescheduleOverdue && !canEdit && (
+              <Button
+                label={t('scheduling.actions.change_time')}
+                icon={CalendarClock}
+                variant="primary"
+                style={styles.flex}
+                onPress={handleOpenReschedule}
+                testID="meetup-overdue-reschedule"
+              />
+            )}
             {canEdit && (
               <Button
                 label={t('meetup.action.edit')}
@@ -354,7 +435,7 @@ export default function MeetupDetailScreen() {
         ) : undefined
       }
     >
-      <StatusBanner meetup={meetup} isOrganizer={isOrganizer} />
+      <StatusBanner meetup={meetup} isOrganizer={isOrganizer} isOverdue={isOverdue} />
 
       {selfLeft && (
         <InlineAlert
@@ -452,6 +533,18 @@ export default function MeetupDetailScreen() {
         onViewMap={() => router.replace(routes.tabMap)}
         onSubmitLeave={handleSubmitPostFinalizeLeave}
       />
+      <RescheduleSheet
+        visible={rescheduleVisible}
+        currentScheduledAt={meetup.scheduledAt}
+        currentVoteDeadlineAt={meetup.voteDeadlineAt}
+        hasExistingOrRunningRun={Boolean(meetup.latestRunId)}
+        showSimulationTools={false}
+        deadlineConflict={rescheduleConflict}
+        serverError={rescheduleError}
+        isSaving={rescheduling}
+        onClose={() => setRescheduleVisible(false)}
+        onConfirmSave={handleConfirmReschedule}
+      />
     </Screen>
   );
 }
@@ -475,7 +568,15 @@ function InvitationPanel({ meetup, organizerName }: { meetup: MeetupDetail; orga
   );
 }
 
-function StatusBanner({ meetup, isOrganizer }: { meetup: MeetupDetail; isOrganizer: boolean }) {
+function StatusBanner({
+  meetup,
+  isOrganizer,
+  isOverdue,
+}: {
+  meetup: MeetupDetail;
+  isOrganizer: boolean;
+  isOverdue: boolean;
+}) {
   const { t, i18n } = useTranslation();
   switch (meetup.status) {
     case 'cancelled':
@@ -502,6 +603,16 @@ function StatusBanner({ meetup, isOrganizer }: { meetup: MeetupDetail; isOrganiz
     case 'finished':
       return <InlineAlert tone="info" title={t('meetup.banner.finished_title')} message={t('meetup.banner.finished_message')} />;
     default:
+      if (isOverdue) {
+        return (
+          <InlineAlert
+            tone="warning"
+            icon={AlertTriangle}
+            title={t('meetup.overdue.banner_title')}
+            message={isOrganizer ? t('meetup.overdue.banner_organizer') : t('meetup.overdue.banner_member')}
+          />
+        );
+      }
       return null;
   }
 }

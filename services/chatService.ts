@@ -162,7 +162,7 @@ export function mapApiChatMessageToUi(
   currentUserId: string,
   resolveUserName: (userId: string) => string
 ): ChatMessage {
-  const isOwn = msg.senderUserId === currentUserId;
+  const isOwn = msg.senderUserId.trim().toLowerCase() === currentUserId.trim().toLowerCase();
   const parsedLocation = tryParseLocationText(msg.textContent);
   return {
     id: msg.id,

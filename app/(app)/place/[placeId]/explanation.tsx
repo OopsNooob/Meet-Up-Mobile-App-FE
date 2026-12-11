@@ -24,7 +24,7 @@ import {
 } from '@/store/useRecommendationStore';
 
 export default function AiExplanationScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { placeId, placeName } = useLocalSearchParams<{
@@ -63,8 +63,8 @@ export default function AiExplanationScreen() {
 
   useEffect(() => {
     if (!hasServerData || !activeMeetupId || !runId) return;
-    void loadAiExplanationsForRun(activeMeetupId, runId);
-  }, [hasServerData, activeMeetupId, runId, loadAiExplanationsForRun]);
+    void loadAiExplanationsForRun(activeMeetupId, runId, false, i18n.language);
+  }, [hasServerData, activeMeetupId, runId, i18n.language, loadAiExplanationsForRun]);
 
   const serverAiExplanation = place
     ? aiExplanationsByCandidateKey[place.canonicalCandidateKey]
@@ -80,7 +80,7 @@ export default function AiExplanationScreen() {
     setIsRefreshing(true);
     if (hasServerData && activeMeetupId) {
       const [, replay] = await Promise.all([
-        loadAiExplanationsForRun(activeMeetupId, runId, true),
+        loadAiExplanationsForRun(activeMeetupId, runId, true, i18n.language),
         replayRunOnServer(activeMeetupId),
       ]);
       setReplayStatus(replay?.replayConsistent ? 'ok' : 'error');

@@ -8,7 +8,7 @@ import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
-import { formatMeetupDateTime } from '@/utils/meetup';
+import { formatMeetupDateTime, isMeetupSchedulePending } from '@/utils/meetup';
 
 export interface InvitationCardProps {
   meetup: MeetupDetail;
@@ -28,7 +28,12 @@ export function InvitationCard({ meetup, organizerName, onPress, onAccepted }: I
 
   const metaRows = [
     { icon: UserRound, text: t('meetup.invitation.from', { name: organizerName }) },
-    { icon: CalendarClock, text: formatMeetupDateTime(meetup.scheduledAt, locale) },
+    {
+      icon: CalendarClock,
+      text: isMeetupSchedulePending(meetup)
+        ? t('time_poll.phase.voting')
+        : formatMeetupDateTime(meetup.scheduledAt, locale),
+    },
     { icon: MapPin, text: t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType }) },
     { icon: Users, text: t('meetup.invitation.member_count', { count: memberCount, accepted: acceptedCount }) },
   ];

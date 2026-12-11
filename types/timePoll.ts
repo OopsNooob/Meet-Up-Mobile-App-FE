@@ -1,6 +1,7 @@
+import type { MeetupTimePollStatus } from '@/types/api';
+
 /**
- * FE-30 — Chọn giờ hẹn & bình chọn giờ rảnh.
- * Contract đề xuất cho "Mở rộng BE - Mục 1". Hiện chạy bằng dữ liệu mẫu (services/meetupTimePollService.ts).
+ * FE-30 — Chọn giờ hẹn & bình chọn giờ rảnh (Mục 9.2 Backend & hỗ trợ prototype fallback).
  */
 
 /** Cách chọn giờ khi tạo meetup */
@@ -12,11 +13,23 @@ export interface TimePollOption {
 }
 
 export interface MeetupTimePoll {
+  id?: string;
   meetupId: string;
   options: TimePollOption[];
   /** Hạn bình chọn giờ — luôn trước khung giờ sớm nhất */
   deadlineAt: string;
-  /** optionId → danh sách userId đã đánh dấu đi được */
+  status?: MeetupTimePollStatus;
+  /** Dữ liệu server (GET /meetups/:id): lựa chọn hiện tại của chính mình */
+  myOptionIds?: string[];
+  /** Số phiếu theo optionId (server chỉ trả cho host) */
+  voteCounts?: Record<string, number>;
+  /** Có được xem số phiếu từng khung giờ hay không */
+  hasVoteCounts?: boolean;
+  /** true = dữ liệu thật từ Backend; false/undefined = prototype AsyncStorage */
+  isServerBacked?: boolean;
+  collectionCycle?: number;
+  preferenceRound?: number;
+  /** optionId → danh sách userId đã đánh dấu đi được (chế độ mock) */
   votes: Record<string, string[]>;
   finalizedOptionId: string | null;
   finalizedAt: string | null;
@@ -37,6 +50,8 @@ export type TimePollErrorCode =
   | 'time_poll_not_closed'
   | 'time_poll_finalized'
   | 'time_option_past'
+  | 'deadline_conflict'
+  | 'time_poll_unavailable'
   | 'not_organizer'
   | 'save_failed';
 
