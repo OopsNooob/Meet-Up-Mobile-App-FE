@@ -10,6 +10,7 @@ import {
   MEETUP_TITLE_MAX_LENGTH,
 } from '@/constants/meetup';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupFormValues } from '@/types/meetup';
@@ -138,11 +139,11 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      // FE-30: BE vẫn cần scheduledAt → tạm dùng khung giờ sớm nhất cho tới khi host chốt giờ
+      // FE-30: mock mode vẫn cần scheduledAt → tạm dùng khung giờ sớm nhất; API thật gửi timePoll và bỏ scheduledAt
       const earliest = values.timeOptions?.length
         ? new Date(Math.min(...values.timeOptions.map((d) => d.getTime())))
         : values.scheduledAt;
-      await onSubmit(isPoll ? { ...values, scheduledAt: earliest } : values);
+      await onSubmit(isPoll && USE_MOCK_API ? { ...values, scheduledAt: earliest } : values);
     } catch (err) {
       const error = toMeetupError(err);
       if (error.meetupCode === 'invalid_schedule') {
@@ -247,7 +248,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
           value={values.searchRadiusM as (typeof MEETUP_RADIUS_OPTIONS_M)[number]}
           onChange={(v) => update('searchRadiusM', v)}
           getLabel={(m) => formatRadius(m, locale)}
-          disabled={submitting || scheduleLocked}
+          disabled={submitting}
           label={t('meetup.form.radius')}
         />
         <Text style={[styles.hint, { color: colors.placeholder }]}>{t('meetup.form.radius_hint')}</Text>

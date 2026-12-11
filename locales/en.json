@@ -138,6 +138,8 @@
     "edit_locked": {
       "title": "Cannot edit a {{status}} meetup",
       "not_organizer_title": "You are not the organizer",
+      "invitation_expired_title": "Invitation deadline has passed",
+      "invitation_expired_description": "The invitation response deadline has passed, so meetup details can no longer be edited.",
       "back_to_detail": "Back to meetup"
     },
     "toast": {
@@ -174,7 +176,14 @@
       "leave_unavailable": "You cannot leave right now: the meetup is finalized, cancelled or finished, or you are no longer in it. Reloaded the latest info.",
       "finish_unavailable": "Only a finalized meetup whose scheduled time has passed can be finished. Reloaded the latest info.",
       "draft_expired": "The AI draft expired or your preferences just changed. Please start again.",
-      "draft_unavailable": "The AI draft can’t be confirmed right now. You can still choose and save manually."
+      "draft_unavailable": "The AI draft can’t be confirmed right now. You can still choose and save manually.",
+      "time_poll_unavailable": "The meetup time poll feature is not enabled on the server."
+    },
+    "overdue": {
+      "badge": "Past scheduled time",
+      "banner_title": "Scheduled time passed before finalizing",
+      "banner_organizer": "Reschedule the meetup to a future time to continue searching places, or cancel if it is no longer happening.",
+      "banner_member": "The scheduled time has passed without a finalized place. Wait for the host to reschedule or leave the meetup."
     },
     "invitation": {
       "accept": "Accept",
@@ -1817,6 +1826,7 @@
       "stale_results": "Outdated time suggestions",
       "previous_running": "Previous run in progress",
       "locked_finalized": "Time locked",
+      "overdue": "Past scheduled time",
       "synced": "Synced schedule"
     },
     "header": {
@@ -1895,6 +1905,11 @@
       "in_progress_desc": "The earlier run for {{oldTime}} is still finishing. The new time is saved and you can run Update suggestions once ready.",
       "finalized_locked_title": "Schedule locked",
       "finalized_locked_desc": "A place has been finalized so the meetup time can no longer be changed."
+    },
+    "overdue": {
+      "title": "Meetup time has passed",
+      "organizer_desc": "The current meetup time is in the past, so place search is paused. Reschedule to a future time to update suggestions.",
+      "member_desc": "The current meetup time has passed. Wait for the host to reschedule to a future time before browsing or voting on places."
     },
     "reference_mode_strip": "Suggestions for {{oldTime}} — Read-only reference; voting and finalizing are locked.",
     "reschedule": {
@@ -2156,6 +2171,8 @@
     "all_past_message": "There is no future time left to pick. Edit the meetup time to set a new one.",
     "host_pick_title": "Pick one time",
     "host_pick_message": "Vote counts are for reference only. Only future times can be picked.",
+    "early_pick_title": "Close early and pick a time",
+    "early_pick_message": "You can end voting early and lock in a future time right away without waiting for the deadline.",
     "finalized_title": "Meetup time confirmed",
     "finalized_message": "The host can tap Find places to get suggestions for this time.",
     "join_anyway_note": "Availability only helps the host decide — you can still join even if you pick no time or the host picks another one.",
@@ -2191,6 +2208,8 @@
     "action": {
       "vote": "Vote on free times",
       "finalize": "Confirm time",
+      "close_early_start": "Close early & confirm",
+      "close_early_confirm": "Confirm early close",
       "view_results": "View poll results",
       "save": "Save choices",
       "clear_all": "Clear all"
@@ -2210,6 +2229,10 @@
     "confirm": {
       "title": "Confirm meetup time?",
       "message": "Official time: {{time}} ({{count}} can make it). After confirming, members can no longer vote on times."
+    },
+    "confirm_early": {
+      "title": "Close poll early and confirm time?",
+      "message": "The official time will be {{time}}. Voting will close immediately so the group can move on to finding places."
     },
     "card": {
       "voting_until": "Choosing time · closes {{time}}",
@@ -2231,6 +2254,8 @@
       "time_poll_finalized": "The meetup time is already confirmed.",
       "time_option_past": "This time has passed. Pick a future time.",
       "not_organizer": "Only the host can confirm the time.",
+      "deadline_conflict": "The poll deadline conflicts with the selected options or current time.",
+      "time_poll_unavailable": "The meetup time poll feature is not enabled on the server.",
       "save_failed": "Could not save. Check your connection and try again."
     },
     "tester": {

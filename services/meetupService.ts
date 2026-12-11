@@ -1,4 +1,4 @@
-import { apiClient, toApiError, type ApiError } from '@/services/apiClient';
+import { apiClient, toApiError, USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import {
   computeInvitationDeadline,
   DEFAULT_MEETUP_PLACE_TYPES,
@@ -7,6 +7,7 @@ import {
 } from '@/constants/meetup';
 import type {
   CreateMeetupRequest,
+  CreateMeetupV2Request,
   InviteParticipantsRequest,
   MeetupDetailResponse,
   MeetupHistoryListResponse,
@@ -15,6 +16,7 @@ import type {
   MeetupSummaryResponse,
   UpdateMeetupRequest,
 } from '@/types/api';
+import { mapServerTimePoll } from '@/utils/timePoll';
 import type {
   InvitationResponse,
   Meetup,
@@ -61,6 +63,7 @@ const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   PREFERENCE_DRAFT_CONFLICT: 'draft_expired',
   PREFERENCE_DRAFT_STALE: 'draft_expired',
   PREFERENCE_DRAFT_UNAVAILABLE: 'draft_unavailable',
+  MEETUP_TIME_POLL_UNAVAILABLE: 'time_poll_unavailable',
 };
 
 const STATUS_FALLBACK: Partial<Record<number, MeetupErrorCode>> = {
@@ -159,6 +162,14 @@ const toMember = (dto: MeetupParticipantResponse): MeetupMember => ({
 
 export const toDetail = (dto: MeetupDetailResponse): MeetupDetail => ({
   ...toMeetup(dto),
+  timePoll: dto.timePoll
+    ? mapServerTimePoll(dto.id, dto.timePoll, {
+        createdAt: dto.createdAt,
+        updatedAt: dto.updatedAt,
+        collectionCycle: dto.collectionCycle,
+        preferenceRound: dto.preferenceRound,
+      })
+    : null,
   members: (dto.participants ?? []).map(toMember),
 });
 
@@ -212,6 +223,27 @@ export const meetupService = {
 
   create(values: MeetupFormValues): Promise<string> {
     return call(async () => {
+      const isPoll =
+        values.scheduleMode === 'poll' &&
+        Boolean(values.timeOptions?.length) &&
+        Boolean(values.timePollDeadline);
+      if (isPoll && !USE_MOCK_API) {
+        const sortedOptions = [...(values.timeOptions ?? [])]
+          .sort((a, b) => a.getTime() - b.getTime())
+          .map((d) => d.toISOString());
+        const earliest = new Date(sortedOptions[0]);
+        const body: CreateMeetupV2Request = {
+          title: values.title.trim(),
+          timePoll: { options: sortedOptions },
+          preferenceDeadlineAt: (values.timePollDeadline as Date).toISOString(),
+          invitationDeadlineAt: computeInvitationDeadline(earliest).toISOString(),
+          searchRadiusM: values.searchRadiusM,
+          placeType: values.placeType ?? '',
+          inviteeIds: uniqueIds(values.inviteeIds),
+        };
+        const { data } = await apiClient.post<MeetupDetailResponse>(MEETUP_PATHS.list, body);
+        return data.id;
+      }
       const body: CreateMeetupRequest = {
         title: values.title.trim(),
         scheduledAt: values.scheduledAt.toISOString(),

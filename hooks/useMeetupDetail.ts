@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isMeetupGoneError, meetupService, toMeetupError } from '@/services/meetupService';
 import { useMeetupStore } from '@/store/useMeetupStore';
+import { useTimePollStore } from '@/store/useTimePollStore';
 import type { AsyncState } from '@/types/async';
 import type { MeetupDetail, MeetupError } from '@/types/meetup';
 
@@ -30,6 +31,9 @@ export function useMeetupDetail(meetupId: string | undefined) {
         const fresh = await meetupService.get(meetupId);
         if (id !== requestId.current) return null;
         useMeetupStore.getState().setDetail(fresh);
+        if (fresh.timePoll !== undefined) {
+          useTimePollStore.getState().setFromDetail(meetupId, fresh.timePoll ?? null);
+        }
         setUpdatedAt(new Date().toISOString());
         setMeta({ status: 'success' });
         return null;
@@ -49,8 +53,15 @@ export function useMeetupDetail(meetupId: string | undefined) {
   const refresh = useCallback(() => fetchDetail(true), [fetchDetail]);
 
   useEffect(() => {
+    let active = true;
     const cached = !!meetupId && !!useMeetupStore.getState().details[meetupId];
-    void fetchDetail(cached);
+    void Promise.resolve().then(() => {
+      if (active) return fetchDetail(cached);
+      return null;
+    });
+    return () => {
+      active = false;
+    };
   }, [meetupId, fetchDetail]);
 
   const state = useMemo<MeetupDetailState>(() => {

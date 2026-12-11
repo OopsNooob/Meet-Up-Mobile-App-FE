@@ -42,7 +42,7 @@ function toBoard(run: RecommendationRunResponse): VoteBoard {
       rating: r.candidate.rating0To5 ?? null,
       avgEtaSeconds: r.avgEtaSeconds,
       maxEtaSeconds: r.maxEtaSeconds,
-      voteCount: r.voteCount ?? 0,
+      voteCount: typeof r.voteCount === 'number' ? r.voteCount : 0,
     }))
     .sort((a, b) => a.rank - b.rank);
   return {
@@ -51,6 +51,9 @@ function toBoard(run: RecommendationRunResponse): VoteBoard {
     stale: run.contextStatus === 'STALE_CONTEXT',
     options,
     totalVotes: options.reduce((sum, o) => sum + o.voteCount, 0),
+    ...(run.myVoteRecommendationPlaceId !== undefined
+      ? { myVoteRecommendationPlaceId: run.myVoteRecommendationPlaceId }
+      : {}),
   };
 }
 

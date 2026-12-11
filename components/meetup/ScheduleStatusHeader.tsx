@@ -40,6 +40,7 @@ export interface ScheduleStatusHeaderProps {
   lifecycleState: ScheduleLifecycleState;
   isOrganizer: boolean;
   showPrototypeTools?: boolean;
+  isScheduleOverdue?: boolean;
   preferenceStatusKind?: PreferenceStatusKind;
   preferenceDeadlineAt?: string | null;
   preferenceClosedAt?: string | null;
@@ -82,6 +83,7 @@ export function ScheduleStatusHeader({
   lifecycleState,
   isOrganizer,
   showPrototypeTools = true,
+  isScheduleOverdue = false,
   preferenceStatusKind,
   preferenceDeadlineAt,
   preferenceClosedAt,
@@ -137,6 +139,7 @@ export function ScheduleStatusHeader({
     Boolean(onOpenStartNew);
   const waitingToClosePrefs =
     isOrganizer &&
+    !isScheduleOverdue &&
     lifecycleState === 'time_set_no_run' &&
     preferenceStatusKind === 'collecting';
 
@@ -153,10 +156,27 @@ export function ScheduleStatusHeader({
     return formatMeetupDateTime(schedule.previousRunScheduledAt, locale);
   }, [schedule.previousRunScheduledAt, locale]);
 
-  const isStale = lifecycleState === 'run_stale' || lifecycleState === 'run_in_progress';
+  const overdueActive =
+    isScheduleOverdue &&
+    lifecycleState !== 'selecting_time' &&
+    lifecycleState !== 'place_finalized';
+  const isStale =
+    overdueActive ||
+    lifecycleState === 'run_stale' ||
+    lifecycleState === 'run_in_progress';
   const canHostEditSchedule = isOrganizer && lifecycleState !== 'place_finalized';
+  const showChangeTimeBtn =
+    canHostEditSchedule && lifecycleState !== 'selecting_time' && !overdueActive;
+  const utilityButtonCount =
+    (showChangeTimeBtn ? 1 : 0) +
+    1 +
+    (canClosePreferencesEarly ? 1 : 0) +
+    (canStartNew ? 1 : 0);
 
   const statusBadge = useMemo(() => {
+    if (overdueActive) {
+      return { label: t('scheduling.badge.overdue'), tone: 'warning' as const, icon: AlertTriangle };
+    }
     switch (lifecycleState) {
       case 'selecting_time':
         return { label: t('scheduling.badge.selecting_time'), tone: 'info' as const, icon: Clock };
@@ -169,9 +189,9 @@ export function ScheduleStatusHeader({
       case 'place_finalized':
         return { label: t('scheduling.badge.locked_finalized'), tone: 'success' as const, icon: Lock };
       default:
-        return { label: t('scheduling.badge.synced'), tone: 'success' as const, icon: Clock };
+    return { label: t('scheduling.badge.synced'), tone: 'success' as const, icon: Clock };
     }
-  }, [lifecycleState, t]);
+  }, [lifecycleState, overdueActive, t]);
 
   const roleOptions: { key: SchedulingRoleOverride; label: string }[] = [
     { key: 'auto', label: t('scheduling.tester.role_auto') },
@@ -219,9 +239,23 @@ export function ScheduleStatusHeader({
         </View>
 
         {/* Tier 1 Primary CTA (when needed at schedule header level) + Tier 2 Uniform Utility Bar */}
-        {((lifecycleState === 'selecting_time' && Boolean(onOpenTimePoll)) ||
-          (lifecycleState === 'run_stale' && isOrganizer)) && (
+        {((overdueActive && isOrganizer) ||
+          (lifecycleState === 'selecting_time' && Boolean(onOpenTimePoll)) ||
+          (!overdueActive && lifecycleState === 'run_stale' && isOrganizer)) && (
           <View style={styles.primaryActionWrap}>
+            {overdueActive && isOrganizer && (
+              <Button
+                fullWidth
+                size="md"
+                variant="primary"
+                icon={CalendarClock}
+                label={t('scheduling.actions.change_time')}
+                onPress={handleOpenReschedule}
+                disabled={schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew}
+                testID="schedule-overdue-reschedule-btn"
+              />
+            )}
+
             {lifecycleState === 'selecting_time' && onOpenTimePoll && (
               <Button
                 fullWidth
@@ -233,7 +267,7 @@ export function ScheduleStatusHeader({
               />
             )}
 
-            {lifecycleState === 'run_stale' && isOrganizer && (
+            {!overdueActive && lifecycleState === 'run_stale' && isOrganizer && (
               <Button
                 fullWidth
                 size="md"
@@ -249,97 +283,114 @@ export function ScheduleStatusHeader({
           </View>
         )}
 
-        <View style={styles.utilityRow}>
-          {canHostEditSchedule && lifecycleState !== 'selecting_time' && (
+        {utilityButtonCount === 1 ? (
+          <View style={styles.primaryActionWrap}>
+            <Button
+              fullWidth
+              size="md"
+              variant="secondary"
+              icon={Navigation}
+              label={t('fe2.recommendation.travel_mode_btn')}
+              onPress={handleOpenTravel}
+              testID="schedule-travel-mode-btn"
+            />
+          </View>
+        ) : (
+          <View style={styles.utilityRow}>
+            {showChangeTimeBtn && (
+              <TouchableOpacity
+                style={[
+                  styles.utilityBtn,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  (schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew) &&
+                    styles.utilityBtnDisabled,
+                ]}
+                onPress={handleOpenReschedule}
+                disabled={
+                  schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew
+                }
+                accessibilityRole="button"
+                testID="schedule-change-time-btn"
+              >
+                <CalendarClock size={16} color={colors.primary} />
+                <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
+                  {t('scheduling.actions.change_time')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
               style={[
                 styles.utilityBtn,
                 { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-                (schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew) &&
-                  styles.utilityBtnDisabled,
               ]}
-              onPress={handleOpenReschedule}
-              disabled={schedule.isSavingTime || schedule.isUpdatingRecommendations || isStartingNew}
+              onPress={handleOpenTravel}
               accessibilityRole="button"
-              testID="schedule-change-time-btn"
+              testID="schedule-travel-mode-btn"
             >
-              <CalendarClock size={14} color={colors.primary} />
+              <Navigation size={16} color={colors.primary} />
               <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
-                {t('scheduling.actions.change_time')}
+                {t('fe2.recommendation.travel_mode_btn')}
               </Text>
             </TouchableOpacity>
-          )}
 
-          <TouchableOpacity
-            style={[
-              styles.utilityBtn,
-              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-            ]}
-            onPress={handleOpenTravel}
-            accessibilityRole="button"
-          >
-            <Navigation size={14} color={colors.primary} />
-            <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
-              {t('fe2.recommendation.travel_mode_btn')}
-            </Text>
-          </TouchableOpacity>
+            {canClosePreferencesEarly && (
+              <TouchableOpacity
+                style={[
+                  styles.utilityBtn,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  (isClosingEarly || schedule.isSavingTime || schedule.isUpdatingRecommendations) &&
+                    styles.utilityBtnDisabled,
+                ]}
+                onPress={handleCloseEarly}
+                disabled={
+                  isClosingEarly || schedule.isSavingTime || schedule.isUpdatingRecommendations
+                }
+                accessibilityRole="button"
+                testID="schedule-close-early-btn"
+              >
+                {isClosingEarly ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Lock size={16} color={colors.primary} />
+                )}
+                <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
+                  {t('scheduling.actions.close_early')}
+                </Text>
+              </TouchableOpacity>
+            )}
 
-          {canClosePreferencesEarly && (
-            <TouchableOpacity
-              style={[
-                styles.utilityBtn,
-                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-                (isClosingEarly || schedule.isSavingTime || schedule.isUpdatingRecommendations) &&
-                  styles.utilityBtnDisabled,
-              ]}
-              onPress={handleCloseEarly}
-              disabled={
-                isClosingEarly || schedule.isSavingTime || schedule.isUpdatingRecommendations
-              }
-              accessibilityRole="button"
-              testID="schedule-close-early-btn"
-            >
-              {isClosingEarly ? (
-                <ActivityIndicator size="small" color={colors.primary} />
-              ) : (
-                <Lock size={14} color={colors.primary} />
-              )}
-              <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
-                {t('scheduling.actions.close_early')}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {canStartNew && (
-            <TouchableOpacity
-              style={[
-                styles.utilityBtn,
-                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-                (lifecycleState === 'run_in_progress' ||
+            {canStartNew && (
+              <TouchableOpacity
+                style={[
+                  styles.utilityBtn,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  (lifecycleState === 'run_in_progress' ||
+                    schedule.isSavingTime ||
+                    schedule.isUpdatingRecommendations ||
+                    isClosingEarly ||
+                    isStartingNew) &&
+                    styles.utilityBtnDisabled,
+                ]}
+                onPress={handleOpenStartNew}
+                disabled={
+                  lifecycleState === 'run_in_progress' ||
                   schedule.isSavingTime ||
                   schedule.isUpdatingRecommendations ||
                   isClosingEarly ||
-                  isStartingNew) &&
-                  styles.utilityBtnDisabled,
-              ]}
-              onPress={handleOpenStartNew}
-              disabled={
-                lifecycleState === 'run_in_progress' ||
-                schedule.isSavingTime ||
-                schedule.isUpdatingRecommendations ||
-                isClosingEarly ||
-                isStartingNew
-              }
-              accessibilityRole="button"
-              testID="schedule-start-new-btn"
-            >
-              <CalendarPlus size={14} color={colors.primary} />
-              <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
-                {t('scheduling.actions.start_new')}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
+                  isStartingNew
+                }
+                accessibilityRole="button"
+                testID="schedule-start-new-btn"
+              >
+                <CalendarPlus size={16} color={colors.primary} />
+                <Text style={[styles.utilityBtnText, { color: colors.text }]} numberOfLines={1}>
+                  {t('scheduling.actions.start_new')}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
 
         {(preferenceDeadlineAt || preferenceClosedAt) && lifecycleState !== 'place_finalized' && (
           <View style={styles.metaRow}>
@@ -364,6 +415,20 @@ export function ScheduleStatusHeader({
             tone="info"
             icon={Info}
             title={t('scheduling.notices.waiting_close_prefs_hint')}
+          />
+        )}
+
+        {/* Overdue Schedule Guidance */}
+        {overdueActive && (
+          <InlineAlert
+            tone="warning"
+            icon={AlertTriangle}
+            title={t('scheduling.overdue.title')}
+            message={
+              isOrganizer
+                ? t('scheduling.overdue.organizer_desc')
+                : t('scheduling.overdue.member_desc')
+            }
           />
         )}
 
@@ -468,7 +533,7 @@ export function ScheduleStatusHeader({
                 })
               }
             />
-            {isOrganizer && (
+            {isOrganizer && !overdueActive && (
               <Button
                 fullWidth
                 size="sm"
@@ -680,7 +745,7 @@ const styles = StyleSheet.create({
   utilityBtn: {
     flexGrow: 1,
     minWidth: '30%',
-    minHeight: 40,
+    minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -694,7 +759,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   utilityBtnText: {
-    fontSize: fontSize.xs,
+    fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
   },
   metaRow: {

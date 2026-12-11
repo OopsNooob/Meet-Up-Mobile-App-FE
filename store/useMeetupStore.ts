@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import { canRespondToInvitation, isMeetupActive, isPendingInvitation } from '@/constants/meetup';
+import {
+  canRespondToInvitation,
+  isMeetupActive,
+  isMeetupScheduleOverdue,
+  isPendingInvitation,
+} from '@/constants/meetup';
 import { isMeetupGoneError, meetupService, toMeetupError } from '@/services/meetupService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import type { MeetupInviteLinkResponse } from '@/types/api';
@@ -59,13 +64,17 @@ function getSortableMeetupMs(
 }
 
 function sortMeetups(list: Meetup[]): Meetup[] {
-  const active = list
-    .filter((m) => isMeetupActive(m.status))
+  const now = Date.now();
+  const upcoming = list
+    .filter((m) => isMeetupActive(m.status) && !isMeetupScheduleOverdue(m, now))
     .sort((a, b) => getSortableMeetupMs(a) - getSortableMeetupMs(b));
+  const overdue = list
+    .filter((m) => isMeetupActive(m.status) && isMeetupScheduleOverdue(m, now))
+    .sort((a, b) => getSortableMeetupMs(b) - getSortableMeetupMs(a));
   const closed = list
     .filter((m) => !isMeetupActive(m.status))
     .sort((a, b) => getSortableMeetupMs(b) - getSortableMeetupMs(a));
-  return [...active, ...closed];
+  return [...upcoming, ...overdue, ...closed];
 }
 
 const toSummary = ({ members: _members, ...meetup }: MeetupDetail): Meetup => meetup;

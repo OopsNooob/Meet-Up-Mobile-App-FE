@@ -138,6 +138,8 @@
     "edit_locked": {
       "title": "Không thể sửa meetup {{status}}",
       "not_organizer_title": "Bạn không phải người tạo",
+      "invitation_expired_title": "Đã quá hạn phản hồi lời mời",
+      "invitation_expired_description": "Hạn phản hồi lời mời đã qua nên không thể sửa thông tin meetup nữa.",
       "back_to_detail": "Về chi tiết meetup"
     },
     "toast": {
@@ -174,7 +176,14 @@
       "leave_unavailable": "Không thể rời meetup lúc này: meetup đã chốt, đã hủy hoặc đã kết thúc, hoặc bạn không còn trong meetup. Đã tải lại thông tin mới nhất.",
       "finish_unavailable": "Chỉ kết thúc được meetup đã chốt địa điểm và đã tới giờ hẹn. Đã tải lại thông tin mới nhất.",
       "draft_expired": "Bản gợi ý AI đã hết hạn hoặc sở thích của bạn vừa thay đổi. Hãy bắt đầu lại.",
-      "draft_unavailable": "Tạm thời không xác nhận được bản gợi ý AI. Bạn vẫn có thể chọn và lưu thủ công."
+      "draft_unavailable": "Tạm thời không xác nhận được bản gợi ý AI. Bạn vẫn có thể chọn và lưu thủ công.",
+      "time_poll_unavailable": "Tính năng bình chọn giờ hẹn hiện chưa được bật trên máy chủ."
+    },
+    "overdue": {
+      "badge": "Đã qua giờ hẹn",
+      "banner_title": "Đã qua giờ hẹn nhưng chưa chốt địa điểm",
+      "banner_organizer": "Hãy đổi giờ hẹn sang tương lai để tiếp tục tìm địa điểm, hoặc hủy meetup nếu nhóm không còn đi.",
+      "banner_member": "Meetup đã qua giờ hẹn dự kiến và chưa được host chốt. Bạn có thể chờ host đổi giờ hoặc rời meetup."
     },
     "invitation": {
       "accept": "Chấp nhận",
@@ -1817,6 +1826,7 @@
       "stale_results": "Gợi ý theo giờ cũ",
       "previous_running": "Lượt cũ đang chạy",
       "locked_finalized": "Đã khóa giờ hẹn",
+      "overdue": "Đã qua giờ hẹn",
       "synced": "Đúng giờ hẹn"
     },
     "header": {
@@ -1895,6 +1905,11 @@
       "in_progress_desc": "Lượt tìm cho {{oldTime}} đang chạy dở. Bạn vẫn thấy giờ mới và có thể bấm Cập nhật gợi ý ngay khi hệ thống sẵn sàng.",
       "finalized_locked_title": "Giờ hẹn đã khóa",
       "finalized_locked_desc": "Địa điểm đã được chốt nên không thể đổi giờ hẹn."
+    },
+    "overdue": {
+      "title": "Đã qua giờ hẹn của meetup",
+      "organizer_desc": "Giờ hẹn hiện tại đã qua nên hệ thống tạm dừng tìm địa điểm. Hãy đổi sang giờ mới trong tương lai để cập nhật gợi ý.",
+      "member_desc": "Giờ hẹn hiện tại đã qua. Chờ người tạo đổi giờ mới trong tương lai để tiếp tục xem và bình chọn địa điểm."
     },
     "reference_mode_strip": "Gợi ý cho {{oldTime}} — Chế độ tham khảo, đã khóa bình chọn và chốt.",
     "reschedule": {
@@ -2156,6 +2171,8 @@
     "all_past_message": "Không còn giờ tương lai để chốt. Hãy sửa giờ hẹn của meetup để đặt giờ mới.",
     "host_pick_title": "Chọn một giờ để chốt",
     "host_pick_message": "Số phiếu chỉ để tham khảo. Chỉ chốt được giờ trong tương lai.",
+    "early_pick_title": "Chốt sớm một khung giờ",
+    "early_pick_message": "Bạn có thể đóng bình chọn sớm và chốt ngay một giờ trong tương lai mà không cần chờ hết hạn.",
     "finalized_title": "Đã chốt giờ hẹn",
     "finalized_message": "Host có thể bấm Tìm địa điểm để nhận gợi ý theo giờ này.",
     "join_anyway_note": "Giờ rảnh chỉ để host tham khảo — bạn vẫn tham gia buổi gặp dù chưa chọn giờ nào hoặc host chốt giờ khác.",
@@ -2191,6 +2208,8 @@
     "action": {
       "vote": "Bình chọn giờ rảnh",
       "finalize": "Chốt giờ",
+      "close_early_start": "Đóng sớm & chốt giờ",
+      "close_early_confirm": "Xác nhận đóng sớm & chốt",
       "view_results": "Xem kết quả bình chọn",
       "save": "Lưu lựa chọn",
       "clear_all": "Bỏ chọn tất cả"
@@ -2210,6 +2229,10 @@
     "confirm": {
       "title": "Chốt giờ hẹn?",
       "message": "Giờ hẹn chính thức: {{time}} ({{count}} người đi được). Sau khi chốt, thành viên không bình chọn giờ được nữa."
+    },
+    "confirm_early": {
+      "title": "Đóng sớm bình chọn và chốt giờ?",
+      "message": "Giờ hẹn chính thức sẽ là {{time}}. Bình chọn sẽ đóng ngay lập tức để cả nhóm chuyển sang tìm địa điểm."
     },
     "card": {
       "voting_until": "Đang chọn giờ · hạn {{time}}",
@@ -2231,6 +2254,8 @@
       "time_poll_finalized": "Giờ hẹn đã được chốt.",
       "time_option_past": "Khung giờ này đã qua. Hãy chọn một giờ trong tương lai.",
       "not_organizer": "Chỉ host mới chốt được giờ.",
+      "deadline_conflict": "Hạn bình chọn không hợp lệ so với các khung giờ hoặc thời điểm hiện tại.",
+      "time_poll_unavailable": "Tính năng bình chọn giờ hẹn hiện chưa được bật trên máy chủ.",
       "save_failed": "Lưu chưa được. Kiểm tra kết nối rồi thử lại."
     },
     "tester": {

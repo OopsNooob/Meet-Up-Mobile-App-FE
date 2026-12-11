@@ -833,7 +833,9 @@ export interface RecommendationRunResponse {
   routingPreferenceEffective: 'TRAFFIC_UNAWARE'|'TRAFFIC_AWARE';
   weatherPolicyRequested: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
   weatherPolicyEffective: 'OFF'|'WARN_ONLY'|'FILTER_OUTDOOR';
-  contextStatus: ContextStatus; warnings: string[];
+  contextStatus: ContextStatus;
+  myVoteRecommendationPlaceId?: UUID | null;
+  warnings: string[];
   results: RecommendationResultResponse[];
 }
 

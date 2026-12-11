@@ -5,7 +5,13 @@ import { Lock, ShieldAlert } from 'lucide-react-native';
 import { EmptyState, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
 import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
 import { MeetupForm } from '@/components/meetup/MeetupForm';
-import { canEditMeetup, defaultScheduleTime, isMeetupOrganizer } from '@/constants/meetup';
+import {
+  canEditMeetup,
+  defaultScheduleTime,
+  isInvitationDeadlinePassed,
+  isMeetupActive,
+  isMeetupOrganizer,
+} from '@/constants/meetup';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { getActiveInviteeIds, meetupService, toMeetupError } from '@/services/meetupService';
@@ -51,12 +57,21 @@ export default function MeetupEditScreen() {
     );
   }
   if (!canEditMeetup(meetup, myId)) {
+    const expiredOpen = isMeetupActive(meetup.status) && isInvitationDeadlinePassed(meetup);
     return (
       <Screen>
         <EmptyState
           icon={Lock}
-          title={t('meetup.edit_locked.title', { status: t(`status.meetup_${meetup.status}`) })}
-          description={t('meetup.errors.not_editable')}
+          title={
+            expiredOpen
+              ? t('meetup.edit_locked.invitation_expired_title')
+              : t('meetup.edit_locked.title', { status: t(`status.meetup_${meetup.status}`) })
+          }
+          description={
+            expiredOpen
+              ? t('meetup.edit_locked.invitation_expired_description')
+              : t('meetup.errors.not_editable')
+          }
           actionLabel={t('meetup.edit_locked.back_to_detail')}
           onAction={goToDetail}
         />

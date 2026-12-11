@@ -4,11 +4,15 @@ import { useTimePollStore } from '@/store/useTimePollStore';
 import { getFinalizedOption } from '@/utils/timePoll';
 
 /**
- * FE-30 — đọc bình chọn giờ của meetup (mock) và đồng bộ trạng thái "Đang chọn giờ" sang useSchedulingStore
+ * FE-30 — đọc bình chọn giờ của meetup và đồng bộ trạng thái "Đang chọn giờ" sang useSchedulingStore
  * để màn gợi ý địa điểm (FE2) hiện "Chốt giờ hẹn để tìm địa điểm" khi chưa chốt giờ.
  * poll: undefined = đang tải · null = meetup hẹn giờ cố định.
  */
-export function useMeetupTimePoll(meetupId: string | undefined) {
+export function useMeetupTimePoll(
+  meetupId: string | undefined,
+  options?: { skipInitialFetch?: boolean },
+) {
+  const skipInitialFetch = options?.skipInitialFetch ?? false;
   const poll = useTimePollStore((s) => (meetupId ? s.polls[meetupId] : undefined));
   const [error, setError] = useState(false);
 
@@ -23,11 +27,25 @@ export function useMeetupTimePoll(meetupId: string | undefined) {
   }, [meetupId]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (skipInitialFetch) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) return reload();
+      return undefined;
+    });
+    return () => {
+      active = false;
+    };
+  }, [reload, skipInitialFetch]);
 
   useEffect(() => {
-    if (!meetupId || !poll) return;
+    if (!meetupId) return;
+    if (!poll) {
+      if (useSchedulingStore.getState().byMeetupId[meetupId]?.selectingTime) {
+        useSchedulingStore.getState().setTimeSelection(meetupId, false);
+      }
+      return;
+    }
     const chosen = getFinalizedOption(poll);
     useSchedulingStore.getState().setTimeSelection(meetupId, !chosen, chosen?.startsAt);
   }, [meetupId, poll]);
