@@ -1442,6 +1442,7 @@ interface RecommendationState {
   // AI Explanation Cache per Run (BE-27 / FE-16)
   aiExplanationsByCandidateKey: Record<string, AiExplanationItem['explanation']>;
   aiExplanationsRunId: string | null;
+  aiExplanationsLanguage: 'vi' | 'en' | null;
   isAiExplanationLoading: boolean;
   aiExplanationError: ApiError | null;
 
@@ -1538,7 +1539,8 @@ interface RecommendationState {
   loadAiExplanationsForRun: (
     meetupId: string,
     explicitRunId?: string,
-    force?: boolean
+    force?: boolean,
+    language?: string
   ) => Promise<boolean>;
   loadPlaceDetailsForRun: (
     meetupId: string,
@@ -1637,6 +1639,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
 
   aiExplanationsByCandidateKey: {},
   aiExplanationsRunId: null,
+  aiExplanationsLanguage: null,
   isAiExplanationLoading: false,
   aiExplanationError: null,
 
@@ -1927,6 +1930,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             runFailureCode: null,
             aiExplanationsByCandidateKey: {},
             aiExplanationsRunId: null,
+            aiExplanationsLanguage: null,
             aiExplanationError: null,
             placeDetailsByCandidateKey: {},
             placeDetailsRunId: null,
@@ -2038,7 +2042,18 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         authUserId ??
         state.currentViewerId;
       const latestNames = get().participantNamesById;
-      const preservedVotes = run.id === state.runId ? state.voteCountsByCandidateKey : {};
+      const hasServerVoteCounts =
+        isCompleted && run.results.some((r) => typeof r.voteCount === 'number');
+      const nextVoteCounts = hasServerVoteCounts
+        ? Object.fromEntries(
+            run.results.map((r) => [
+              r.candidate.canonicalCandidateKey,
+              typeof r.voteCount === 'number' ? r.voteCount : 0,
+            ])
+          )
+        : run.id === state.runId
+          ? state.voteCountsByCandidateKey
+          : {};
       const {
         candidateDetailsByProviderId,
         meetupMembers,
@@ -2061,7 +2076,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               viewerParticipantId,
               candidateDetailsByProviderId,
               latestNames,
-              preservedVotes
+              nextVoteCounts
             )
           )
         : [];
@@ -2072,6 +2087,19 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
             p.id.toLowerCase() === (viewerParticipantId ?? '').toLowerCase()
         )?.travelMode ?? null;
+
+      const myVotedKey =
+        run.myVoteRecommendationPlaceId !== undefined
+          ? run.myVoteRecommendationPlaceId
+            ? mappedPlaces.find(
+                (p) =>
+                  p.recommendationPlaceId === run.myVoteRecommendationPlaceId ||
+                  p.placeId === run.myVoteRecommendationPlaceId
+              )?.canonicalCandidateKey ?? null
+            : null
+          : run.id === state.runId
+            ? state.votedCandidateKey
+            : null;
 
       const finalizedPlace = meetup.chosenRecommendationPlaceId
         ? mappedPlaces.find(
@@ -2090,7 +2118,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         meetupMembers,
         missingLocationMemberNames,
         includedMemberCount,
-        voteCountsByCandidateKey: preservedVotes,
+        voteCountsByCandidateKey: nextVoteCounts,
         preferenceCollectionStatus: prefStatus,
         preferenceRound: prefRound,
         scheduleRevision,
@@ -2119,6 +2147,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         myTravelMode: callerTravelModeFromMeetup,
         currentViewerId: viewerParticipantId,
         basePlaces: mappedPlaces,
+        votedCandidateKey: myVotedKey,
         finalizedCandidateKey: finalizedPlace,
         favoriteCandidateKeys: favorites.map((f) => f.canonicalCandidateKey),
         ...(keepAiCache
@@ -2126,6 +2155,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           : {
               aiExplanationsByCandidateKey: {},
               aiExplanationsRunId: null,
+              aiExplanationsLanguage: null,
               aiExplanationError: null,
             }),
         ...(keepPlaceDetailsCache
@@ -2525,6 +2555,15 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         run
       );
 
+      const hasServerVoteCounts = run.results.some((r) => typeof r.voteCount === 'number');
+      const nextVoteCounts = hasServerVoteCounts
+        ? Object.fromEntries(
+            run.results.map((r) => [
+              r.candidate.canonicalCandidateKey,
+              typeof r.voteCount === 'number' ? r.voteCount : 0,
+            ])
+          )
+        : {};
       const mappedPlaces = run.results.map((r) =>
         mapApiResultToPlaceItem(
           r,
@@ -2532,9 +2571,16 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           viewerParticipantId,
           candidateDetailsByProviderId,
           latestNames,
-          {}
+          nextVoteCounts
         )
       );
+      const myVotedKey = run.myVoteRecommendationPlaceId
+        ? mappedPlaces.find(
+            (p) =>
+              p.recommendationPlaceId === run.myVoteRecommendationPlaceId ||
+              p.placeId === run.myVoteRecommendationPlaceId
+          )?.canonicalCandidateKey ?? null
+        : null;
 
       set({
         activeMeetupId: meetupId,
@@ -2543,7 +2589,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         meetupMembers,
         missingLocationMemberNames,
         includedMemberCount,
-        voteCountsByCandidateKey: {},
+        voteCountsByCandidateKey: nextVoteCounts,
         preferenceCollectionStatus: 'LOCKED',
         preferenceRound: round,
         scheduleRevision,
@@ -2572,10 +2618,11 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         weatherPolicy: run.weatherPolicyEffective,
         currentViewerId: viewerParticipantId,
         basePlaces: mappedPlaces,
-        votedCandidateKey: null,
+        votedCandidateKey: myVotedKey,
         finalizedCandidateKey: null,
         aiExplanationsByCandidateKey: {},
         aiExplanationsRunId: null,
+        aiExplanationsLanguage: null,
         aiExplanationError: null,
         placeDetailsByCandidateKey: {},
         placeDetailsRunId: null,
@@ -2646,10 +2693,20 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       get().recordFeedbackEvent(actionType, canonicalCandidateKey, rank);
 
       const prevVote = state.votedCandidateKey;
+      const nextVoteCounts = {
+        ...state.voteCountsByCandidateKey,
+        [res.canonicalCandidateKey]: res.voteCount,
+      };
+      if (prevVote && prevVote !== res.canonicalCandidateKey) {
+        const prevPlace = state.basePlaces.find((p) => p.canonicalCandidateKey === prevVote);
+        const prevCount = nextVoteCounts[prevVote] ?? prevPlace?.voteCount ?? 0;
+        nextVoteCounts[prevVote] = Math.max(0, prevCount - 1);
+      }
       set({
         votedCandidateKey: res.canonicalCandidateKey,
         lastSyncedRunId: res.runId,
         apiError: null,
+        voteCountsByCandidateKey: nextVoteCounts,
         basePlaces: state.basePlaces.map((p) => {
           if (p.canonicalCandidateKey === res.canonicalCandidateKey) {
             return { ...p, voteCount: res.voteCount };
@@ -2706,9 +2763,12 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       get().recordFeedbackEvent('MeetupPlaceSelected', res.canonicalCandidateKey, rank);
       set({
         finalizedCandidateKey: res.canonicalCandidateKey,
-        votedCandidateKey: res.canonicalCandidateKey,
         lastSyncedRunId: res.runId,
         apiError: null,
+        voteCountsByCandidateKey: {
+          ...state.voteCountsByCandidateKey,
+          [res.canonicalCandidateKey]: res.voteCount,
+        },
         basePlaces: state.basePlaces.map((p) =>
           p.canonicalCandidateKey === res.canonicalCandidateKey
             ? { ...p, voteCount: res.voteCount }
@@ -2808,15 +2868,22 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     }
   },
 
-  loadAiExplanationsForRun: async (meetupId: string, explicitRunId?: string, force = false) => {
+  loadAiExplanationsForRun: async (
+    meetupId: string,
+    explicitRunId?: string,
+    force = false,
+    language?: string
+  ) => {
     const state = get();
     const targetRunId = explicitRunId ?? state.runId;
+    const targetLang: 'vi' | 'en' = language?.toLowerCase().startsWith('vi') ? 'vi' : 'en';
     if (!UUID_REGEX.test(meetupId) || !UUID_REGEX.test(targetRunId)) {
       return false;
     }
     if (
       !force &&
       state.aiExplanationsRunId === targetRunId &&
+      state.aiExplanationsLanguage === targetLang &&
       Object.keys(state.aiExplanationsByCandidateKey).length > 0
     ) {
       return true;
@@ -2824,12 +2891,16 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     set({
       isAiExplanationLoading: true,
       aiExplanationError: null,
-      ...(state.aiExplanationsRunId !== targetRunId
-        ? { aiExplanationsByCandidateKey: {}, aiExplanationsRunId: null }
+      ...(state.aiExplanationsRunId !== targetRunId || state.aiExplanationsLanguage !== targetLang
+        ? {
+            aiExplanationsByCandidateKey: {},
+            aiExplanationsRunId: null,
+            aiExplanationsLanguage: null,
+          }
         : {}),
     });
     try {
-      const res = await recommendationService.getAiExplanations(meetupId, targetRunId);
+      const res = await recommendationService.getAiExplanations(meetupId, targetRunId, targetLang);
       const map: Record<string, AiExplanationItem['explanation']> = {};
       for (const item of res.items) {
         map[item.canonicalCandidateKey] = item.explanation;
@@ -2837,6 +2908,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       set({
         aiExplanationsByCandidateKey: map,
         aiExplanationsRunId: res.runId,
+        aiExplanationsLanguage: targetLang,
         isAiExplanationLoading: false,
         aiExplanationError: null,
       });
@@ -3015,6 +3087,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       finalizedCandidateKey: null,
       aiExplanationsByCandidateKey: {},
       aiExplanationsRunId: null,
+      aiExplanationsLanguage: null,
       isAiExplanationLoading: false,
       aiExplanationError: null,
       placeDetailsByCandidateKey: {},

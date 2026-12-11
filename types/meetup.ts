@@ -1,7 +1,7 @@
 import type { ApiError } from '@/services/apiClient';
 import type { MeetupMemberStatus, MeetupStatus } from '@/types/domain';
 import type { FriendUser } from '@/types/friend';
-import type { MeetupScheduleMode } from '@/types/timePoll';
+import type { MeetupScheduleMode, MeetupTimePoll } from '@/types/timePoll';
 
 export type { MeetupMemberStatus, MeetupStatus };
 
@@ -10,7 +10,7 @@ export interface Meetup {
   organizerId: string;
   title: string;
   description: string | null;
-  scheduledAt: string;
+  scheduledAt: string | null;
   invitationDeadlineAt: string;
   voteDeadlineAt: string | null;
   searchRadiusM: number;
@@ -47,6 +47,8 @@ export interface MeetupMember {
 
 export interface MeetupDetail extends Meetup {
   members: MeetupMember[];
+  /** BE 9.2: bình chọn giờ hẹn (null khi meetup hẹn giờ cố định) */
+  timePoll?: MeetupTimePoll | null;
 }
 
 export interface MeetupMemberView {
@@ -91,6 +93,8 @@ export const MEETUP_ERROR_CODES = [
   'draft_expired',
   /** FE-09: BE tạm không xác nhận được bản nháp AI (503) → vẫn lưu thủ công được */
   'draft_unavailable',
+  /** BE 9.2: cờ MEETUP_TIME_POLL_CREATION_ENABLED trên máy chủ đang tắt */
+  'time_poll_unavailable',
 ] as const;
 export type MeetupErrorCode = (typeof MEETUP_ERROR_CODES)[number];
 
@@ -115,6 +119,7 @@ export interface VoteBoard {
   options: VoteOption[];
   /** Một phiếu/người → tổng phiếu = số người đã vote */
   totalVotes: number;
+  myVoteRecommendationPlaceId?: string | null;
 }
 
 export type VoteLockReason = 'selected' | 'cancelled' | 'finished' | 'not_open' | 'not_accepted' | 'deadline_passed';

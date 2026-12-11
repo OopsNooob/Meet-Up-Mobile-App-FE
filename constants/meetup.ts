@@ -37,11 +37,36 @@ export function defaultScheduleTime(now: Date = new Date()): Date {
 export const EDITABLE_MEETUP_STATUSES: readonly MeetupStatus[] = ['draft', 'inviting', 'choosing'];
 export const CANCELLABLE_MEETUP_STATUSES: readonly MeetupStatus[] = ['draft', 'inviting', 'choosing', 'selected'];
 
+export const isInvitationDeadlinePassed = (
+  meetup: Pick<Meetup, 'invitationDeadlineAt'>,
+  now: number = Date.now(),
+) => {
+  const ms = new Date(meetup.invitationDeadlineAt).getTime();
+  return Number.isFinite(ms) && ms <= now;
+};
+
+/** Meetup chưa chốt địa điểm (inviting/choosing/draft) nhưng giờ hẹn dự kiến đã qua */
+export const isMeetupScheduleOverdue = (
+  meetup: Pick<Meetup, 'status' | 'scheduledAt'>,
+  now: number = Date.now(),
+) => {
+  if (!isMeetupActive(meetup.status) || meetup.status === 'selected') return false;
+  if (!meetup.scheduledAt) return false;
+  const ms = new Date(meetup.scheduledAt).getTime();
+  return Number.isFinite(ms) && ms <= now;
+};
+
 export const isMeetupOrganizer = (meetup: Pick<Meetup, 'organizerId'>, userId: string | null | undefined) =>
   !!userId && meetup.organizerId === userId;
 
-export const canEditMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
-  isMeetupOrganizer(meetup, userId) && EDITABLE_MEETUP_STATUSES.includes(meetup.status);
+export const canEditMeetup = (
+  meetup: Pick<Meetup, 'organizerId' | 'status' | 'invitationDeadlineAt'>,
+  userId: string | null | undefined,
+  now: number = Date.now(),
+) =>
+  isMeetupOrganizer(meetup, userId) &&
+  EDITABLE_MEETUP_STATUSES.includes(meetup.status) &&
+  !isInvitationDeadlinePassed(meetup, now);
 
 export const canCancelMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
   isMeetupOrganizer(meetup, userId) && CANCELLABLE_MEETUP_STATUSES.includes(meetup.status);
@@ -66,8 +91,14 @@ export const canLeaveAfterFinalize = (meetup: MeetupDetail, userId: string | nul
 export const canFinishMeetup = (meetup: Pick<Meetup, 'organizerId' | 'status'>, userId: string | null | undefined) =>
   isMeetupOrganizer(meetup, userId) && meetup.status === 'selected';
 
-export const isFinishTimeReached = (meetup: Pick<Meetup, 'scheduledAt'>, now: number = Date.now()) =>
-  new Date(meetup.scheduledAt).getTime() <= now;
+export const isFinishTimeReached = (
+  meetup: Pick<Meetup, 'scheduledAt'>,
+  now: number = Date.now(),
+) => {
+  if (!meetup.scheduledAt) return false;
+  const ms = new Date(meetup.scheduledAt).getTime();
+  return Number.isFinite(ms) && ms <= now;
+};
 
 export const isMeetupActive = (status: MeetupStatus) => status !== 'cancelled' && status !== 'finished';
 

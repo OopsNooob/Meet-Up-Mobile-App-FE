@@ -16,7 +16,7 @@ import { useMeetupStore } from '@/store/useMeetupStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { MeetupInviteLinkResponse } from '@/types/api';
 import type { Meetup } from '@/types/meetup';
-import { formatMeetupDateTime } from '@/utils/meetup';
+import { formatMeetupDateTime, isMeetupSchedulePending } from '@/utils/meetup';
 import { extractInviteToken } from '@/utils/qrPayload';
 
 const HOUR_MS = 3_600_000;
@@ -83,7 +83,9 @@ export function InviteLinkSection({ meetup }: { meetup: Meetup }) {
       await Share.share({
         message: t('invite.share_message', {
           title: meetup.title,
-          time: formatMeetupDateTime(meetup.scheduledAt, i18n.language),
+          time: isMeetupSchedulePending(meetup)
+            ? t('time_poll.phase.voting')
+            : formatMeetupDateTime(meetup.scheduledAt, i18n.language),
           url: shareUrlOf(link),
         }),
       });

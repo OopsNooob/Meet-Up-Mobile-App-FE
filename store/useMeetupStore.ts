@@ -1,6 +1,11 @@
 import { create } from 'zustand';
-import { canRespondToInvitation, isMeetupActive, isPendingInvitation } from '@/constants/meetup';
-import { isMeetupGoneError, meetupService, toMeetupError } from '@/services/meetupService';
+import {
+  canRespondToInvitation,
+  isMeetupActive,
+  isMeetupScheduleOverdue,
+  isPendingInvitation,
+} from '@/constants/meetup';
+import { isMeetupGoneError, meetupService, MEETUP_LIST_PAGE_SIZE, toMeetupError } from '@/services/meetupService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import type { MeetupInviteLinkResponse } from '@/types/api';
 import type { AppError } from '@/types/async';
@@ -15,6 +20,11 @@ export interface MeetupListMeta {
 interface MeetupState {
   meetups: Meetup[];
   meta: MeetupListMeta;
+  total: number;
+  serverLoadedCount: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreError: AppError | null;
   details: Record<string, MeetupDetail>;
   invitationIds: string[];
   invitationsMeta: MeetupListMeta;
@@ -25,7 +35,8 @@ interface MeetupState {
    */
   inviteLinks: Record<string, MeetupInviteLinkResponse>;
 
-  loadMine: () => Promise<AppError | null>;
+  loadMine: (options?: { reset?: boolean }) => Promise<AppError | null>;
+  loadMoreMine: () => Promise<AppError | null>;
   upsert: (meetup: Meetup) => void;
   setDetail: (detail: MeetupDetail) => void;
   removeMeetup: (meetupId: string) => void;
@@ -40,6 +51,11 @@ interface MeetupState {
 const INITIAL = {
   meetups: [] as Meetup[],
   meta: { status: 'idle' } as MeetupListMeta,
+  total: 0,
+  serverLoadedCount: 0,
+  hasMore: false,
+  loadingMore: false,
+  loadMoreError: null as AppError | null,
   details: {} as Record<string, MeetupDetail>,
   invitationIds: [] as string[],
   invitationsMeta: { status: 'idle' } as MeetupListMeta,
@@ -49,18 +65,35 @@ const INITIAL = {
 
 const getMyUserId = () => useAuthStore.getState().user?.id ?? null;
 
+function getSortableMeetupMs(
+  meetup?: Pick<Meetup, 'scheduledAt' | 'invitationDeadlineAt' | 'createdAt'>,
+): number {
+  const raw = meetup?.scheduledAt ?? meetup?.invitationDeadlineAt ?? meetup?.createdAt;
+  if (!raw) return 0;
+  const ms = new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 function sortMeetups(list: Meetup[]): Meetup[] {
-  const time = (m: Meetup) => new Date(m.scheduledAt).getTime();
-  const active = list.filter((m) => isMeetupActive(m.status)).sort((a, b) => time(a) - time(b));
-  const closed = list.filter((m) => !isMeetupActive(m.status)).sort((a, b) => time(b) - time(a));
-  return [...active, ...closed];
+  const now = Date.now();
+  const upcoming = list
+    .filter((m) => isMeetupActive(m.status) && !isMeetupScheduleOverdue(m, now))
+    .sort((a, b) => getSortableMeetupMs(a) - getSortableMeetupMs(b));
+  const overdue = list
+    .filter((m) => isMeetupActive(m.status) && isMeetupScheduleOverdue(m, now))
+    .sort((a, b) => getSortableMeetupMs(b) - getSortableMeetupMs(a));
+  const closed = list
+    .filter((m) => !isMeetupActive(m.status))
+    .sort((a, b) => getSortableMeetupMs(b) - getSortableMeetupMs(a));
+  return [...upcoming, ...overdue, ...closed];
 }
 
 const toSummary = ({ members: _members, ...meetup }: MeetupDetail): Meetup => meetup;
 
 function sortInvitationIds(ids: Iterable<string>, details: Record<string, MeetupDetail>): string[] {
-  const time = (id: string) => new Date(details[id]?.scheduledAt ?? 0).getTime();
-  return [...new Set(ids)].filter((id) => details[id]).sort((a, b) => time(a) - time(b));
+  return [...new Set(ids)]
+    .filter((id) => details[id])
+    .sort((a, b) => getSortableMeetupMs(details[a]) - getSortableMeetupMs(details[b]));
 }
 
 let requestSeq = 0;
@@ -71,13 +104,25 @@ let responseSeq = 0;
 export const useMeetupStore = create<MeetupState>((set, get) => ({
   ...INITIAL,
 
-  loadMine: async () => {
+  loadMine: async (options) => {
     const seq = ++requestSeq;
     if (get().meta.status !== 'success') set({ meta: { status: 'loading' } });
+    const targetLimit = options?.reset
+      ? MEETUP_LIST_PAGE_SIZE
+      : Math.min(100, Math.max(MEETUP_LIST_PAGE_SIZE, get().serverLoadedCount));
     try {
-      const meetups = await meetupService.listMine();
+      const page = await meetupService.listPage(0, targetLimit);
       if (seq !== requestSeq) return null;
-      set({ meetups: sortMeetups(meetups), meta: { status: 'success', updatedAt: new Date().toISOString() } });
+      const loaded = page.items.length;
+      set({
+        meetups: sortMeetups(page.items),
+        total: page.total,
+        serverLoadedCount: loaded,
+        hasMore: loaded < page.total && loaded > 0,
+        loadingMore: false,
+        loadMoreError: null,
+        meta: { status: 'success', updatedAt: new Date().toISOString() },
+      });
       return null;
     } catch (err) {
       const error = err as AppError;
@@ -87,9 +132,47 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
     }
   },
 
+  loadMoreMine: async () => {
+    const state = get();
+    if (state.loadingMore || !state.hasMore || state.meta.status !== 'success') return null;
+    const seq = requestSeq;
+    const nextOffset = state.serverLoadedCount;
+    set({ loadingMore: true, loadMoreError: null });
+    try {
+      const page = await meetupService.listPage(nextOffset, MEETUP_LIST_PAGE_SIZE);
+      if (seq !== requestSeq) return null;
+      const current = get();
+      const byId = new Map(current.meetups.map((m) => [m.id, m]));
+      page.items.forEach((m) => byId.set(m.id, m));
+      const merged = sortMeetups([...byId.values()]);
+      const loaded = nextOffset + page.items.length;
+      set({
+        meetups: merged,
+        total: page.total,
+        serverLoadedCount: loaded,
+        hasMore: loaded < page.total && page.items.length > 0,
+        loadingMore: false,
+        loadMoreError: null,
+      });
+      return null;
+    } catch (err) {
+      const error = err as AppError;
+      if (seq !== requestSeq) return null;
+      set({ loadingMore: false, loadMoreError: error });
+      return error;
+    }
+  },
+
   upsert: (meetup) => {
-    const others = get().meetups.filter((m) => m.id !== meetup.id);
-    set({ meetups: sortMeetups([...others, meetup]) });
+    set((s) => {
+      const existed = s.meetups.some((m) => m.id === meetup.id);
+      const next = sortMeetups([...s.meetups.filter((m) => m.id !== meetup.id), meetup]);
+      return {
+        meetups: next,
+        total: existed ? Math.max(next.length, s.total) : Math.max(next.length, s.total + (s.meta.status === 'success' ? 1 : 0)),
+        serverLoadedCount: !existed && s.meta.status === 'success' ? s.serverLoadedCount + 1 : s.serverLoadedCount,
+      };
+    });
   },
 
   setDetail: (detail) => {
@@ -113,10 +196,14 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
   removeMeetup: (meetupId) => {
     set((s) => {
       const { [meetupId]: _removed, ...details } = s.details;
+      const existed = s.meetups.some((m) => m.id === meetupId);
+      const meetups = s.meetups.filter((m) => m.id !== meetupId);
       return {
         details,
         invitationIds: s.invitationIds.filter((id) => id !== meetupId),
-        meetups: s.meetups.filter((m) => m.id !== meetupId),
+        meetups,
+        total: existed ? Math.max(meetups.length, s.total - 1) : s.total,
+        serverLoadedCount: existed ? Math.max(0, s.serverLoadedCount - 1) : s.serverLoadedCount,
       };
     });
   },

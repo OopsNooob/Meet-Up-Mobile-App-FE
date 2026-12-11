@@ -1,6 +1,8 @@
+import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Check, UserCheck, UserPlus } from 'lucide-react-native';
+import { Check, MessageCircle, UserPlus } from 'lucide-react-native';
 import { Badge, Button, useToast } from '@/components/common';
+import { routes } from '@/constants/routes';
 import { useRelationship } from '@/hooks/useFriends';
 import { useFriendStore } from '@/store/useFriendStore';
 import type { FriendUser, Relationship } from '@/types/friend';
@@ -40,7 +42,16 @@ export function RelationshipActions({ user, fallback }: RelationshipActionsProps
     case 'self':
       return <Badge label={t('friend.is_self')} tone="neutral" />;
     case 'friend':
-      return <Badge label={t('friend.is_friend')} tone="success" icon={UserCheck} />;
+      return (
+        <Button
+          label={t('friend.chat')}
+          icon={MessageCircle}
+          variant="secondary"
+          size="sm"
+          onPress={() => router.push(routes.directChat(user.id, user.name))}
+          testID={`relationship-chat-${user.id}`}
+        />
+      );
     case 'outgoing':
       // BE-03 chưa có API hủy lời mời đã gửi
       return <Badge label={t('friend.sent')} tone="info" />;

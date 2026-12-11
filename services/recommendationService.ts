@@ -171,11 +171,28 @@ export const recommendationService = {
   },
 
   /** GET /meetups/:meetupId/recommendation-runs/:runId/ai-explanations */
-  getAiExplanations(meetupId: UUID, runId: UUID): Promise<AiExplanationListResponse> {
+  getAiExplanations(
+    meetupId: UUID,
+    runId: UUID,
+    language?: string
+  ): Promise<AiExplanationListResponse> {
+    const normalizedLang = language
+      ? language.toLowerCase().startsWith('vi')
+        ? 'vi'
+        : 'en'
+      : undefined;
     return call(async () => {
       const { data } = await apiClient.get<AiExplanationListResponse>(
         `/meetups/${encodeURIComponent(meetupId)}/recommendation-runs/${encodeURIComponent(runId)}/ai-explanations`,
-        { timeout: 30_000 }
+        {
+          ...(normalizedLang
+            ? {
+                params: { language: normalizedLang },
+                headers: { 'Accept-Language': normalizedLang },
+              }
+            : {}),
+          timeout: 30_000,
+        }
       );
       return data;
     });

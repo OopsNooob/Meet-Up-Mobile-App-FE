@@ -1,13 +1,26 @@
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { CalendarClock, CheckCircle2, Crown, LogOut, Mail, MapPin, UserMinus, XCircle, type LucideIcon } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  Crown,
+  LogOut,
+  Mail,
+  MapPin,
+  UserMinus,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { Badge, Card, StatusLabel } from '@/components/common';
+import { isMeetupScheduleOverdue } from '@/constants/meetup';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { useTimePollStore } from '@/store/useTimePollStore';
 import { fontSize, fontWeight, iconSize, spacing, type Tone } from '@/theme';
 import type { Meetup, MeetupMemberStatus } from '@/types/meetup';
-import { formatMeetupDateTime, formatRadius } from '@/utils/meetup';
+import { formatMeetupDateTime, formatRadius, isMeetupSchedulePending } from '@/utils/meetup';
 import { getFinalizedOption, getTimePollPhase } from '@/utils/timePoll';
 import { TimePollPhaseBadge } from './MeetupScheduleSection';
 
@@ -32,13 +45,18 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
   const locale = i18n.language;
   const dimmed = meetup.status === 'cancelled' || meetup.status === 'finished';
   // FE-30: ưu tiên giờ đã chốt; chưa chốt thì hiện "Đang chọn giờ" + hạn bình chọn / "Chờ host chốt giờ"
+  const schedulePending = isMeetupSchedulePending(meetup);
   const poll = useTimePollStore((s) => s.polls[meetup.id]);
   useEffect(() => {
-    if (poll === undefined) void useTimePollStore.getState().load(meetup.id).catch(() => {});
-  }, [poll, meetup.id]);
+    if (poll === undefined && (USE_MOCK_API || schedulePending)) {
+      void useTimePollStore.getState().load(meetup.id).catch(() => {});
+    }
+  }, [poll, meetup.id, schedulePending]);
   const pollPhase = poll ? getTimePollPhase(poll) : null;
+  const displayPollPhase = pollPhase ?? (schedulePending ? 'voting' : null);
   const selectingTime = pollPhase === 'voting' || pollPhase === 'awaiting_host';
   const chosenTime = poll ? getFinalizedOption(poll)?.startsAt : undefined;
+  const overdue = !schedulePending && !selectingTime && isMeetupScheduleOverdue(meetup);
 
   return (
     <Card onPress={onPress} style={[styles.card, dimmed && styles.dimmed]} testID={`meetup-card-${meetup.id}`}>
@@ -49,7 +67,8 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
       </View>
       <View style={styles.badges}>
         <StatusLabel kind={`meetup_${meetup.status}`} />
-        {selectingTime && pollPhase && <TimePollPhaseBadge phase={pollPhase} />}
+        {overdue && <Badge label={t('meetup.overdue.badge')} tone="warning" icon={AlertTriangle} />}
+        {displayPollPhase && displayPollPhase !== 'finalized' && <TimePollPhaseBadge phase={displayPollPhase} />}
         {isOrganizer && <Badge label={t('meetup.list.organizer_badge')} tone="purple" icon={Crown} />}
         {!isOrganizer && myStatus && (
           <Badge label={t(`meetup.list.my_status.${myStatus}`)} {...MY_STATUS_STYLE[myStatus]} />
@@ -62,7 +81,9 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
             ? pollPhase === 'voting'
               ? t('time_poll.card.voting_until', { time: formatMeetupDateTime(poll.deadlineAt, locale) })
               : t('time_poll.card.awaiting_host')
-            : formatMeetupDateTime(chosenTime ?? meetup.scheduledAt, locale)}
+            : !chosenTime && schedulePending
+              ? t('time_poll.phase.voting')
+              : formatMeetupDateTime(chosenTime ?? meetup.scheduledAt, locale)}
         </Text>
       </View>
       <View style={styles.meta}>

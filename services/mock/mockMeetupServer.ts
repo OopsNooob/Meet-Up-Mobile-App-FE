@@ -350,7 +350,7 @@ function createMockRun(row: Row): MockRun {
     id: generateUuidV4(),
     meetupId: row.id,
     requestedAt: new Date().toISOString(),
-    scheduledAtSnapshot: row.scheduledAt,
+    scheduledAtSnapshot: row.scheduledAt ?? new Date().toISOString(),
     placeIds: MOCK_PLACES.map(() => generateUuidV4()),
     votes: new Map(),
   };
@@ -697,9 +697,10 @@ export function handleMeetupRequest(
     const limit = Number(params.limit ?? 20);
     const finished = rows
       .filter(
-        (r) =>
+        (r): r is Row & { scheduledAt: string } =>
           r.status === 'finished' &&
-          r.chosenRunId &&
+          Boolean(r.chosenRunId) &&
+          Boolean(r.scheduledAt) &&
           r.participants.some((p) => p.userId === me.id && p.status === 'accepted'),
       )
       .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
@@ -898,7 +899,11 @@ export function handleMeetupRequest(
 
   // FE-07: chỉ meetup đã chốt và đã tới giờ hẹn
   if (sub === 'finish' && method === 'post') {
-    if (row.status !== 'selected' || new Date(row.scheduledAt).getTime() > Date.now()) {
+    if (
+      row.status !== 'selected' ||
+      !row.scheduledAt ||
+      new Date(row.scheduledAt).getTime() > Date.now()
+    ) {
       throw fail(409, 'MEETUP_INVALID_TRANSITION');
     }
     row.status = 'finished';

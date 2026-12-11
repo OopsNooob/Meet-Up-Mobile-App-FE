@@ -1,4 +1,4 @@
-import { apiClient, toApiError, type ApiError } from '@/services/apiClient';
+import { apiClient, toApiError, USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import {
   computeInvitationDeadline,
   DEFAULT_MEETUP_PLACE_TYPES,
@@ -7,14 +7,17 @@ import {
 } from '@/constants/meetup';
 import type {
   CreateMeetupRequest,
+  CreateMeetupV2Request,
   InviteParticipantsRequest,
   MeetupDetailResponse,
   MeetupHistoryListResponse,
   MeetupListResponse,
   MeetupParticipantResponse,
   MeetupSummaryResponse,
+  OffsetPage,
   UpdateMeetupRequest,
 } from '@/types/api';
+import { mapServerTimePoll } from '@/utils/timePoll';
 import type {
   InvitationResponse,
   Meetup,
@@ -42,8 +45,10 @@ export const MEETUP_PATHS = {
     `/meetups/${encodeURIComponent(meetupId)}/participants/${encodeURIComponent(userId)}`,
 } as const;
 
-export const MEETUP_LIST_PAGE_SIZE = 50;
+export const MEETUP_LIST_PAGE_SIZE = 10;
 export const MEETUP_HISTORY_PAGE_SIZE = 20;
+const MEETUP_BULK_PAGE_SIZE = 50;
+const MAX_MEETUP_PAGES = 10;
 
 const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   MEETUP_NOT_FOUND: 'meetup_not_found',
@@ -61,6 +66,7 @@ const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   PREFERENCE_DRAFT_CONFLICT: 'draft_expired',
   PREFERENCE_DRAFT_STALE: 'draft_expired',
   PREFERENCE_DRAFT_UNAVAILABLE: 'draft_unavailable',
+  MEETUP_TIME_POLL_UNAVAILABLE: 'time_poll_unavailable',
 };
 
 const STATUS_FALLBACK: Partial<Record<number, MeetupErrorCode>> = {
@@ -159,6 +165,14 @@ const toMember = (dto: MeetupParticipantResponse): MeetupMember => ({
 
 export const toDetail = (dto: MeetupDetailResponse): MeetupDetail => ({
   ...toMeetup(dto),
+  timePoll: dto.timePoll
+    ? mapServerTimePoll(dto.id, dto.timePoll, {
+        createdAt: dto.createdAt,
+        updatedAt: dto.updatedAt,
+        collectionCycle: dto.collectionCycle,
+        preferenceRound: dto.preferenceRound,
+      })
+    : null,
   members: (dto.participants ?? []).map(toMember),
 });
 
@@ -172,7 +186,10 @@ function buildUpdatePatch(original: Meetup, values: MeetupFormValues): UpdateMee
   const patch: UpdateMeetupRequest = {};
   const title = values.title.trim();
   if (title !== original.title) patch.title = title;
-  if (values.scheduledAt.getTime() !== new Date(original.scheduledAt).getTime()) {
+  if (
+    original.scheduledAt &&
+    values.scheduledAt.getTime() !== new Date(original.scheduledAt).getTime()
+  ) {
     patch.scheduledAt = values.scheduledAt.toISOString();
     patch.invitationDeadlineAt = computeInvitationDeadline(values.scheduledAt).toISOString();
   }
@@ -186,12 +203,31 @@ export const meetupService = {
     return [...DEFAULT_MEETUP_PLACE_TYPES];
   },
 
-  listMine(): Promise<Meetup[]> {
+  listPage(offset = 0, limit = MEETUP_LIST_PAGE_SIZE): Promise<OffsetPage<Meetup>> {
     return call(async () => {
       const { data } = await apiClient.get<MeetupListResponse>(MEETUP_PATHS.list, {
-        params: { offset: 0, limit: MEETUP_LIST_PAGE_SIZE },
+        params: { offset, limit },
       });
-      return data.items.map(toMeetup);
+      return {
+        items: data.items.map(toMeetup),
+        total: data.total,
+        offset: data.offset,
+        limit: data.limit,
+      };
+    });
+  },
+
+  listMine(): Promise<Meetup[]> {
+    return call(async () => {
+      const items: Meetup[] = [];
+      for (let page = 0; page < MAX_MEETUP_PAGES; page += 1) {
+        const { data } = await apiClient.get<MeetupListResponse>(MEETUP_PATHS.list, {
+          params: { offset: items.length, limit: MEETUP_BULK_PAGE_SIZE },
+        });
+        items.push(...data.items.map(toMeetup));
+        if (data.items.length < MEETUP_BULK_PAGE_SIZE || items.length >= data.total) break;
+      }
+      return items;
     });
   },
 
@@ -209,6 +245,27 @@ export const meetupService = {
 
   create(values: MeetupFormValues): Promise<string> {
     return call(async () => {
+      const isPoll =
+        values.scheduleMode === 'poll' &&
+        Boolean(values.timeOptions?.length) &&
+        Boolean(values.timePollDeadline);
+      if (isPoll && !USE_MOCK_API) {
+        const sortedOptions = [...(values.timeOptions ?? [])]
+          .sort((a, b) => a.getTime() - b.getTime())
+          .map((d) => d.toISOString());
+        const earliest = new Date(sortedOptions[0]);
+        const body: CreateMeetupV2Request = {
+          title: values.title.trim(),
+          timePoll: { options: sortedOptions },
+          preferenceDeadlineAt: (values.timePollDeadline as Date).toISOString(),
+          invitationDeadlineAt: computeInvitationDeadline(earliest).toISOString(),
+          searchRadiusM: values.searchRadiusM,
+          placeType: values.placeType ?? '',
+          inviteeIds: uniqueIds(values.inviteeIds),
+        };
+        const { data } = await apiClient.post<MeetupDetailResponse>(MEETUP_PATHS.list, body);
+        return data.id;
+      }
       const body: CreateMeetupRequest = {
         title: values.title.trim(),
         scheduledAt: values.scheduledAt.toISOString(),

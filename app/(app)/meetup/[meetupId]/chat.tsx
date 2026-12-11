@@ -18,7 +18,7 @@ import {
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MapPin, Sparkles, Paperclip, X } from 'lucide-react-native';
+import { FileText, MapPin, Paperclip, Send, Sparkles, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
@@ -437,9 +437,12 @@ export default function ChatScreen() {
           ]}
         >
           <View style={styles.pinnedInfo}>
-            <Text style={[styles.pinnedLabel, { color: colors.subtext }]}>
-              {t('fe2.chat.pinned_place_prefix')}
-            </Text>
+            <View style={styles.pinnedLabelRow}>
+              <MapPin size={13} color={colors.primary} />
+              <Text style={[styles.pinnedLabel, { color: colors.subtext }]}>
+                {t('fe2.chat.pinned_place_prefix')}
+              </Text>
+            </View>
             <Text style={[styles.pinnedName, { color: colors.text }]} numberOfLines={3}>
               {pinnedPlace.name}
             </Text>
@@ -556,7 +559,7 @@ export default function ChatScreen() {
                 {att.kind === 'image' && att.uri ? (
                   <Image source={{ uri: att.uri }} style={styles.pendingThumb} />
                 ) : (
-                  <Text style={{ fontSize: 13 }}>📄</Text>
+                  <FileText size={14} color={colors.primary} />
                 )}
                 <Text
                   style={[styles.pendingChipText, { color: colors.text }]}
@@ -620,7 +623,7 @@ export default function ChatScreen() {
           onPress={handleSend}
           disabled={!canSend}
         >
-          <Text style={styles.sendIcon}>➤</Text>
+          <Send size={18} color="#fff" />
         </TouchableOpacity>
       </SafeAreaView>
 
@@ -652,6 +655,7 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       minWidth: 0,
       gap: 2,
     },
+    pinnedLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     pinnedLabel: { fontSize: 11, fontWeight: '600' },
     pinnedName: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
     pinnedBtn: {
@@ -747,5 +751,4 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       alignItems: 'center',
       justifyContent: 'center',
     },
-    sendIcon: { color: '#fff', fontSize: 16 },
   });

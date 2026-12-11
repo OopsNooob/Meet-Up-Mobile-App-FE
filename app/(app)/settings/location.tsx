@@ -22,6 +22,7 @@ import {
   Plus,
   CheckCircle2,
   Globe2,
+  UserPlus,
 } from 'lucide-react-native';
 import * as Location from 'expo-location';
 import { useTheme } from '@/hooks/useTheme';
@@ -587,7 +588,10 @@ export default function LocationSettingsScreen() {
 
               {unselectedFriends.length > 0 && (
                 <View style={styles.addFriendsSection}>
-                  <Text style={styles.addSectionTitle}>{t('fe2.location.add_friend')}</Text>
+                  <View style={styles.addSectionHeader}>
+                    <UserPlus size={14} color={colors.subtext} />
+                    <Text style={styles.addSectionTitle}>{t('fe2.location.add_friend')}</Text>
+                  </View>
                   <View style={styles.unselectedChips}>
                     {visibleUnselectedFriends.map((f) => (
                       <TouchableOpacity
@@ -816,7 +820,13 @@ const makeStyles = (
     friendName: { flex: 1, marginLeft: 10, fontSize: 13, fontWeight: '600', color: c.text },
     removeFriendBtn: { padding: 6 },
     addFriendsSection: { marginTop: 6 },
-    addSectionTitle: { fontSize: 12, fontWeight: '600', color: c.subtext, marginBottom: 6 },
+    addSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 6,
+    },
+    addSectionTitle: { fontSize: 12, fontWeight: '600', color: c.subtext },
     unselectedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     addChip: {
       flexDirection: 'row',

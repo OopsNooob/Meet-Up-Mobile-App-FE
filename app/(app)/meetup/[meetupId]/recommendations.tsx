@@ -43,6 +43,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useSocket } from '@/hooks/useSocket';
+import { useNow } from '@/hooks/useMeetupTimePoll';
 import { PlaceCard, PlaceItem } from '@/components/meetup/PlaceCard';
 import { FilterSortModal } from '@/components/meetup/FilterSortModal';
 import { TravelModeModal } from '@/components/meetup/TravelModeModal';
@@ -91,6 +92,7 @@ function formatKm(meters: number): string {
 
 export default function RecommendationScreen() {
   const { t, i18n } = useTranslation();
+  const nowMs = useNow(60_000);
   const { colors } = useTheme();
   const toast = useToast();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -581,6 +583,18 @@ export default function RecommendationScreen() {
   const isStaleReferenceMode =
     effectiveLifecycleState === 'run_stale' || effectiveLifecycleState === 'run_in_progress';
 
+  const rawScheduleTime =
+    currentSchedule.scheduledAt ?? activeMeetupDetail?.scheduledAt ?? null;
+  const parsedScheduleMs = rawScheduleTime ? new Date(rawScheduleTime).getTime() : NaN;
+  const isScheduleOverdue =
+    (hasServerData || isRealMeetup) &&
+    !isPendingScheduleFromServer &&
+    activeMeetupDetail?.status !== 'selected' &&
+    activeMeetupDetail?.status !== 'finished' &&
+    activeMeetupDetail?.status !== 'cancelled' &&
+    Number.isFinite(parsedScheduleMs) &&
+    parsedScheduleMs <= nowMs;
+
   const preferenceStatusKind: PreferenceStatusKind = useMemo(() => {
     if (preferenceCollectionStatus === 'LOCKED') return 'locked';
     if (preferenceClosedAt) return 'closed_early';
@@ -656,6 +670,10 @@ export default function RecommendationScreen() {
 
   const handleUpdateRecommendations = useCallback(
     async (explicitMode?: 'find' | 'refresh' | 'reopen_and_rerun') => {
+      if (isScheduleOverdue) {
+        toast.show(t('scheduling.overdue.title'), { tone: 'warning' });
+        return;
+      }
       const res = await runRecommendationUpdate(
         meetupId,
         async () => {
@@ -702,6 +720,7 @@ export default function RecommendationScreen() {
       meetupId,
       runRecommendationUpdate,
       hasServerData,
+      isScheduleOverdue,
       effectiveLifecycleState,
       preferenceCollectionStatus,
       refreshRecommendationRun,
@@ -1603,22 +1622,28 @@ export default function RecommendationScreen() {
               <Text style={[styles.waitingStateTitle, { color: colors.text }]}>
                 {effectiveLifecycleState === 'selecting_time'
                   ? t('scheduling.notices.selecting_time_title')
-                  : hasServerData
-                    ? t('fe2.recommendation.waiting_organizer_run_title')
-                    : t('scheduling.notices.no_run_empty_title')}
+                  : isScheduleOverdue
+                    ? t('scheduling.overdue.title')
+                    : hasServerData
+                      ? t('fe2.recommendation.waiting_organizer_run_title')
+                      : t('scheduling.notices.no_run_empty_title')}
               </Text>
               <Text style={[styles.waitingStateDesc, { color: colors.subtext }]}>
                 {effectiveLifecycleState === 'selecting_time'
                   ? t('scheduling.notices.selecting_time_desc')
-                  : hasServerData
+                  : isScheduleOverdue
                     ? effectiveIsOrganizer
-                      ? t('fe2.recommendation.waiting_organizer_run_host', { round: preferenceRound })
-                      : t('fe2.recommendation.waiting_organizer_run_member', {
-                          round: preferenceRound,
-                        })
-                    : effectiveIsOrganizer
-                      ? t('scheduling.notices.no_run_empty_host')
-                      : t('scheduling.notices.waiting_host_first_run_desc')}
+                      ? t('scheduling.overdue.organizer_desc')
+                      : t('scheduling.overdue.member_desc')
+                    : hasServerData
+                      ? effectiveIsOrganizer
+                        ? t('fe2.recommendation.waiting_organizer_run_host', { round: preferenceRound })
+                        : t('fe2.recommendation.waiting_organizer_run_member', {
+                            round: preferenceRound,
+                          })
+                      : effectiveIsOrganizer
+                        ? t('scheduling.notices.no_run_empty_host')
+                        : t('scheduling.notices.waiting_host_first_run_desc')}
               </Text>
               {effectiveLifecycleState === 'selecting_time' && hasServerData && (
                 <View style={styles.waitingStateAction}>
@@ -1632,7 +1657,15 @@ export default function RecommendationScreen() {
               )}
               {effectiveLifecycleState === 'time_set_no_run' && effectiveIsOrganizer && (
                 <View style={styles.waitingStateAction}>
-                  {preferenceStatusKind === 'collecting' && hasServerData ? (
+                  {isScheduleOverdue ? (
+                    <Button
+                      fullWidth
+                      label={t('scheduling.actions.change_time')}
+                      icon={CalendarClock}
+                      onPress={handleOpenReschedule}
+                      testID="schedule-waiting-overdue-reschedule-btn"
+                    />
+                  ) : preferenceStatusKind === 'collecting' && hasServerData ? (
                     <Button
                       fullWidth
                       label={t('scheduling.actions.close_early')}

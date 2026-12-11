@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, ChevronUp, RefreshCw } from 'lucide-react-native';
+import { AlertCircle, Check, ChevronUp, RefreshCw } from 'lucide-react-native';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
@@ -138,9 +138,12 @@ export function PaginationHeader({
 
   return (
     <View style={[styles.wrapper, style]}>
-      <Text style={[styles.doneText, { color: colors.placeholder }]}>
-        {allLoadedLabel ?? t('pagination.all_older_loaded')}
-      </Text>
+      <View style={styles.doneRow}>
+        <Check size={12} color={colors.placeholder} />
+        <Text style={[styles.doneText, { color: colors.placeholder }]}>
+          {allLoadedLabel ?? t('pagination.all_older_loaded')}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -165,10 +168,16 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
   },
+  doneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: spacing.xs,
+  },
   doneText: {
     fontSize: fontSize.xs,
     textAlign: 'center',
-    paddingVertical: spacing.xs,
   },
   errorBox: {
     marginBottom: spacing.sm,
