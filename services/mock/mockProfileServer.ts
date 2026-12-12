@@ -74,7 +74,7 @@ export const getMockProfilePreferenceTags = (userId: string): readonly Preferenc
 
 // ─── Handler ────────────────────────────────────────────────────────────────
 
-export const isMockProfilePath = (path: string) => path === '/auth/profile' || path === '/auth/profile/avatar' || path === '/auth/preferences' || path === '/auth/activity-tags';
+export const isMockProfilePath = (path: string) => path === '/auth/profile' || path === '/media/uploads' || path === '/auth/preferences' || path === '/auth/activity-tags';
 
 type Fail = (status: number, code: string) => unknown;
 
@@ -146,14 +146,16 @@ export async function handleProfileRequest(
     return { status: 200, data: user };
   }
 
-  if (method === 'post' && path === '/auth/profile/avatar') {
+  if (method === 'post' && path === '/media/uploads') {
     await new Promise((resolve) => setTimeout(resolve, UPLOAD_EXTRA_DELAY_MS));
     const file = await readUploadedFile(config.data);
     if (!file || (file.type && !file.type.startsWith('image/'))) throw fail(400, 'INVALID_FILE');
-    // Mock: dùng luôn file cục bộ đã nén làm URL avatar
-    user.avatarUrl = file.uri;
-    await saveProfile(user.id, { avatarUrl: file.uri });
-    return { status: 200, data: user };
+    // Mock: dùng luôn file cục bộ đã nén làm URL ảnh
+    const mimeType = file.type || 'image/jpeg';
+    return {
+      status: 201,
+      data: { url: file.uri, assetId: `mock/${Date.now()}`, mimeType, format: mimeType.split('/')[1], bytes: 0 },
+    };
   }
 
   if (method === 'get' && path === '/auth/preferences') {

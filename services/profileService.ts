@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { apiClient, USE_MOCK_API } from '@/services/apiClient';
+import { apiClient } from '@/services/apiClient';
 import { toUser, type UserDto } from '@/services/authService';
 import type { User } from '@/types/auth';
 import type { PreferenceLevel } from '@/types/domain';
@@ -17,22 +17,15 @@ import type { ActivityTag, ProfilePreference } from '@/types/preference';
  * PreferencesDto của BE luôn liệt kê MỌI tag đang bật; tag người dùng chưa chọn được điền 'normal',
  * `id = null` khi chưa lưu lần nào. BE coi "không chọn" ≡ 'normal' → FE bỏ các tag 'normal' khi đọc.
  *
- * BE KHÔNG có API upload ảnh (chỉ nhận `avatarUrl` dạng chuỗi) → upload file chỉ bật ở mock (AVATAR_UPLOAD_ENABLED);
- * với BE thật, màn sửa hồ sơ cho dán link ảnh rồi gửi qua `PATCH /auth/profile { avatarUrl }`.
- *
  * Chỉ ghi `user_preferences` — KHÔNG đụng tới preference của meetup (FE-09).
  */
 
 export const PROFILE_PATHS = {
   profile: '/auth/profile',
-  /** Chỉ mock server có */
-  avatar: '/auth/profile/avatar',
+  mediaUpload: '/media/uploads',
   preferences: '/auth/preferences',
   activityTags: '/auth/activity-tags',
 } as const;
-
-/** TODO BE: bật lại khi BE có API upload ảnh (hoặc presigned URL) — sửa uploadAvatar() theo contract đó */
-export const AVATAR_UPLOAD_ENABLED = USE_MOCK_API;
 
 export type PreferenceTagDto = {
   tagCode: string;
@@ -45,6 +38,7 @@ export type ActivityTagDto = { id: number; code: string; displayName: string; is
 
 export type AvatarFile = { uri: string; mimeType: string; fileName: string };
 export type ProfilePatch = { displayName?: string; avatarUrl?: string | null };
+export type MediaUploadDto = { url: string; assetId: string; mimeType: string; format: string; bytes: number };
 
 /** Upload ảnh lâu hơn request thường */
 const UPLOAD_TIMEOUT_MS = 30_000;
@@ -68,7 +62,6 @@ export const profileService = {
     return toUser(res.data);
   },
 
-  /** Chỉ dùng khi AVATAR_UPLOAD_ENABLED (mock) */
   async uploadAvatar(file: AvatarFile): Promise<User> {
     const form = new FormData();
     if (Platform.OS === 'web') {
@@ -79,13 +72,13 @@ export const profileService = {
       // React Native nhận object { uri, name, type } làm file trong FormData
       form.append('file', { uri: file.uri, name: file.fileName, type: file.mimeType } as unknown as Blob);
     }
-    const res = await apiClient.post<UserDto>(PROFILE_PATHS.avatar, form, {
+    const upload = await apiClient.post<MediaUploadDto>(PROFILE_PATHS.mediaUpload, form, {
       // Bắt buộc ghi rõ: mặc định apiClient là JSON → axios sẽ đổi FormData thành JSON.
       // Trình duyệt/RN tự thay bằng multipart kèm boundary (axios resolveConfig).
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: UPLOAD_TIMEOUT_MS,
     });
-    return toUser(res.data);
+    return profileService.updateProfile({ avatarUrl: upload.data.url });
   },
 
   async getPreferences(): Promise<ProfilePreference[]> {
