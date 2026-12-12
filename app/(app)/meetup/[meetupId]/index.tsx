@@ -47,7 +47,7 @@ import { useMeetupTimePoll, useNow } from '@/hooks/useMeetupTimePoll';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
-import type { ApiError } from '@/services/apiClient';
+import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -86,7 +86,9 @@ export default function MeetupDetailScreen() {
   const leftMemberIds = useMeetupMembershipStore(
     (s) => s.leftMemberIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
   );
-  const selfLeft = useMeetupMembershipStore((s) => s.selfLeftMeetupIds.includes(meetupId));
+  const selfLeftStore = useMeetupMembershipStore((s) =>
+    s.selfLeftMeetupIds.some((id) => id.toLowerCase() === meetupId.toLowerCase())
+  );
   const leaveNotices = useMeetupMembershipStore(
     (s) => s.leaveNoticesByMeetup[meetupId] ?? EMPTY_LEAVE_NOTICES
   );
@@ -140,6 +142,35 @@ export default function MeetupDetailScreen() {
   }, [rawMeetup, scheduleOverride, leftMemberIds]);
 
   const { members, organizer } = useMeetupMembers(meetup);
+  const selfLeft =
+    selfLeftStore || (meetup ? getMyMember(meetup, myId)?.status === 'left' : false);
+  const membersRef = useRef(members);
+  useEffect(() => {
+    membersRef.current = members;
+  }, [members]);
+
+  const leavingRef = useRef(false);
+  const meetupTitleRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    meetupTitleRef.current = meetup?.title;
+  }, [meetup?.title]);
+
+  const exitAfterSelfLeft = useCallback(
+    (targetMeetupId: string, title?: string) => {
+      if (leavingRef.current) return;
+      leavingRef.current = true;
+      setPostFinalizeLeaveVisible(false);
+      toast.show(
+        title
+          ? t('meetup.leave_after_finalize.left_toast', { title })
+          : t('meetup.leave_after_finalize.left_banner_title'),
+        { tone: 'success' }
+      );
+      router.replace(routes.tabMeetups);
+      useMeetupStore.getState().removeMeetup(targetMeetupId);
+    },
+    [toast, t]
+  );
 
   useEffect(() => {
     if (!meetup || meetup.status !== 'selected' || !myId) return;
@@ -154,22 +185,43 @@ export default function MeetupDetailScreen() {
     const handleMemberChanged = (payload: {
       meetupId?: string;
       userId?: string;
+      membershipStatus?: string;
       displayName?: string;
       status?: string;
       action?: string;
       changeType?: string;
     }) => {
-      if (payload?.meetupId && payload.meetupId !== meetupId) return;
-      if (
-        payload?.userId &&
-        (payload.status === 'left' || payload.action === 'left' || payload.changeType === 'left')
-      ) {
-        const displayName = payload.displayName ?? t('meetup.member_unknown');
-        applyMemberLeftRealtime(meetupId, payload.userId, displayName, true);
+      if (payload?.meetupId && payload.meetupId.toLowerCase() !== meetupId.toLowerCase()) return;
+      const nextStatus = (
+        payload?.membershipStatus ??
+        payload?.status ??
+        payload?.action ??
+        payload?.changeType
+      )?.toLowerCase();
+
+      if (payload?.userId && nextStatus === 'left') {
+        const isSelf = Boolean(myId && payload.userId.toLowerCase() === myId.toLowerCase());
+        if (isSelf) {
+          useMeetupMembershipStore.getState().markSelfLeftMeetup(meetupId);
+          exitAfterSelfLeft(meetupId, meetupTitleRef.current);
+          return;
+        }
+        const matchedMember = membersRef.current.find(
+          (m) => m.member.userId.toLowerCase() === payload.userId?.toLowerCase()
+        );
+        const displayName =
+          payload.displayName ?? matchedMember?.user.name ?? t('meetup.member_unknown');
+        applyMemberLeftRealtime(meetupId, payload.userId, displayName, true, {
+          hideOnFriendMap: USE_MOCK_API,
+        });
         toast.show(t('meetup.leave_after_finalize.member_left_toast', { name: displayName }), {
           tone: 'info',
         });
+        if (!leavingRef.current) void refresh();
+        return;
       }
+
+      if (!leavingRef.current) void refresh();
     };
 
     on('MeetupMemberChanged', handleMemberChanged);
@@ -178,17 +230,39 @@ export default function MeetupDetailScreen() {
       off('MeetupMemberChanged');
       off('MeetupMemberChanged.v1');
     };
-  }, [meetupId, socketStatus, on, off, applyMemberLeftRealtime, toast, t]);
+  }, [
+    meetupId,
+    socketStatus,
+    myId,
+    on,
+    off,
+    applyMemberLeftRealtime,
+    toast,
+    t,
+    refresh,
+    exitAfterSelfLeft,
+  ]);
 
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (focusedOnce.current) void refresh();
+      const hasLeft = useMeetupMembershipStore
+        .getState()
+        .selfLeftMeetupIds.some((id) => id.toLowerCase() === meetupId.toLowerCase());
+      if (focusedOnce.current && !leavingRef.current && !hasLeft) {
+        void refresh();
+      }
       focusedOnce.current = true;
-    }, [refresh]),
+    }, [meetupId, refresh]),
   );
 
-  useMeetupRealtime(meetupId, () => void refresh());
+  useMeetupRealtime(meetupId, () => {
+    const hasLeft = useMeetupMembershipStore
+      .getState()
+      .selfLeftMeetupIds.some((id) => id.toLowerCase() === meetupId.toLowerCase());
+    if (leavingRef.current || hasLeft) return;
+    void refresh();
+  });
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -206,6 +280,7 @@ export default function MeetupDetailScreen() {
       if (error.meetupCode === 'not_editable') void refresh();
       throw { code: 'unknown', message: getMeetupErrorMessage(t, error) };
     }
+    leavingRef.current = true;
     setConfirm(null);
     toast.show(t('meetup.toast.cancelled'), { tone: 'success' });
     void refresh();
@@ -221,6 +296,7 @@ export default function MeetupDetailScreen() {
       if (error.meetupCode === 'leave_unavailable') void refresh();
       throw { code: 'unknown', message: getMeetupErrorMessage(t, error) };
     }
+    leavingRef.current = true;
     setConfirm(null);
     toast.show(t('meetup.toast.left', { title: meetup.title }), { tone: 'success' });
     if (router.canGoBack()) router.back();
@@ -239,6 +315,7 @@ export default function MeetupDetailScreen() {
       throw { code: 'unknown', message: getMeetupErrorMessage(t, error) };
     }
     useMeetupStore.getState().setDetail(detail);
+    leavingRef.current = true;
     setConfirm(null);
     toast.show(t('meetup.toast.finished'), { tone: 'success' });
   };
@@ -299,12 +376,17 @@ export default function MeetupDetailScreen() {
       if (!meetup || !myId) {
         return { ok: false, errorMessageKey: 'meetup.leave_after_finalize.error_message' };
       }
-      return leaveAfterFinalize(meetup.id, myId, myName ?? t('fe2.common.you'), {
+      const res = await leaveAfterFinalize(meetup.id, myId, myName ?? t('fe2.common.you'), {
         simulateError,
         tryServerLeave: () => meetupService.leave(meetup.id),
+        hideOnFriendMap: USE_MOCK_API,
       });
+      if (res.ok) {
+        exitAfterSelfLeft(meetup.id, meetup.title);
+      }
+      return res;
     },
-    [meetup, myId, myName, leaveAfterFinalize, t]
+    [meetup, myId, myName, leaveAfterFinalize, t, exitAfterSelfLeft]
   );
 
   const handleDismissLeaveNotice = useCallback(
@@ -530,7 +612,6 @@ export default function MeetupDetailScreen() {
         visible={postFinalizeLeaveVisible}
         meetupTitle={meetup.title}
         onClose={() => setPostFinalizeLeaveVisible(false)}
-        onViewMap={() => router.replace(routes.tabMap)}
         onSubmitLeave={handleSubmitPostFinalizeLeave}
       />
       <RescheduleSheet

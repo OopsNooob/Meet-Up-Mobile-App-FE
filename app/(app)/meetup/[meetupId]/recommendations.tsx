@@ -206,6 +206,10 @@ export default function RecommendationScreen() {
     }
     return map;
   }, [friends, user]);
+  const participantNamesRef = useRef(participantNamesMap);
+  useEffect(() => {
+    participantNamesRef.current = participantNamesMap;
+  }, [participantNamesMap]);
 
   useEffect(() => {
     setParticipantNames(participantNamesMap, user?.id);
@@ -340,23 +344,32 @@ export default function RecommendationScreen() {
       meetupId?: string;
       runId?: string;
       userId?: string;
+      membershipStatus?: string;
       displayName?: string;
       status?: string;
       action?: string;
       changeType?: string;
     }) => {
-      if (payload?.meetupId && payload.meetupId !== meetupId) return;
-      if (
-        payload?.userId &&
-        (payload.status === 'left' || payload.action === 'left' || payload.changeType === 'left')
-      ) {
+      if (payload?.meetupId && payload.meetupId.toLowerCase() !== meetupId.toLowerCase()) return;
+      const nextStatus = (
+        payload?.membershipStatus ??
+        payload?.status ??
+        payload?.action ??
+        payload?.changeType
+      )?.toLowerCase();
+      if (payload?.userId && nextStatus === 'left') {
+        const targetLower = payload.userId.toLowerCase();
+        const fallbackName = Object.entries(participantNamesRef.current).find(
+          ([id]) => id.toLowerCase() === targetLower
+        )?.[1];
         useMeetupMembershipStore
           .getState()
           .applyMemberLeftRealtime(
             meetupId,
             payload.userId,
-            payload.displayName ?? t('meetup.member_unknown'),
-            true
+            payload.displayName ?? fallbackName ?? t('meetup.member_unknown'),
+            true,
+            { hideOnFriendMap: USE_MOCK_API }
           );
       }
       void loadRecommendationsForMeetup(meetupId, payload?.runId);
@@ -953,14 +966,14 @@ export default function RecommendationScreen() {
     setReopenModalVisible(true);
   }, 400);
 
-  const handleOpenCloseEarlyDialog = useCallback(() => {
+  const handleOpenCloseEarlyDialog = useSinglePress(() => {
     setCloseEarlyDialogVisible(true);
-  }, []);
+  });
 
-  const handleOpenStartNewSheet = useCallback(() => {
+  const handleOpenStartNewSheet = useSinglePress(() => {
     clearApiError();
     setStartNewSheetVisible(true);
-  }, [clearApiError]);
+  });
 
   // Pull-to-Refresh: chỉ đồng bộ lại trạng thái hiện tại, không tự POST run mới
   const handleRefresh = useSinglePress(async () => {

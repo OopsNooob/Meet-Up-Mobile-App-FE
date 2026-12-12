@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSocket, type SocketEvent } from '@/hooks/useSocket';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 
 const MEETUP_EVENTS: SocketEvent[] = [
   'MeetupMemberChanged.v1',
@@ -18,6 +20,24 @@ const MEETUP_EVENTS: SocketEvent[] = [
 ];
 
 const COALESCE_MS = 400;
+const normalizeId = (value?: string | null) => (value ?? '').trim().toLowerCase();
+
+const hasSelfLeft = (meetupId: string) => {
+  const target = normalizeId(meetupId);
+  if (!target) return false;
+  return useMeetupMembershipStore
+    .getState()
+    .selfLeftMeetupIds.some((id) => normalizeId(id) === target);
+};
+
+type RealtimeMeetupPayload = {
+  meetupId?: string;
+  userId?: string;
+  membershipStatus?: string;
+  status?: string;
+  action?: string;
+  changeType?: string;
+} | null;
 
 export function useMeetupRealtime(meetupId: string | undefined, onChange: () => void) {
   const { status, on, off, joinMeetup } = useSocket();
@@ -31,16 +51,51 @@ export function useMeetupRealtime(meetupId: string | undefined, onChange: () => 
 
   useEffect(() => {
     if (!meetupId || !connected) return;
+    const normalizedMeetupId = normalizeId(meetupId);
 
     joinMeetup(meetupId);
-    if (wasConnected.current) onChangeRef.current();
+    if (wasConnected.current && !hasSelfLeft(meetupId)) {
+      onChangeRef.current();
+    }
     wasConnected.current = true;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const handler = (payload: { meetupId?: string } | null) => {
-      if (payload?.meetupId && payload.meetupId !== meetupId) return;
+    const handler = (payload: RealtimeMeetupPayload) => {
+      if (payload?.meetupId && normalizeId(payload.meetupId) !== normalizedMeetupId) return;
+      if (hasSelfLeft(meetupId)) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
+      const nextStatus = (
+        payload?.membershipStatus ??
+        payload?.status ??
+        payload?.action ??
+        payload?.changeType
+      )?.toLowerCase();
+      const myId = useAuthStore.getState().user?.id;
+      const isSelfLeftEvent = Boolean(
+        payload?.userId &&
+          myId &&
+          normalizeId(payload.userId) === normalizeId(myId) &&
+          nextStatus === 'left'
+      );
+      if (isSelfLeftEvent) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => onChangeRef.current(), COALESCE_MS);
+      timer = setTimeout(() => {
+        timer = null;
+        if (!hasSelfLeft(meetupId)) {
+          onChangeRef.current();
+        }
+      }, COALESCE_MS);
     };
 
     MEETUP_EVENTS.forEach((event) => on(event, handler));

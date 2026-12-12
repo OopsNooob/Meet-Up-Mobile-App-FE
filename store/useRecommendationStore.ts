@@ -324,11 +324,13 @@ function mapApiResultToPlaceItem(
       statusAtScheduled: result.scheduledOpeningStatus ?? 'UNKNOWN',
       source: warnings.includes('OPENING_FROM_REGULAR_HOURS') ? 'REGULAR' : 'CURRENT',
       fallbackToRegularHours: warnings.includes('OPENING_FROM_REGULAR_HOURS'),
-      closingStatus: warnings.includes('CLOSING_SOON_AT_MEETUP_TIME')
-        ? 'CLOSING_SOON'
-        : typeof closeEv.secondsUntilClose === 'number'
-          ? 'OK'
-          : 'UNKNOWN',
+      closingStatus:
+        closeEv.status === 'CLOSING_SOON' || warnings.includes('CLOSING_SOON_AT_MEETUP_TIME')
+          ? 'CLOSING_SOON'
+          : closeEv.status === 'NOT_SOON' ||
+              (closeEv.status !== 'UNKNOWN' && typeof closeEv.secondsUntilClose === 'number')
+            ? 'OK'
+            : 'UNKNOWN',
       nextClosingAt: typeof closeEv.nextClosingAt === 'string' ? closeEv.nextClosingAt : null,
       secondsUntilClose:
         typeof closeEv.secondsUntilClose === 'number' ? closeEv.secondsUntilClose : null,

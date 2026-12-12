@@ -18,7 +18,7 @@ import {
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { FileText, MapPin, Paperclip, Send, Sparkles, X } from 'lucide-react-native';
+import { FileText, Lock, MapPin, MessageCircle, Paperclip, Send, Sparkles, X } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { setActiveChatTarget } from '@/utils/chatForegroundTracker';
 import {
@@ -30,7 +30,7 @@ import {
 import { ChatAttachmentSheet } from '@/components/meetup/ChatAttachmentSheet';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { PaginationHeader } from '@/components/common/PaginationHeader';
-import { ErrorState } from '@/components/common/StateViews';
+import { EmptyState, ErrorState } from '@/components/common/StateViews';
 import { ChatSkeleton } from '@/components/common/Skeleton';
 import { useCursorList } from '@/hooks/useCursorList';
 import { useFriends } from '@/hooks/useFriends';
@@ -45,6 +45,8 @@ import {
   toUploadFilesFromAttachments,
 } from '@/services/chatService';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import { generateUuidV4 } from '@/utils/uuid';
 import { routes } from '@/constants/routes';
 import {
@@ -58,6 +60,8 @@ import {
   pickChatImagesFromLibrary,
 } from '@/services/chatMediaService';
 
+const normalizeId = (value?: string | null) => (value ?? '').trim().toLowerCase();
+
 const MAX_ATTACHMENTS_PER_MESSAGE = 5;
 const PAGE_LIMIT = 50;
 
@@ -67,16 +71,37 @@ export default function ChatScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { meetupId = 'meetup-1' } = useLocalSearchParams<{ meetupId: string }>();
 
+  const normalizedMeetupId = normalizeId(meetupId);
   const currentUserId = useAuthStore((s) => s.user?.id ?? 'u1');
+  const normalizedCurrentUserId = normalizeId(currentUserId);
   const { friends } = useFriends();
   const storeState = useRecommendationStore();
+  const meetupDetail = useMeetupStore((s) =>
+    Object.values(s.details).find((d) => normalizeId(d.id) === normalizedMeetupId)
+  );
+  const selfLeft = useMeetupMembershipStore((s) =>
+    s.selfLeftMeetupIds.some((id) => normalizeId(id) === normalizedMeetupId)
+  );
+  const [forbiddenMeetupId, setForbiddenMeetupId] = useState<string | null>(null);
+  const myMeetupMemberStatus = useMemo(() => {
+    if (!meetupDetail) return undefined;
+    return meetupDetail.members.find((m) => normalizeId(m.userId) === normalizedCurrentUserId)
+      ?.status;
+  }, [meetupDetail, normalizedCurrentUserId]);
+  const isMemberLeft =
+    selfLeft || myMeetupMemberStatus === 'left' || myMeetupMemberStatus === 'declined';
+  const isMeetupClosed = meetupDetail?.status === 'cancelled';
+  const isChatReadOnly =
+    forbiddenMeetupId === normalizedMeetupId || isMemberLeft || isMeetupClosed;
   const { places } = useMemo(
     () => selectComputedRecommendations(storeState),
     [storeState]
   );
 
   const pinnedPlace = useMemo(() => {
-    if (storeState.activeMeetupId !== meetupId || !storeState.hasServerData) return undefined;
+    if (normalizeId(storeState.activeMeetupId) !== normalizedMeetupId || !storeState.hasServerData) {
+      return undefined;
+    }
     if (storeState.finalizedCandidateKey) {
       return (
         places.find((p) => p.canonicalCandidateKey === storeState.finalizedCandidateKey) ??
@@ -84,7 +109,13 @@ export default function ChatScreen() {
       );
     }
     return places[0];
-  }, [places, storeState.activeMeetupId, storeState.hasServerData, storeState.finalizedCandidateKey, meetupId]);
+  }, [
+    places,
+    storeState.activeMeetupId,
+    storeState.hasServerData,
+    storeState.finalizedCandidateKey,
+    normalizedMeetupId,
+  ]);
 
   const currentUserName = t('fe2.common.you');
   const [inputText, setInputText] = useState('');
@@ -102,11 +133,13 @@ export default function ChatScreen() {
 
   const resolveSenderName = useCallback(
     (senderId: string) => {
-      if (senderId === currentUserId) return currentUserName;
-      const friendMatch = friends.find((f) => f.user.id === senderId);
-      return friendMatch?.user.name ?? `#${senderId.slice(0, 6)}`;
+      if (normalizeId(senderId) === normalizedCurrentUserId) return currentUserName;
+      const targetId = normalizeId(senderId);
+      const friendMatch = friends.find((f) => normalizeId(f.user.id) === targetId);
+      if (friendMatch) return friendMatch.user.name;
+      return `#${senderId.slice(0, 6)}`;
     },
-    [currentUserId, currentUserName, friends]
+    [normalizedCurrentUserId, currentUserName, friends]
   );
 
   const {
@@ -192,16 +225,50 @@ export default function ChatScreen() {
 
   useEffect(() => {
     const handleChatEvent = (payload: { meetupId?: string }) => {
-      if (payload?.meetupId && payload.meetupId !== meetupId) return;
+      if (payload?.meetupId && normalizeId(payload.meetupId) !== normalizedMeetupId) return;
       void refreshLatest();
+    };
+    const handleMembershipEvent = (payload: {
+      meetupId?: string;
+      userId?: string;
+      membershipStatus?: string;
+      status?: string;
+      action?: string;
+      changeType?: string;
+    }) => {
+      if (payload?.meetupId && normalizeId(payload.meetupId) !== normalizedMeetupId) return;
+      const nextStatus = (
+        payload?.membershipStatus ??
+        payload?.status ??
+        payload?.action ??
+        payload?.changeType
+      )?.toLowerCase();
+      if (
+        payload?.userId &&
+        normalizeId(payload.userId) === normalizedCurrentUserId &&
+        (nextStatus === 'left' || nextStatus === 'declined')
+      ) {
+        useMeetupMembershipStore.getState().markSelfLeftMeetup(meetupId);
+        setForbiddenMeetupId(normalizedMeetupId);
+      }
+    };
+    const handleCancelledEvent = (payload: { meetupId?: string }) => {
+      if (payload?.meetupId && normalizeId(payload.meetupId) !== normalizedMeetupId) return;
+      setForbiddenMeetupId(normalizedMeetupId);
     };
     on('meetup:chat-message', handleChatEvent);
     on('MeetupChatMessageCreated.v1', handleChatEvent);
+    on('MeetupMemberChanged', handleMembershipEvent);
+    on('MeetupMemberChanged.v1', handleMembershipEvent);
+    on('MeetupCancelled.v1', handleCancelledEvent);
     return () => {
       off('meetup:chat-message');
       off('MeetupChatMessageCreated.v1');
+      off('MeetupMemberChanged');
+      off('MeetupMemberChanged.v1');
+      off('MeetupCancelled.v1');
     };
-  }, [on, off, socketStatus, meetupId, refreshLatest]);
+  }, [on, off, socketStatus, meetupId, normalizedMeetupId, normalizedCurrentUserId, refreshLatest]);
 
   const showFeedback = (msg: string) => {
     setFeedbackBanner(msg);
@@ -246,8 +313,11 @@ export default function ChatScreen() {
     router.push(routes.meetupRecommendations(meetupId));
   }, 600);
 
+  const visiblePendingAttachments = isChatReadOnly ? [] : pendingAttachments;
+
   const handleOpenAttachmentSheet = useSinglePress(() => {
-    if (pendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+    if (isChatReadOnly) return;
+    if (visiblePendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
@@ -300,7 +370,8 @@ export default function ChatScreen() {
     setPendingAttachments((prev) => prev.filter((item) => item.id !== attId));
   };
 
-  const canSend = inputText.trim().length > 0 || pendingAttachments.length > 0;
+  const canSend =
+    !isChatReadOnly && (inputText.trim().length > 0 || visiblePendingAttachments.length > 0);
 
   const sendOptimisticMessage = async (newMsg: ChatMessage, outboundText?: string) => {
     const clientMessageId = newMsg.clientMessageId || newMsg.id;
@@ -325,15 +396,20 @@ export default function ChatScreen() {
             : m
         )
       );
+      const apiErr = normalizeApiError(err);
+      if (apiErr.serverCode === 'CHAT_FORBIDDEN' || apiErr.status === 403) {
+        setForbiddenMeetupId(normalizedMeetupId);
+      }
       showFeedback(getApiErrorText(t, err).description);
     }
   };
 
   const handleSend = useSinglePress(async () => {
+    if (isChatReadOnly) return;
     const text = inputText.trim();
-    if (!text && pendingAttachments.length === 0) return;
+    if (!text && visiblePendingAttachments.length === 0) return;
     const attachmentsToSend =
-      pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
+      visiblePendingAttachments.length > 0 ? [...visiblePendingAttachments] : undefined;
     const clientMessageId = generateUuidV4();
     const newMsg: ChatMessage = {
       id: clientMessageId,
@@ -353,7 +429,7 @@ export default function ChatScreen() {
   }, 450);
 
   const handleShareLocation = useSinglePress(async () => {
-    if (isLocating) return;
+    if (isLocating || isChatReadOnly) return;
     setIsLocating(true);
     try {
       const res = await getCurrentChatLocation();
@@ -387,6 +463,7 @@ export default function ChatScreen() {
   }, 700);
 
   const handleRetry = useSinglePress(async (messageId: string) => {
+    if (isChatReadOnly) return;
     const failedMsg = messages.find((m) => m.id === messageId);
     if (!failedMsg) return;
     setMessages((prev) =>
@@ -458,7 +535,21 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {feedbackBanner && (
+      {isChatReadOnly && (
+        <View
+          style={[
+            styles.readOnlyBanner,
+            { backgroundColor: colors.warningLight, borderBottomColor: colors.warning },
+          ]}
+        >
+          <Lock size={14} color={colors.warning} />
+          <Text style={[styles.readOnlyBannerText, { color: colors.warning }]}>
+            {isMemberLeft ? t('fe2.chat.former_member_banner') : t('fe2.chat.read_only_banner')}
+          </Text>
+        </View>
+      )}
+
+      {!isChatReadOnly && feedbackBanner && (
         <View
           style={[
             styles.feedbackBanner,
@@ -511,14 +602,23 @@ export default function ChatScreen() {
               />
             }
             ListHeaderComponent={
-              <PaginationHeader
-                hasMore={hasMore}
-                isLoadingMore={isLoadingMore}
-                itemCount={messages.length}
-                onLoadMore={handleLoadOlder}
-                errorMessage={loadMoreErrorText?.description ?? null}
-                loadOlderLabel={t('fe2.chat.load_older_btn')}
-                allLoadedLabel={t('fe2.chat.older_loaded')}
+              messages.length > 0 || hasMore || Boolean(loadMoreError) ? (
+                <PaginationHeader
+                  hasMore={hasMore}
+                  isLoadingMore={isLoadingMore}
+                  itemCount={messages.length}
+                  onLoadMore={handleLoadOlder}
+                  errorMessage={loadMoreErrorText?.description ?? null}
+                  loadOlderLabel={t('fe2.chat.load_older_btn')}
+                  allLoadedLabel={t('fe2.chat.older_loaded')}
+                />
+              ) : null
+            }
+            ListEmptyComponent={
+              <EmptyState
+                icon={MessageCircle}
+                title={t('fe2.chat.empty_title')}
+                description={t('fe2.chat.empty_desc')}
               />
             }
             renderItem={({ item }) => <ChatBubble message={item} onRetry={handleRetry} />}
@@ -528,7 +628,7 @@ export default function ChatScreen() {
       )}
 
       {/* Pending Attachments Strip */}
-      {pendingAttachments.length > 0 && (
+      {visiblePendingAttachments.length > 0 && (
         <View
           style={[
             styles.pendingStrip,
@@ -538,7 +638,7 @@ export default function ChatScreen() {
           <View style={styles.pendingHeaderRow}>
             <Text style={[styles.pendingCountText, { color: colors.subtext }]}>
               {t('fe2.chat.pending_attachments_label', {
-                count: pendingAttachments.length,
+                count: visiblePendingAttachments.length,
                 max: MAX_ATTACHMENTS_PER_MESSAGE,
               })}
             </Text>
@@ -548,7 +648,7 @@ export default function ChatScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pendingScroll}
           >
-            {pendingAttachments.map((att) => (
+            {visiblePendingAttachments.map((att) => (
               <View
                 key={att.id}
                 style={[
@@ -585,8 +685,10 @@ export default function ChatScreen() {
           style={[
             styles.actionIconBtn,
             { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            isChatReadOnly && styles.actionDisabled,
           ]}
           onPress={handleOpenAttachmentSheet}
+          disabled={isChatReadOnly}
           accessibilityLabel={t('fe2.chat.attach_file_btn')}
         >
           <Paperclip size={18} color={colors.primary} />
@@ -596,9 +698,10 @@ export default function ChatScreen() {
           style={[
             styles.actionIconBtn,
             { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            isChatReadOnly && styles.actionDisabled,
           ]}
           onPress={handleShareLocation}
-          disabled={isLocating}
+          disabled={isLocating || isChatReadOnly}
           accessibilityLabel={t('fe2.chat.share_location_btn')}
         >
           {isLocating ? (
@@ -609,26 +712,33 @@ export default function ChatScreen() {
         </TouchableOpacity>
 
         <TextInput
-          style={styles.input}
-          placeholder={t('fe2.chat.input_placeholder')}
+          style={[styles.input, isChatReadOnly && styles.inputDisabled]}
+          placeholder={
+            isChatReadOnly
+              ? isMemberLeft
+                ? t('fe2.chat.former_member_input_locked')
+                : t('fe2.chat.read_only_input_locked')
+              : t('fe2.chat.input_placeholder')
+          }
           placeholderTextColor={colors.placeholder}
           value={inputText}
           onChangeText={setInputText}
+          editable={!isChatReadOnly}
           multiline
           maxLength={2000}
         />
 
         <TouchableOpacity
-          style={[styles.sendBtn, !canSend && { backgroundColor: colors.border }]}
+          style={[styles.sendBtn, (!canSend || isChatReadOnly) && { backgroundColor: colors.border }]}
           onPress={handleSend}
-          disabled={!canSend}
+          disabled={!canSend || isChatReadOnly}
         >
           <Send size={18} color="#fff" />
         </TouchableOpacity>
       </SafeAreaView>
 
       <ChatAttachmentSheet
-        visible={sheetVisible}
+        visible={sheetVisible && !isChatReadOnly}
         onClose={() => setSheetVisible(false)}
         onPickLibrary={handlePickLibrary}
         onTakePhoto={handleTakePhoto}
@@ -665,6 +775,20 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       borderRadius: 10,
     },
     pinnedBtnText: { fontSize: 11, fontWeight: '700' },
+    readOnlyBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+    },
+    readOnlyBannerText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      lineHeight: 17,
+    },
     feedbackBanner: {
       paddingHorizontal: 14,
       paddingVertical: 8,
@@ -675,7 +799,7 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontWeight: '600',
       lineHeight: 17,
     },
-    list: { padding: 16, gap: 2 },
+    list: { padding: 16, gap: 2, flexGrow: 1 },
     pendingStrip: {
       borderTopWidth: 1,
       paddingHorizontal: 12,
@@ -733,6 +857,9 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       justifyContent: 'center',
       borderWidth: 1,
     },
+    actionDisabled: {
+      opacity: 0.45,
+    },
     input: {
       flex: 1,
       backgroundColor: c.surfaceAlt,
@@ -742,6 +869,9 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontSize: 14,
       maxHeight: 100,
       color: c.text,
+    },
+    inputDisabled: {
+      opacity: 0.65,
     },
     sendBtn: {
       backgroundColor: c.primary,

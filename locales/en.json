@@ -378,6 +378,7 @@
       "error_message": "Unable to update your participation status right now. Please try again.",
       "error_network": "Network connection lost while leaving meetup. Check your connection and retry.",
       "left_title": "Marked as not attending",
+      "left_toast": "You left \"{{title}}\". Meetup location sharing and reminders have been stopped.",
       "left_banner_title": "You are no longer attending this meetup",
       "left_message": "Meetup location sharing/viewing and 30-minute reminders have stopped. The finalized place remains kept for the group.",
       "view_map_btn": "View Map",
@@ -791,6 +792,8 @@
       "role_former_member": "Left meetup",
       "former_member_banner": "You have left this meetup. You can only view message history prior to leaving and cannot send new messages.",
       "former_member_input_locked": "Cannot send messages after leaving the meetup",
+      "read_only_banner": "This conversation is read-only. You can view past messages, but sending new messages is disabled.",
+      "read_only_input_locked": "Messaging is disabled in this chat",
       "location_shared_msg": "I'm about 1.2 km away from the venue, arriving in 8 minutes",
       "mock_msg_1": "Where should we meet up?",
       "mock_msg_2": "The Coffee House looks good",
@@ -806,6 +809,8 @@
       "pinned_place_label": "Top suggested spot:",
       "pinned_finalized_label": "Finalized spot:",
       "view_places_btn": "View places",
+      "empty_title": "No messages yet",
+      "empty_desc": "Send the first message to start planning with your group.",
       "toggle_offline_btn": "Network: Online",
       "toggle_online_btn": "Network: Offline"
     },
@@ -887,6 +892,10 @@
       "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below.",
       "warn_result_below_k": "Fewer matching places were found than originally requested.",
       "warn_weather_unavailable": "Weather data was unavailable when recommendations were computed.",
+      "warn_weather_out_of_range": "The meeting time is outside the detailed weather forecast window.",
+      "warn_weather_filter_relaxed": "Not enough indoor matches were found, so outdoor places were kept with weather warnings.",
+      "warn_traffic_unavailable": "Live traffic data was unavailable; travel times are estimated using standard routes.",
+      "warn_general_notice": "Some supplemental place data may have been incomplete when recommendations were computed.",
       "warn_possible_rain": "Possible rain around meetup time for outdoor areas.",
       "retry_ai": "Retry loading AI summary"
     },
@@ -2006,14 +2015,19 @@
       "title": "Post a New Moment",
       "caption_placeholder": "Add a short caption for this moment...",
       "publish_btn": "Share Moment",
-      "publishing_btn": "Uploading..."
+      "publishing_btn": "Uploading...",
+      "retry_publish_btn": "Retry publish"
     },
     "picker": {
       "pick_mixed_btn": "Pick media ({{count}}/{{max}})",
+      "pick_photos_btn": "Pick photos ({{count}}/{{max}})",
       "add_sample_btn": "+ Add Mixed Sample",
       "permission_denied": "Media library access is required to choose photos and videos.",
       "remove_file": "Remove file",
       "add_more": "Add media",
+      "video_disabled_notice": "Video uploads are currently disabled on the server (photos only).",
+      "server_limits_note": "Server limits: up to {{maxFiles}} files, photos up to {{maxPhotoMb}} MB, videos up to {{maxVideoMb}} MB ({{maxVideoSec}}s), total up to {{maxTotalMb}} MB.",
+      "server_limits_photos_only_note": "Server limits: up to {{maxFiles}} photos, {{maxPhotoMb}} MB per photo, {{maxTotalMb}} MB total.",
       "prototype_limits_note": "Sample prototype limits: up to {{maxFiles}} files, video up to {{maxVideoSec}}s (final limits will match backend handoff)."
     },
     "upload": {
@@ -2050,6 +2064,7 @@
     },
     "card": {
       "photo_tag": "Photo",
+      "photo_load_error": "Could not load photo. Tap Retry to reload.",
       "video_mixed_badge": "Includes video",
       "prev_media": "Previous photo/video",
       "next_media": "Next photo/video",
@@ -2071,7 +2086,10 @@
       "max_files": "You can attach up to {{max}} files per post.",
       "image_too_large": "Image exceeds the allowed file size.",
       "video_too_large": "Video exceeds the allowed file size.",
-      "duration_exceeded": "Video exceeds the {{maxSec}}-second duration limit."
+      "duration_exceeded": "Video exceeds the {{maxSec}}-second duration limit.",
+      "total_size_exceeded": "Total attachment size exceeds the {{maxTotalMb}} MB post limit.",
+      "video_disabled": "Video uploads are currently disabled on the server.",
+      "unsupported_format": "Unsupported file format. Please choose JPG/PNG/WebP photos or MP4/WebM videos."
     },
     "tester": {
       "toggle_label": "Simulate Upload & Video States",
@@ -2098,7 +2116,9 @@
       "no_access_title": "You can no longer view this album",
       "no_access_description": "The album is only for members who joined the meetup. You may have left or been removed.",
       "privacy_hint": "Private meetup album — only members see it, except posts the author shares with friends.",
-      "open_from_history": "View moments"
+      "open_from_history": "View moments",
+      "unavailable_state_title": "Moments are not available for this meetup yet",
+      "unavailable_state_desc": "The meetup album opens once a place is finalized or the meetup finishes, for active members only."
     },
     "compose": {
       "caption_label": "Post text",

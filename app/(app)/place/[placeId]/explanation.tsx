@@ -23,6 +23,24 @@ import {
   useRecommendationStore,
 } from '@/store/useRecommendationStore';
 
+const RAW_ENUM_CODE_REGEX = /^[A-Z][A-Z0-9_]+$/;
+const RAW_RULE_FALLBACK_REGEX = /^(FAIR_PARETO_RANKED|MIN_SUM_RANKED|MIN_MAX_RANKED):/;
+
+const WARNING_CODE_KEYS: Record<string, string> = {
+  CLOSING_SOON: 'fe2.ai_explanation.warn_closing_soon',
+  CLOSING_SOON_AT_MEETUP_TIME: 'fe2.ai_explanation.warn_closing_soon',
+  BAD_WEATHER_OUTDOOR: 'fe2.ai_explanation.warn_bad_weather',
+  POSSIBLE_RAIN: 'fe2.ai_explanation.warn_possible_rain',
+  WEATHER_DATA_UNAVAILABLE: 'fe2.ai_explanation.warn_weather_unavailable',
+  WEATHER_OUT_OF_RANGE: 'fe2.ai_explanation.warn_weather_out_of_range',
+  WEATHER_FILTER_RELAXED: 'fe2.ai_explanation.warn_weather_filter_relaxed',
+  TRAFFIC_DATA_UNAVAILABLE: 'fe2.ai_explanation.warn_traffic_unavailable',
+  RESULT_COUNT_BELOW_REQUESTED_K: 'fe2.ai_explanation.warn_result_below_k',
+  FEWER_CANDIDATES_THAN_REQUESTED: 'fe2.ai_explanation.warn_result_below_k',
+  OPENING_FROM_REGULAR_HOURS: 'fe2.ai_explanation.warn_regular_hours',
+  OPENING_STATUS_UNKNOWN: 'fe2.ai_explanation.warn_unknown_hours',
+};
+
 export default function AiExplanationScreen() {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
@@ -102,26 +120,37 @@ export default function AiExplanationScreen() {
   }, [openingStatusAtScheduled, t]);
 
   const rawWarnings = place?.explanation.warnings;
+  const closingStatus = place?.opening.closingStatus;
   const hasPossibleRain = place?.weather.weatherWarning?.code === 'POSSIBLE_RAIN';
   const friendlyWarnings = useMemo(() => {
-    const mapped = (rawWarnings ?? []).map((code) => {
-      if (code === 'CLOSING_SOON_AT_MEETUP_TIME') return t('fe2.ai_explanation.warn_closing_soon');
-      if (code === 'BAD_WEATHER_OUTDOOR') return t('fe2.ai_explanation.warn_bad_weather');
-      if (code === 'WEATHER_DATA_UNAVAILABLE') {
-        return t('fe2.ai_explanation.warn_weather_unavailable');
+    const uniqueWarnings = new Set<string>();
+    const add = (text: string) => {
+      const trimmed = text.trim();
+      if (trimmed) uniqueWarnings.add(trimmed);
+    };
+
+    for (const rawCode of rawWarnings ?? []) {
+      const normalized = rawCode.trim().toUpperCase();
+      if (!normalized) continue;
+      if (normalized === 'CLOSING_SOON' && closingStatus === 'OK') continue;
+      const mappedKey = WARNING_CODE_KEYS[normalized];
+      if (mappedKey) {
+        add(t(mappedKey));
+      } else if (RAW_ENUM_CODE_REGEX.test(normalized)) {
+        add(t('fe2.ai_explanation.warn_general_notice'));
+      } else {
+        add(rawCode);
       }
-      if (code === 'RESULT_COUNT_BELOW_REQUESTED_K') {
-        return t('fe2.ai_explanation.warn_result_below_k');
-      }
-      if (code === 'OPENING_FROM_REGULAR_HOURS') return t('fe2.ai_explanation.warn_regular_hours');
-      if (code === 'OPENING_STATUS_UNKNOWN') return t('fe2.ai_explanation.warn_unknown_hours');
-      return code;
-    });
-    if (hasPossibleRain) {
-      mapped.push(t('fe2.ai_explanation.warn_possible_rain'));
     }
-    return mapped;
-  }, [rawWarnings, hasPossibleRain, t]);
+
+    if (closingStatus === 'CLOSING_SOON') {
+      add(t('fe2.ai_explanation.warn_closing_soon'));
+    }
+    if (hasPossibleRain) {
+      add(t('fe2.ai_explanation.warn_possible_rain'));
+    }
+    return Array.from(uniqueWarnings);
+  }, [rawWarnings, closingStatus, hasPossibleRain, t]);
 
   const apiErrorText = useMemo(
     () => (apiError ? getApiErrorText(t, apiError) : null),
@@ -158,8 +187,14 @@ export default function AiExplanationScreen() {
   const maxEtaMin = Math.round(place.maxEtaSeconds / 60);
   const viewerEtaMin = Math.round(place.viewerFeature.etaSeconds / 60);
 
+  const serverSummaryText =
+    serverAiExplanation?.source === 'rule_fallback' &&
+    RAW_RULE_FALLBACK_REGEX.test(serverAiExplanation.text.trim())
+      ? undefined
+      : serverAiExplanation?.text;
+
   const aiSummaryText =
-    serverAiExplanation?.text ||
+    serverSummaryText ||
     (place.explanation.aiSummaryKey
       ? t(place.explanation.aiSummaryKey)
       : t('fe2.ai_explanation.highlight_fair', { avg: avgEtaMin, max: maxEtaMin }));

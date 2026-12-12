@@ -37,10 +37,11 @@ import { LiveFriendsModal } from '@/components/map/LiveFriendsModal';
 import { Button, InlineAlert, useToast } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { useSocket } from '@/hooks/useSocket';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
 import { locationService } from '@/services/locationService';
-import type { ApiError } from '@/services/apiClient';
+import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 import type {
   FriendLocationUnavailablePayload,
@@ -196,6 +197,8 @@ export default function FriendMapScreen() {
   const dismissSharingStoppedBanner = useMeetupMembershipStore(
     (s) => s.dismissSharingStoppedBanner
   );
+  const myUserId = useAuthStore((s) => s.user?.id ?? null);
+  const markSelfLeftMeetup = useMeetupMembershipStore((s) => s.markSelfLeftMeetup);
   const applyMemberLeftRealtime = useMeetupMembershipStore((s) => s.applyMemberLeftRealtime);
   const { state: friendsState, friends: friendList, refresh: refreshFriends } = useFriends();
   const toast = useToast();
@@ -229,9 +232,11 @@ export default function FriendMapScreen() {
   }, [friendMetaById]);
 
   const displayedFriends = useMemo(() => {
-    const hiddenSet = new Set(hiddenMapUserIds.map((id) => id.toLowerCase()));
+    const hiddenSet = USE_MOCK_API
+      ? new Set(hiddenMapUserIds.map((id) => id.toLowerCase()))
+      : null;
     return friends
-      .filter((friend) => !hiddenSet.has(friend.userId.toLowerCase()))
+      .filter((friend) => !hiddenSet || !hiddenSet.has(friend.userId.toLowerCase()))
       .map((friend) => ({
         ...friend,
         name: friendMetaById.get(friend.userId.toLowerCase()) ?? friend.name,
@@ -446,19 +451,42 @@ export default function FriendMapScreen() {
     const handleMeetupMemberChanged = (payload: {
       meetupId?: string;
       userId?: string;
+      membershipStatus?: string;
       displayName?: string;
       status?: string;
       action?: string;
       changeType?: string;
     }) => {
-      if (
-        !payload?.userId ||
-        (payload.status !== 'left' && payload.action !== 'left' && payload.changeType !== 'left')
-      ) {
+      const nextStatus = (
+        payload?.membershipStatus ??
+        payload?.status ??
+        payload?.action ??
+        payload?.changeType
+      )?.toLowerCase();
+      if (!payload?.userId || nextStatus !== 'left') {
         return;
       }
       const targetUserId = payload.userId;
       const targetLower = targetUserId.toLowerCase();
+      if (!USE_MOCK_API) {
+        if (myUserId && targetLower === myUserId.toLowerCase()) {
+          if (payload.meetupId) {
+            markSelfLeftMeetup(payload.meetupId);
+          }
+          return;
+        }
+        const displayName =
+          payload.displayName ??
+          friendMetaByIdRef.current.get(targetLower) ??
+          t('meetup.member_unknown');
+        if (payload.meetupId) {
+          applyMemberLeftRealtime(payload.meetupId, targetUserId, displayName, true, {
+            hideOnFriendMap: false,
+          });
+        }
+        void loadFriendLocations(true);
+        return;
+      }
       const displayName =
         payload.displayName ??
         friendMetaByIdRef.current.get(targetLower) ??
@@ -467,7 +495,9 @@ export default function FriendMapScreen() {
       setSelectedFriend((prev) =>
         prev && prev.userId.toLowerCase() === targetLower ? null : prev
       );
-      applyMemberLeftRealtime(payload.meetupId ?? 'meetup', targetUserId, displayName, true);
+      applyMemberLeftRealtime(payload.meetupId ?? 'meetup', targetUserId, displayName, true, {
+        hideOnFriendMap: true,
+      });
       toast.show(t('fe2.map.member_left_removed_toast', { name: displayName }), {
         tone: 'info',
       });
@@ -490,7 +520,17 @@ export default function FriendMapScreen() {
     return () => {
       registered.forEach((event) => off(event));
     };
-  }, [on, off, socketStatus, applyMemberLeftRealtime, toast, t]);
+  }, [
+    on,
+    off,
+    socketStatus,
+    myUserId,
+    markSelfLeftMeetup,
+    applyMemberLeftRealtime,
+    loadFriendLocations,
+    toast,
+    t,
+  ]);
 
   const handleFriendPress = useSinglePress((friend: Friend) => {
     setSelectedFriend(friend);
@@ -959,7 +999,7 @@ export default function FriendMapScreen() {
         <View style={styles.legend}>
           {[
             { color: colors.primary, label: t('fe2.map.legend_fresh') },
-            { color: '#8b5cf6', label: t('fe2.map.legend_approximate') },
+            { color: colors.purple, label: t('fe2.map.legend_approximate') },
             { color: colors.warning, label: t('fe2.map.legend_stale') },
             { color: colors.placeholder, label: t('fe2.map.legend_offline') },
           ].map(({ color, label }) => (
