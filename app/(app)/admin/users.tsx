@@ -13,6 +13,7 @@ import {
   ADMIN_PAGE_SIZE,
   adminService,
   isAccountId,
+  LOCK_NOTE_MAX,
   LOCK_REASON_MAX,
   type AdminAccountItem,
 } from '@/services/adminService';
@@ -29,7 +30,7 @@ const SEARCH_ONLY = !ADMIN_DIRECTORY_API_ENABLED;
 type Pending = { kind: 'lock' | 'unlock'; account: AdminAccountItem } | null;
 
 /**
- * FE-18 — quản lý tài khoản: số liệu cơ bản, tìm kiếm, khóa (bắt buộc lý do) / mở khóa.
+ * FE-18 — quản lý tài khoản: số liệu cơ bản, tìm kiếm, khóa (lý do công khai + ghi chú nội bộ) / mở khóa.
  * Mọi thao tác qua ConfirmDialog; lỗi hiện ngay trong dialog (ADMIN_SELF_LOCK, ACCOUNT_NOT_FOUND, mất mạng...).
  *
  * BE thật (SEARCH_ONLY): chỉ có POST/DELETE /admin/accounts/:id/lock. Danh sách = kết quả tìm theo tên/email
@@ -44,6 +45,7 @@ export default function AdminUsersScreen() {
   const [debounced, setDebounced] = useState('');
   const [pending, setPending] = useState<Pending>(null);
   const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [metricsKey, setMetricsKey] = useState(0);
   const [unlockId, setUnlockId] = useState('');
@@ -80,6 +82,7 @@ export default function AdminUsersScreen() {
 
   const openDialog = (kind: 'lock' | 'unlock', account: AdminAccountItem) => {
     setReason('');
+    setNote('');
     setPending({ kind, account });
   };
 
@@ -89,7 +92,7 @@ export default function AdminUsersScreen() {
     // Không nhập lý do → dùng câu mặc định để khóa nhanh
     const lockReason = reason.trim() || t('admin.users.reason_default');
     try {
-      if (kind === 'lock') await adminService.lock(account.id, lockReason);
+      if (kind === 'lock') await adminService.lock(account.id, lockReason, note);
       else await adminService.unlock(account.id);
     } catch (err) {
       throw { code: 'unknown', message: getApiErrorText(t, err).description };
@@ -271,6 +274,17 @@ export default function AdminUsersScreen() {
             maxLength={LOCK_REASON_MAX}
             multiline
             hint={t('admin.users.reason_hint', { count: reason.trim().length, max: LOCK_REASON_MAX })}
+          />
+        )}
+        {pending?.kind === 'lock' && (
+          <TextField
+            label={t('admin.users.note_label')}
+            placeholder={t('admin.users.note_placeholder')}
+            value={note}
+            onChangeText={setNote}
+            maxLength={LOCK_NOTE_MAX}
+            multiline
+            hint={t('admin.users.note_hint', { count: note.trim().length, max: LOCK_NOTE_MAX })}
           />
         )}
       </ConfirmDialog>

@@ -120,7 +120,8 @@ class MockHttpError {
 const fail = (status: number, code: string, extra?: object) =>
   new MockHttpError(status, { statusCode: status, code, message: code, ...extra });
 
-const lockedError = (account: MockAccount) => fail(403, 'ACCOUNT_LOCKED', { lockedReason: account.lockedReason });
+const lockedError = (account: MockAccount) =>
+  fail(403, 'ACCOUNT_LOCKED', account.lockedReason ? { details: { publicReason: account.lockedReason } } : {});
 
 function authenticate(config: InternalAxiosRequestConfig): MockAccount {
   const header = String(config.headers.Authorization ?? '');
@@ -157,7 +158,7 @@ function handle(method: string, path: string, body: Record<string, string>, conf
     return { status: 201, data: { ...issueTokens(user.id), user } satisfies AuthResponseDto };
   }
 
-  if (method === 'post' && path === '/auth/google') {
+  if (method === 'post' && path === '/auth/google/id-token') {
     if (body.idToken !== MOCK_GOOGLE_ID_TOKEN) throw fail(401, 'INVALID_GOOGLE_TOKEN');
     const account = accounts.get('google.user@gmail.com')!;
     if (account.lockedReason) throw lockedError(account);

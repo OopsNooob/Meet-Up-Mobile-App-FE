@@ -114,8 +114,14 @@ export default function FriendAddScreen() {
 
   const { data } = preview;
   const relation = data.friendship;
-  // BE giữ 1 bản ghi/cặp: đã từ chối (hoặc hủy kết bạn) thì không gửi lại được → hiện như FE-03 "Không thể kết bạn"
-  const blocked = relation === 'blocked' || relation === 'rejected' || sendError?.kind === 'blocked' || sendError?.kind === 'self' || sendError?.kind === 'qr_invalid';
+  // `rejected`: preview không cho biết ai từ chối ai → vẫn cho gửi; BE trả FRIENDSHIP_RETRY_NOT_ALLOWED nếu mình là người bị từ chối.
+  // `unfriended`: hai bên gửi lại được.
+  const blocked =
+    relation === 'blocked' ||
+    sendError?.kind === 'blocked' ||
+    sendError?.kind === 'retry_not_allowed' ||
+    sendError?.kind === 'self' ||
+    sendError?.kind === 'qr_invalid';
   const alreadyFriend = relation === 'accepted';
   const pending = relation === 'pending' || sent;
   const canSend = !blocked && !alreadyFriend && !pending;

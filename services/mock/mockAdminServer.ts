@@ -101,9 +101,10 @@ export function handleAdminRequest(
     if (!account) throw fail(404, 'ACCOUNT_NOT_FOUND');
     if (account.user.id === me.id) throw fail(400, 'ADMIN_SELF_LOCK');
     if (method === 'post') {
+      // Giống BE: reason (ghi chú nội bộ) và publicMessage đều không bắt buộc; màn admin hiện lý do công khai
+      const publicMessage = typeof body.publicMessage === 'string' ? body.publicMessage.trim() : '';
       const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-      if (!reason) throw fail(400, 'INVALID_INPUT');
-      account.lockedReason = reason;
+      account.lockedReason = publicMessage || reason || '';
       return { status: 200, data: { ...toAccount(account), locked: true } };
     }
     if (method === 'delete') {

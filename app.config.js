@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MAPS_PLUGIN = 'react-native-maps';
+const GOOGLE_SIGNIN_PLUGIN = '@react-native-google-signin/google-signin';
 
 /**
  * Đọc 1 biến: ưu tiên process.env, sau đó mới đến file `.env` local.
@@ -58,6 +59,14 @@ module.exports = ({ config }) => {
       ...(googleServicesFile ? { googleServicesFile } : {}),
       config: androidConfig,
     },
-    plugins: [...plugins, [MAPS_PLUGIN, { androidGoogleMapsApiKey: apiKey }]],
+    plugins: [
+      ...plugins,
+      [MAPS_PLUGIN, { androidGoogleMapsApiKey: apiKey }],
+      // Google Sign-In: Android không cần plugin (autolinking là đủ). Plugin chỉ thêm URL scheme cho iOS và
+      // bắt buộc có iosUrlScheme (reversed iOS client ID) → chỉ thêm khi đã có GOOGLE_IOS_URL_SCHEME.
+      ...(process.env.GOOGLE_IOS_URL_SCHEME
+        ? [[GOOGLE_SIGNIN_PLUGIN, { iosUrlScheme: process.env.GOOGLE_IOS_URL_SCHEME }]]
+        : []),
+    ],
   };
 };

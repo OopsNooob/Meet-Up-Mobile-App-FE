@@ -65,7 +65,7 @@ declare module 'axios' {
 
 export type ApiError = AppError & {
   status?: number;
-  /** Lý do khóa do admin nhập (chỉ có khi code = account_locked) */
+  /** Lý do khóa công khai do admin nhập — BE trả ở `details.publicReason` (chỉ có khi code = account_locked) */
   lockedReason?: string;
   /** Mã lỗi nghiệp vụ gốc trong body (vd. FRIEND_REQUEST_EXISTS) để service từng domain tự chuẩn hóa */
   serverCode?: string;
@@ -138,13 +138,15 @@ function logDevApiError(err: unknown, error: ApiError, config?: AxiosRequestConf
 export function toApiError(err: unknown): ApiError {
   if (isAxiosError(err)) {
     const status = err.response?.status;
-    const body = err.response?.data as { code?: unknown; lockedReason?: unknown } | undefined;
+    const body = err.response?.data as { code?: unknown; details?: { publicReason?: unknown } } | undefined;
     const mapped = typeof body?.code === 'string' ? SERVER_ERROR_CODES[body.code] : undefined;
+    const publicReason = body?.details?.publicReason;
     if (mapped) {
       return {
         code: mapped,
         status,
-        lockedReason: typeof body?.lockedReason === 'string' ? body.lockedReason : undefined,
+        // BE chỉ trả lý do công khai admin nhập (publicMessage) — ghi chú nội bộ không bao giờ lộ ra
+        lockedReason: typeof publicReason === 'string' && publicReason.trim() ? publicReason.trim() : undefined,
       };
     }
     if (!err.response) {
@@ -179,7 +181,7 @@ type AuthHandlers = {
   getAccessToken: () => string | null;
   /** Đổi refresh token lấy access token mới; ném ApiError nếu thất bại */
   refreshAccessToken: () => Promise<string>;
-  onSessionInvalid: (reason: Exclude<LogoutReason, 'user'>) => void;
+  onSessionInvalid: (reason: Exclude<LogoutReason, 'user'>, lockedReason?: string) => void;
 };
 
 let authHandlers: AuthHandlers | null = null;
@@ -255,7 +257,7 @@ apiClient.interceptors.response.use(undefined, async (err: unknown) => {
   // Admin khóa tài khoản giữa phiên → kết thúc phiên ngay, màn Đăng nhập hiện thông báo khóa
   if (error.code === 'account_locked' && !config.skipAuthRefresh) {
     logDevApiError(err, error, config);
-    handlers.onSessionInvalid('locked');
+    handlers.onSessionInvalid('locked', error.lockedReason);
     throw error;
   }
 
@@ -277,7 +279,10 @@ apiClient.interceptors.response.use(undefined, async (err: unknown) => {
     logDevApiError(refreshErr, refreshError, config);
     // Mất mạng/server lỗi khi refresh: giữ phiên, báo lỗi mạng cho request gốc
     if (isTransientError(refreshError)) throw refreshError;
-    handlers.onSessionInvalid(refreshError.code === 'account_locked' ? 'locked' : 'expired');
+    handlers.onSessionInvalid(
+      refreshError.code === 'account_locked' ? 'locked' : 'expired',
+      refreshError.lockedReason,
+    );
     throw { code: 'unauthorized', status: 401 } satisfies ApiError;
   }
 

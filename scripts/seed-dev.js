@@ -43,7 +43,9 @@ const USERS = [
 const ADMIN_KEY = 'admin';
 const LOCKED_KEY = 'khoa';
 const LOCK_TARGET_KEY = 'vipham';
+/** reason = ghi chú nội bộ (chỉ admin) · publicMessage = lý do người bị khóa thấy khi đăng nhập */
 const LOCK_REASON = 'Seed: tài khoản bị khóa để test FE-01';
+const LOCK_PUBLIC_MESSAGE = 'Tài khoản vi phạm quy định cộng đồng (dữ liệu test)';
 const PG_CONTAINER = process.env.SEED_PG_CONTAINER || 'meet-up-mobile-app-be-postgres-1';
 
 /**
@@ -66,7 +68,7 @@ const emailOf = (key) => `${key}.seed@example.com`;
 
 /**
  * Quan hệ cần có. `from` gửi lời mời cho `to`, `then` là hành động của `to`:
- * accept → bạn bè · reject → từ chối (cặp này không gửi lại được) · undefined → để pending
+ * accept → bạn bè · reject → từ chối (chỉ người từ chối được gửi lại; người bị từ chối thì không) · undefined → để pending
  */
 const FRIENDSHIPS = [
   { from: 'binh', to: 'an', then: 'accept', note: 'An ↔ Bình: bạn bè' },
@@ -74,7 +76,7 @@ const FRIENDSHIPS = [
   { from: 'binh', to: 'chi', then: 'accept', note: 'Bình ↔ Chi: bạn bè (bạn chung)' },
   { from: 'dung', to: 'an', note: 'Dũng → An: lời mời đến của An' },
   { from: 'an', to: 'em', note: 'An → Em: lời mời đã gửi của An' },
-  { from: 'hoa', to: 'an', then: 'reject', note: 'Hoa → An bị từ chối: "Không thể kết bạn"' },
+  { from: 'hoa', to: 'an', then: 'reject', note: 'Hoa → An bị từ chối: Hoa thấy "Không thể kết bạn", An vẫn gửi lại được' },
   // Giang: không có quan hệ với ai → dùng để test gửi lời mời mới
 ];
 
@@ -398,13 +400,17 @@ function resolveId(user) {
 }
 
 async function ensureLocked(admin, target) {
-  if (target.locked) {
-    console.log(`  = ${target.email} đã bị khóa`);
+  // Khóa lại cả khi đã khóa → cập nhật lý do công khai (bản khóa cũ không có publicMessage)
+  const id = resolveId(target);
+  if (!id) {
+    console.log(`  ! ${target.email} đã bị khóa nhưng không đọc được id từ DB → không cập nhật được lý do`);
     return;
   }
-  const res = await api('POST', `/admin/accounts/${target.id}/lock`, { token: admin.token, body: { reason: LOCK_REASON } });
+  const body = { reason: LOCK_REASON, publicMessage: LOCK_PUBLIC_MESSAGE };
+  const res = await api('POST', `/admin/accounts/${id}/lock`, { token: admin.token, body });
   if (res.status >= 300) fail(`Khóa ${target.email}`, res);
-  console.log(`  ✓ ${target.email} bị khóa: "${LOCK_REASON}"`);
+  target.locked = true;
+  console.log(`  ✓ ${target.email} bị khóa, người dùng thấy: "${LOCK_PUBLIC_MESSAGE}"`);
 }
 
 /** FE-18: đưa tài khoản test về trạng thái hoạt động (lần test trước có thể đã khóa) */
@@ -469,7 +475,8 @@ async function ensureUnlocked(admin, target) {
 
   console.log(`\nMật khẩu chung: ${PASSWORD}`);
   console.log('Đăng nhập an.seed@example.com để thấy: 2 bạn bè, 1 lời mời đến, 1 lời mời đã gửi,');
-  console.log('Hoa hiện "Không thể kết bạn", Giang chưa có quan hệ (thử gửi lời mời mới).');
+  console.log('An đã từ chối Hoa nên An vẫn gửi lại được cho Hoa; đăng nhập hoa.seed@example.com tìm "An" → "Không thể kết bạn".');
+  console.log('Giang chưa có quan hệ (thử gửi lời mời mới).');
   console.log('Hồ sơ: An có sở thích (cà phê, ăn uống: thích · xem phim: tránh), Chi chưa chọn sở thích.');
   console.log('QR: An quét mã của Giang → gửi lời mời; quét mã của Bình → "Đã là bạn"; Chi chưa bật mã QR.');
   console.log('Meetup (FE-07): mở "Seed FE-07: Cà phê" → Rời meetup → meetup biến khỏi danh sách (chạy lại seed để vào lại).');

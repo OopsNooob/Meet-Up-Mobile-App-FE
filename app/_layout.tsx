@@ -2,12 +2,16 @@ import { useEffect } from 'react';
 import { Stack, ThemeProvider, DarkTheme, DefaultTheme, type Theme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+import * as WebBrowser from 'expo-web-browser';
 import '@/locales/i18n';
 import { ToastProvider } from '@/components/common';
 import { useFCM, usePendingNotification } from '@/hooks/useFCM';
 import { usePendingMeetupInvite } from '@/hooks/usePendingMeetupInvite';
 import { useTheme } from '@/hooks/useTheme';
 import { selectIsLoggedIn, useAuthStore } from '@/store/useAuthStore';
+
+// Web: popup đăng nhập Google quay về trang này → gửi kết quả cho cửa sổ chính rồi tự đóng (điện thoại: không làm gì)
+WebBrowser.maybeCompleteAuthSession();
 
 // Navigator phải render ngay lần đầu; splash che màn hình tới khi hydrate xong
 SplashScreen.preventAutoHideAsync();

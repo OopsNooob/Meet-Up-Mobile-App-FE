@@ -1194,7 +1194,8 @@
     "unfriend_confirm_message": "You will no longer be in each other's friend list and won't be able to send a friend request again.",
     "errors": {
       "self_request": "You can't add yourself as a friend.",
-      "request_exists": "You already have a request or a past friendship with this person, so a new request can't be sent. The list has been updated.",
+      "request_exists": "You're already friends or have a pending request with this person. The list has been updated.",
+      "retry_not_allowed": "This person declined your request, so you can't send another. Only they can send you a new request.",
       "request_not_found": "This request no longer exists.",
       "target_not_found": "User not found."
     }
@@ -1749,6 +1750,8 @@
       "self_message": "You can't add yourself as a friend.",
       "duplicate_title": "Already requested or already friends",
       "duplicate_message": "No need to send again — check your friend list or requests.",
+      "retry_not_allowed_title": "Can't send the request again",
+      "retry_not_allowed_message": "This person declined your earlier request. Only they can send a new one.",
       "blocked_title": "Can't add this friend",
       "blocked_message": "This person is not accepting requests from you.",
       "rate_limited_title": "Too many attempts",
@@ -1784,8 +1787,11 @@
       "lock_message": "The user is signed out immediately and cannot sign in again until unlocked.",
       "unlock_title": "Unlock {{name}}?",
       "unlock_message": "The user can sign in and use the app normally again.",
-      "reason_label": "Reason for locking (optional)",
-      "reason_hint": "Optional, leave empty to use the default reason · {{count}}/{{max}}",
+      "reason_label": "Reason shown to the user",
+      "reason_hint": "The user sees this when signing in. Leave empty to use the default · {{count}}/{{max}}",
+      "note_label": "Internal note (admins only)",
+      "note_placeholder": "E.g. report ID, violation details…",
+      "note_hint": "Optional, never shown to the user · {{count}}/{{max}}",
       "reason_default": "Violated the MeetUp terms of use",
       "toast_locked": "Locked {{name}}",
       "toast_unlocked": "Unlocked {{name}}",
