@@ -378,6 +378,7 @@
       "error_message": "Unable to update your participation status right now. Please try again.",
       "error_network": "Network connection lost while leaving meetup. Check your connection and retry.",
       "left_title": "Marked as not attending",
+      "left_toast": "You left \"{{title}}\". Meetup location sharing and reminders have been stopped.",
       "left_banner_title": "You are no longer attending this meetup",
       "left_message": "Meetup location sharing/viewing and 30-minute reminders have stopped. The finalized place remains kept for the group.",
       "view_map_btn": "View Map",
@@ -891,6 +892,10 @@
       "fetch_fallback_msg": "AI explanation is temporarily unavailable. Key place highlights are still shown below.",
       "warn_result_below_k": "Fewer matching places were found than originally requested.",
       "warn_weather_unavailable": "Weather data was unavailable when recommendations were computed.",
+      "warn_weather_out_of_range": "The meeting time is outside the detailed weather forecast window.",
+      "warn_weather_filter_relaxed": "Not enough indoor matches were found, so outdoor places were kept with weather warnings.",
+      "warn_traffic_unavailable": "Live traffic data was unavailable; travel times are estimated using standard routes.",
+      "warn_general_notice": "Some supplemental place data may have been incomplete when recommendations were computed.",
       "warn_possible_rain": "Possible rain around meetup time for outdoor areas.",
       "retry_ai": "Retry loading AI summary"
     },

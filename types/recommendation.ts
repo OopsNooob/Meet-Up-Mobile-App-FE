@@ -50,6 +50,7 @@ export type ScaleLabel = 'exact' | 'batch' | 'cluster';
 export type RecommendationWarningCode =
   | 'OPENING_STATUS_UNKNOWN'
   | 'OPENING_FROM_REGULAR_HOURS'
+  | 'CLOSING_SOON'
   | 'CLOSING_SOON_AT_MEETUP_TIME'
   | 'TRAFFIC_DATA_UNAVAILABLE'
   | 'WEATHER_DATA_UNAVAILABLE'

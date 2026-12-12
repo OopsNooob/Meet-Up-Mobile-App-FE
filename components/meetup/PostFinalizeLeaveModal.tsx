@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, CheckCircle2, LogOut, MapPinOff, RefreshCw } from 'lucide-react-native';
+import { AlertTriangle, LogOut, MapPinOff, RefreshCw } from 'lucide-react-native';
 import { Button, InlineAlert } from '@/components/common';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
@@ -9,13 +9,12 @@ import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
 import { getApiErrorText } from '@/utils/apiError';
 
-export type PostFinalizeLeaveStep = 'confirm' | 'submitting' | 'error' | 'left';
+export type PostFinalizeLeaveStep = 'confirm' | 'submitting' | 'error';
 
 export interface PostFinalizeLeaveModalProps {
   visible: boolean;
   meetupTitle: string;
   onClose: () => void;
-  onViewMap: () => void;
   onSubmitLeave: (options: { simulateError: boolean }) => Promise<{
     ok: boolean;
     errorMessageKey?: string;
@@ -30,7 +29,6 @@ type BodyProps = Omit<PostFinalizeLeaveModalProps, 'visible'> & {
 function PostFinalizeLeaveBody({
   meetupTitle,
   onClose,
-  onViewMap,
   onSubmitLeave,
   onBusyChange,
 }: BodyProps) {
@@ -50,7 +48,6 @@ function PostFinalizeLeaveBody({
       });
       if (res.ok) {
         setErrorApi(null);
-        setStep('left');
         return;
       }
       setErrorApi(res.apiError ?? null);
@@ -63,27 +60,19 @@ function PostFinalizeLeaveBody({
 
   const handleConfirm = useSinglePress(() => executeLeave(), 450);
   const handleRetry = useSinglePress(() => executeLeave(false), 450);
-  const handleViewMap = useSinglePress(() => {
-    onClose();
-    onViewMap();
-  }, 450);
 
   return (
     <Pressable style={[styles.dialog, { backgroundColor: colors.surface }]} onPress={() => {}}>
       <View style={styles.headerRow}>
-        {step === 'left' ? (
-          <CheckCircle2 size={22} color={colors.success} />
-        ) : step === 'error' ? (
+        {step === 'error' ? (
           <AlertTriangle size={22} color={colors.danger} />
         ) : (
           <LogOut size={22} color={colors.danger} />
         )}
         <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
-          {step === 'left'
-            ? t('meetup.leave_after_finalize.left_title')
-            : step === 'error'
-              ? t('meetup.leave_after_finalize.error_title')
-              : t('meetup.leave_after_finalize.confirm_title')}
+          {step === 'error'
+            ? t('meetup.leave_after_finalize.error_title')
+            : t('meetup.leave_after_finalize.confirm_title')}
         </Text>
       </View>
 
@@ -137,7 +126,7 @@ function PostFinalizeLeaveBody({
             />
           </View>
         </>
-      ) : step === 'error' ? (
+      ) : (
         <>
           <InlineAlert
             tone="danger"
@@ -162,30 +151,6 @@ function PostFinalizeLeaveBody({
               onPress={handleRetry}
               style={styles.flexBtn}
               testID="leave-after-finalize-retry"
-            />
-          </View>
-        </>
-      ) : (
-        <>
-          <InlineAlert
-            tone="success"
-            icon={MapPinOff}
-            title={t('meetup.leave_after_finalize.left_banner_title')}
-            message={t('meetup.leave_after_finalize.left_message')}
-          />
-          <View style={styles.actions}>
-            <Button
-              label={t('common.close')}
-              variant="secondary"
-              onPress={onClose}
-              style={styles.flexBtn}
-            />
-            <Button
-              label={t('meetup.leave_after_finalize.view_map_btn')}
-              variant="primary"
-              onPress={handleViewMap}
-              style={styles.flexBtn}
-              testID="leave-after-finalize-view-map"
             />
           </View>
         </>

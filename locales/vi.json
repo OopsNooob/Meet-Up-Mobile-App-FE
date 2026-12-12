@@ -378,6 +378,7 @@
       "error_message": "Không thể cập nhật trạng thái rời meetup lúc này. Vui lòng thử lại.",
       "error_network": "Mất kết nối mạng khi báo rời meetup. Kiểm tra kết nối và thử lại.",
       "left_title": "Đã báo không tham gia",
+      "left_toast": "Đã rời \"{{title}}\". Đã dừng chia sẻ vị trí theo meetup và hủy nhắc lịch.",
       "left_banner_title": "Bạn đã báo không tham gia meetup này",
       "left_message": "Đã dừng chia sẻ/xem vị trí theo meetup và hủy nhắc lịch trước 30 phút. Địa điểm đã chốt vẫn được giữ cho nhóm.",
       "view_map_btn": "Xem bản đồ",
@@ -891,6 +892,10 @@
       "fetch_fallback_msg": "Chưa thể tải giải thích AI lúc này. Các tiêu chí chính của địa điểm vẫn hiển thị bên dưới.",
       "warn_result_below_k": "Số địa điểm phù hợp ít hơn số lượng yêu cầu ban đầu.",
       "warn_weather_unavailable": "Không có dữ liệu thời tiết tại thời điểm tính toán.",
+      "warn_weather_out_of_range": "Giờ hẹn nằm ngoài phạm vi dự báo thời tiết chi tiết.",
+      "warn_weather_filter_relaxed": "Không đủ địa điểm trong nhà phù hợp nên hệ thống giữ lại địa điểm ngoài trời kèm cảnh báo thời tiết.",
+      "warn_traffic_unavailable": "Dữ liệu giao thông trực tiếp tạm gián đoạn; thời gian di chuyển ước tính theo lộ trình tiêu chuẩn.",
+      "warn_general_notice": "Một số dữ liệu phụ trợ của địa điểm có thể chưa đầy đủ tại thời điểm tính toán.",
       "warn_possible_rain": "Có khả năng mưa quanh giờ hẹn đối với không gian ngoài trời.",
       "retry_ai": "Thử tải lại giải thích AI"
     },

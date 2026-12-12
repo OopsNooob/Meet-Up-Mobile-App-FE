@@ -1,21 +1,8 @@
 import { create } from 'zustand';
 import { USE_MOCK_API, toApiError, type ApiError } from '@/services/apiClient';
 import { onLogout } from '@/store/useAuthStore';
-import { useMeetupStore } from '@/store/useMeetupStore';
 import { useSchedulingStore } from '@/store/useSchedulingStore';
-import type { MeetupDetail } from '@/types/meetup';
 import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
-
-function isMeetupDetailResponse(value: unknown): value is MeetupDetail {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'id' in value &&
-    typeof (value as { id?: unknown }).id === 'string' &&
-    'members' in value &&
-    Array.isArray((value as { members?: unknown }).members)
-  );
-}
 
 interface MeetupMembershipState {
   leftMemberIdsByMeetup: Record<string, string[]>;
@@ -112,10 +99,7 @@ export const useMeetupMembershipStore = create<MeetupMembershipState>((set) => (
 
     if (options?.tryServerLeave) {
       try {
-        const response = await options.tryServerLeave();
-        if (isMeetupDetailResponse(response)) {
-          useMeetupStore.getState().setDetail(response);
-        }
+        await options.tryServerLeave();
       } catch (err) {
         const apiError = toApiError(err);
         if (
