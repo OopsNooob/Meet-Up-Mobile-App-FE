@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { isTransientError, registerAuthHandlers, toApiError } from '@/services/apiClient';
 import { authService, type AuthSession, type RegisterInput } from '@/services/authService';
-import { signInWithGoogle } from '@/services/googleAuth';
+import { signInWithGoogle, signOutFromGoogle } from '@/services/googleAuth';
 import { tokenStorage } from '@/services/tokenStorage';
 import type { LogoutReason, User } from '@/types/auth';
 
@@ -123,6 +123,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         }
 
         await tokenStorage.clear();
+        void signOutFromGoogle();
         // user = null → Stack.Protected trong app/_layout.tsx bỏ toàn bộ (app) khỏi lịch sử, chuyển về (auth)
         set({
           user: null,
@@ -163,8 +164,8 @@ registerAuthHandlers({
     useAuthStore.setState({ accessToken: tokens.accessToken });
     return tokens.accessToken;
   },
-  onSessionInvalid: (reason) => {
-    void useAuthStore.getState().logout(reason);
+  onSessionInvalid: (reason, lockedReason) => {
+    void useAuthStore.getState().logout(reason, lockedReason);
   },
 });
 

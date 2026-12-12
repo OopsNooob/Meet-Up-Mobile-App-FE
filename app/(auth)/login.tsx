@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { AuthErrorAlert } from '@/components/auth/AuthErrorAlert';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { Button, InlineAlert, Screen, TextField } from '@/components/common';
 import { routes } from '@/constants/routes';
 import { useTheme } from '@/hooks/useTheme';
 import { toApiError, USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { GOOGLE_LOGIN_ENABLED } from '@/services/authService';
+import { prepareGoogleSignIn } from '@/services/googleAuth';
 import { MOCK_ACCOUNTS_HINT } from '@/services/mock/mockAuthServer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
@@ -31,6 +33,11 @@ export default function LoginScreen() {
   const [pending, setPending] = useState<'email' | 'google' | null>(null);
   const passwordRef = useRef<TextInput>(null);
   const busy = pending !== null;
+
+  // Web: dựng sẵn URL Google để lúc bấm mở popup ngay (trình duyệt chặn popup mở sau await)
+  useEffect(() => {
+    if (GOOGLE_LOGIN_ENABLED) prepareGoogleSignIn();
+  }, []);
 
   const updateField = (field: Field, value: string) => {
     (field === 'email' ? setEmail : setPassword)(value);
@@ -118,7 +125,7 @@ export default function LoginScreen() {
         />
       </View>
 
-      {/* BE chưa có luồng Google cho app (xem GOOGLE_LOGIN_ENABLED) → chỉ hiện ở chế độ mock */}
+      {/* Chỉ hiện khi bản build lấy được Google ID token (mock, hoặc có Web client ID + module native) */}
       {GOOGLE_LOGIN_ENABLED && (
         <>
           <View style={styles.dividerRow}>
@@ -127,13 +134,12 @@ export default function LoginScreen() {
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
           </View>
 
-          <Button
+          <GoogleSignInButton
             label={t('auth.login_google')}
-            variant="secondary"
-            fullWidth
             loading={pending === 'google'}
             disabled={busy}
             onPress={handleGoogle}
+            testID="login-google"
           />
         </>
       )}

@@ -24,9 +24,12 @@ import type {
  * Lỗi: { statusCode, code, message }
  *
  * Lưu ý hành vi BE:
- * - Mỗi cặp người chỉ có MỘT bản ghi friendship. Đã từng bị từ chối/hủy kết bạn (status `rejected`)
- *   thì không gửi lại được (409 FRIENDSHIP_ALREADY_EXISTS) → FE hiện quan hệ `unavailable`.
- * - Hai người gửi chéo nhau → người sau nhận 409, không tự chấp nhận.
+ * - Mỗi cặp người chỉ có MỘT bản ghi friendship; gửi lại dùng lại bản ghi đó (cùng id).
+ * - Gửi lại khi lời mời của mình còn pending → BE trả lại bản ghi cũ (idempotent).
+ * - `rejected`: chỉ người TỪ CHỐI được gửi lời mời mới; người bị từ chối nhận 409 FRIENDSHIP_RETRY_NOT_ALLOWED
+ *   → FE hiện `unavailable` cho người bị từ chối, `none` cho người từ chối.
+ * - `unfriended` (đã hủy kết bạn): cả hai bên gửi lại được → `none`.
+ * - Hai người gửi chéo nhau / đã là bạn / `blocked` → 409 FRIENDSHIP_ALREADY_EXISTS, không tự chấp nhận.
  * - Không có API hủy lời mời đã gửi.
  * - Tài khoản bị khóa được coi như không tồn tại (404 FRIEND_USER_NOT_FOUND).
  * - `limit` tối đa 50.
@@ -42,7 +45,7 @@ export const FRIEND_PATHS = {
 } as const;
 
 export type FriendUserDto = { id: string; displayName: string; avatarUrl: string | null };
-export type FriendshipStatusDto = 'pending' | 'accepted' | 'rejected' | 'blocked';
+export type FriendshipStatusDto = 'pending' | 'accepted' | 'rejected' | 'unfriended' | 'blocked';
 export type FriendshipDto = {
   id: string;
   userAId: string;
@@ -66,6 +69,7 @@ const MAX_PAGES = 40;
 const FRIEND_SERVER_CODES: Record<string, FriendErrorCode> = {
   SELF_FRIENDSHIP: 'self_request',
   FRIENDSHIP_ALREADY_EXISTS: 'request_exists',
+  FRIENDSHIP_RETRY_NOT_ALLOWED: 'retry_not_allowed',
   FRIENDSHIP_NOT_FOUND: 'request_not_found',
   FRIENDSHIP_NOT_PENDING: 'request_not_found',
   FRIENDSHIP_RESPONSE_FORBIDDEN: 'request_not_found',
@@ -106,6 +110,11 @@ function toRelationship(friendship: FriendshipDto | null, myUserId: string | nul
         relationship: sameId(friendship.requestedById, myUserId) ? 'outgoing' : 'incoming',
         requestId: friendship.id,
       };
+    case 'rejected':
+      // Chỉ người từ chối được gửi lại; người bị từ chối thì không
+      return { relationship: sameId(friendship.requestedById, myUserId) ? 'unavailable' : 'none' };
+    case 'unfriended':
+      return { relationship: 'none' };
     default:
       return { relationship: 'unavailable' };
   }

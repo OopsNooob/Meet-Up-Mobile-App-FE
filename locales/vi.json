@@ -1194,7 +1194,8 @@
     "unfriend_confirm_message": "Hai bạn sẽ không còn trong danh sách bạn bè của nhau và sẽ không thể gửi lời mời kết bạn lại.",
     "errors": {
       "self_request": "Bạn không thể kết bạn với chính mình.",
-      "request_exists": "Hai bạn đã có lời mời hoặc từng kết bạn trước đó nên không thể gửi lại. Danh sách đã được cập nhật.",
+      "request_exists": "Hai bạn đã là bạn bè hoặc đang có lời mời chờ phản hồi. Danh sách đã được cập nhật.",
+      "retry_not_allowed": "Người này đã từ chối lời mời của bạn nên bạn không thể gửi lại. Chỉ họ mới có thể gửi lời mời mới cho bạn.",
       "request_not_found": "Lời mời không còn tồn tại.",
       "target_not_found": "Người dùng không tồn tại."
     }
@@ -1749,6 +1750,8 @@
       "self_message": "Bạn không thể tự kết bạn với mình.",
       "duplicate_title": "Đã có lời mời hoặc đã là bạn bè",
       "duplicate_message": "Không cần gửi thêm — xem trong danh sách bạn bè hoặc lời mời.",
+      "retry_not_allowed_title": "Không thể gửi lại lời mời",
+      "retry_not_allowed_message": "Người này đã từ chối lời mời trước đó của bạn. Chỉ họ mới có thể gửi lời mời mới.",
       "blocked_title": "Không thể kết bạn",
       "blocked_message": "Người này không nhận lời mời từ bạn.",
       "rate_limited_title": "Thao tác quá nhanh",
@@ -1784,8 +1787,11 @@
       "lock_message": "Người dùng bị đăng xuất ngay và không đăng nhập lại được cho tới khi được mở khóa.",
       "unlock_title": "Mở khóa tài khoản {{name}}?",
       "unlock_message": "Người dùng có thể đăng nhập và sử dụng lại bình thường.",
-      "reason_label": "Lý do khóa (không bắt buộc)",
-      "reason_hint": "Không bắt buộc, để trống sẽ dùng câu mặc định · {{count}}/{{max}}",
+      "reason_label": "Lý do hiển thị cho người dùng",
+      "reason_hint": "Người dùng thấy câu này khi đăng nhập. Để trống sẽ dùng câu mặc định · {{count}}/{{max}}",
+      "note_label": "Ghi chú nội bộ (chỉ admin)",
+      "note_placeholder": "Ví dụ: mã báo cáo, chi tiết vi phạm…",
+      "note_hint": "Không bắt buộc, người dùng không bao giờ thấy · {{count}}/{{max}}",
       "reason_default": "Vi phạm điều khoản sử dụng của MeetUp",
       "toast_locked": "Đã khóa tài khoản {{name}}",
       "toast_unlocked": "Đã mở khóa tài khoản {{name}}",

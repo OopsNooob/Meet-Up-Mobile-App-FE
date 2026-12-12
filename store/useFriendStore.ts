@@ -40,7 +40,8 @@ interface FriendState {
   requestsMeta: LoadMeta;
   pendingUserIds: Record<string, true>;
   /**
-   * Người đã từng bị từ chối/hủy kết bạn với mình — BE-03 không cho gửi lời mời lại.
+   * Người đã từ chối lời mời MÌNH gửi — BE chỉ cho người từ chối gửi lại (409 FRIENDSHIP_RETRY_NOT_ALLOWED).
+   * Mình từ chối người khác / hủy kết bạn thì vẫn gửi lại được → không nằm ở đây.
    * BE không có API liệt kê, nên chỉ biết qua kết quả tìm kiếm hoặc thao tác trong phiên này.
    */
   unavailableUserIds: Record<string, true>;
@@ -199,11 +200,18 @@ export const useFriendStore = create<FriendState>((set, get) => {
     },
 
     reconcileSearchResults: (results) => {
-      const unavailable = results.filter((r) => r.relationship === 'unavailable' && !get().unavailableUserIds[r.user.id]);
-      if (unavailable.length > 0) {
-        set((st) => ({
-          unavailableUserIds: { ...st.unavailableUserIds, ...Object.fromEntries(unavailable.map((r) => [r.user.id, true])) },
-        }));
+      // Server là nguồn đúng: thêm người mới thành `unavailable`, bỏ người đã gửi lại được (vd. họ đã gửi lời mời mới)
+      const known = get().unavailableUserIds;
+      const changed = results.filter((r) => (r.relationship === 'unavailable') !== Boolean(known[r.user.id]));
+      if (changed.length > 0) {
+        set((st) => {
+          const next = { ...st.unavailableUserIds };
+          for (const r of changed) {
+            if (r.relationship === 'unavailable') next[r.user.id] = true;
+            else delete next[r.user.id];
+          }
+          return { unavailableUserIds: next };
+        });
       }
       const state = get();
       if (state.friendsMeta.status !== 'success' || state.requestsMeta.status !== 'success') return;
@@ -236,9 +244,9 @@ export const useFriendStore = create<FriendState>((set, get) => {
       } catch (err) {
         if (isCurrent(s)) {
           set((st) => ({ outgoing: st.outgoing.filter((r) => r.id !== tempId) }));
-          // Cặp này đã có bản ghi: nếu là lời mời/bạn bè thì lần tải lại sẽ hiện đúng (danh sách được ưu tiên),
-          // còn lại là đã từng bị từ chối/hủy → không gửi lại được
-          if (toFriendError(err).friendCode === 'request_exists') markUnavailable(user.id);
+          // Người kia đã từ chối lời mời trước của mình → chỉ họ được gửi lại.
+          // 409 request_exists (đã là bạn / lời mời chéo) → fail() đánh dấu tải lại để hiện đúng quan hệ
+          if (toFriendError(err).friendCode === 'retry_not_allowed') markUnavailable(user.id);
         }
         fail(err, s);
       } finally {
@@ -283,8 +291,8 @@ export const useFriendStore = create<FriendState>((set, get) => {
       const s = session;
       set((st) => ({ incoming: st.incoming.filter((r) => r.id !== requestId) }));
       try {
+        // Người từ chối vẫn được gửi lời mời mới sau này → không đánh dấu unavailable
         await friendshipService.rejectRequest(requestId);
-        if (isCurrent(s)) markUnavailable(request.user.id);
       } catch (err) {
         if (isCurrent(s) && !isOutOfSync(toFriendError(err))) {
           set((st) => ({ incoming: [...st.incoming, request].sort(byNewest) }));
@@ -301,14 +309,13 @@ export const useFriendStore = create<FriendState>((set, get) => {
       const s = session;
       set((st) => ({ friends: withoutUser(st.friends, userId) }));
       try {
+        // Sau khi hủy kết bạn, cả hai bên đều gửi lại được lời mời
         await friendshipService.unfriend(friend.friendshipId);
-        if (isCurrent(s)) markUnavailable(userId);
       } catch (err) {
         const error = toFriendError(err);
         // 404 / 409 FRIENDSHIP_NOT_ACCEPTED: đã không còn là bạn ở server → đúng như mong muốn, chỉ cần đồng bộ lại
         if (isCurrent(s) && (error.status === 404 || error.serverCode === 'FRIENDSHIP_NOT_ACCEPTED')) {
-          // Người kia đã hủy trước → cặp này cũng đã ở trạng thái rejected, không gửi lại được
-          markUnavailable(userId);
+          // Người kia đã hủy trước → vẫn gửi lại được, chỉ cần đồng bộ lại
           resyncPending = true;
           return;
         }

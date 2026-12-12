@@ -12,6 +12,8 @@ export interface ApiErrorResponse {
   message: string;
   path?: string;
   errors?: unknown[];
+  /** ACCOUNT_LOCKED: lý do công khai admin nhập */
+  details?: { publicReason?: string };
 }
 
 export interface OffsetPage<T> {
@@ -50,6 +52,7 @@ export interface UserProfileResponse {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  role: UserRole;
   preferences?: UserPreferenceResponse | null;
 }
 
@@ -165,7 +168,7 @@ export interface LocationPermissionResponse {
 // Friends / QR
 // ---------------------------------------------------------------------------
 
-export type FriendshipStatus = 'pending' | 'accepted' | 'rejected' | 'blocked';
+export type FriendshipStatus = 'pending' | 'accepted' | 'rejected' | 'unfriended' | 'blocked';
 
 export interface FriendshipResponse {
   id: UUID;
@@ -1078,7 +1081,12 @@ export interface RegisterDeviceTokenRequest {
 export type UpdateDeviceTokenRequest = RegisterDeviceTokenRequest;
 export interface DeviceTokenMutationResponse { id:UUID }
 
-export interface AdminAccountLockRequest { reason:string }
+export interface AdminAccountLockRequest {
+  /** Ghi chú nội bộ cho admin — BE không bao giờ trả cho người bị khóa (tối đa 500) */
+  reason?: string;
+  /** Lý do công khai — người bị khóa thấy qua `details.publicReason` của lỗi ACCOUNT_LOCKED (tối đa 300) */
+  publicMessage?: string;
+}
 /** Exact extra account fields are not documented by the controller. */
 export interface AdminAccountLockResponse {
   id:UUID;

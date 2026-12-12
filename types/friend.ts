@@ -33,7 +33,8 @@ export interface FriendRequest {
 /**
  * Quan hệ giữa người đang đăng nhập và một người khác, nhìn từ phía mình.
  * `self` chỉ do FE suy ra (so với userId trong useAuthStore), BE không trả.
- * `unavailable`: cặp này đã từng bị từ chối/hủy kết bạn — BE-03 không cho gửi lời mời lại.
+ * `unavailable`: mình gửi lời mời và đã bị người kia từ chối (hoặc bị chặn) — BE chỉ cho người TỪ CHỐI gửi lại.
+ * Mình là người từ chối, hoặc hai bên đã hủy kết bạn → `none` (gửi lại được).
  */
 export type Relationship = 'self' | 'none' | 'friend' | 'outgoing' | 'incoming' | 'unavailable';
 
@@ -50,6 +51,8 @@ export const FRIEND_ERROR_CODES = [
   'request_exists',
   'request_not_found',
   'target_not_found',
+  /** 409 FRIENDSHIP_RETRY_NOT_ALLOWED — người gửi lời mời đã bị từ chối thử gửi lại */
+  'retry_not_allowed',
 ] as const;
 export type FriendErrorCode = (typeof FRIEND_ERROR_CODES)[number];
 

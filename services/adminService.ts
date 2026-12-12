@@ -17,7 +17,8 @@ import { normalizeApiError } from '@/utils/apiError';
  * FE-18 ↔ BE-19 — quản trị tối giản.
  *
  * BE thật CHỈ có:
- *   POST   /admin/accounts/:accountId/lock { reason } → { id, locked, updatedAt }
+ *   POST   /admin/accounts/:accountId/lock { reason?, publicMessage? } → { id, locked, updatedAt }
+ *          reason = ghi chú nội bộ (≤500, không lộ cho người dùng); publicMessage = lý do người dùng thấy khi đăng nhập (≤300)
  *   DELETE /admin/accounts/:accountId/lock            → { id, locked, updatedAt }
  *   Lỗi: ADMIN_SELF_LOCK (khóa chính mình), ACCOUNT_NOT_FOUND (404), id sai định dạng (400).
  *
@@ -45,7 +46,10 @@ export const ADMIN_PATHS = {
 } as const;
 
 export const ADMIN_PAGE_SIZE = 20;
-export const LOCK_REASON_MAX = 500;
+/** Lý do công khai (publicMessage) */
+export const LOCK_REASON_MAX = 300;
+/** Ghi chú nội bộ (reason) */
+export const LOCK_NOTE_MAX = 500;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isAccountId = (value: string) => UUID_RE.test(value.trim());
@@ -114,8 +118,13 @@ export const adminService = {
     });
   },
 
-  lock(accountId: string, reason: string): Promise<AdminAccountLockResponse> {
-    const body: AdminAccountLockRequest = { reason: reason.trim().slice(0, LOCK_REASON_MAX) };
+  /** `publicReason` → người dùng thấy khi đăng nhập; `note` → chỉ admin */
+  lock(accountId: string, publicReason: string, note?: string): Promise<AdminAccountLockResponse> {
+    const privateNote = note?.trim().slice(0, LOCK_NOTE_MAX);
+    const body: AdminAccountLockRequest = {
+      publicMessage: publicReason.trim().slice(0, LOCK_REASON_MAX),
+      ...(privateNote ? { reason: privateNote } : {}),
+    };
     return call(async () => (await apiClient.post<AdminAccountLockResponse>(ADMIN_PATHS.lock(accountId), body)).data);
   },
 

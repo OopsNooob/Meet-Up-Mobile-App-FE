@@ -27,7 +27,10 @@ import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
  *   (đúng luồng lời mời kết bạn hiện có — KHÔNG tự kết bạn, người kia vẫn phải chấp nhận).
  *
  * Lỗi BE: mã/phiên hết hiệu lực → 404 `FRIEND_USER_NOT_FOUND`; quá giới hạn → 429 `RATE_LIMITED`;
- * tự kết bạn → 400 `SELF_FRIENDSHIP` (BE chỉ báo lúc gửi; xem trước mã của chính mình vẫn trả 200).
+ * tự kết bạn → 400 `SELF_FRIENDSHIP` (BE chỉ báo lúc gửi; xem trước mã của chính mình vẫn trả 200);
+ * mình gửi và đã bị từ chối → 409 `FRIENDSHIP_RETRY_NOT_ALLOWED` (chỉ người từ chối được gửi lại).
+ * Preview chỉ trả `friendship` là status (không có requestedById) → `rejected` không biết ai từ chối ai,
+ * nên FE vẫn cho bấm gửi và dựa vào lỗi của BE.
  */
 export const FRIEND_QR_PATHS = {
   publicHandle: '/friends/public-handle',
@@ -41,7 +44,7 @@ export const FRIEND_QR_PATHS = {
 
 export type QrPreview = TemporaryQrProfileResponse & { publicHandle?: string };
 
-export type QrErrorKind = 'qr_invalid' | 'self' | 'duplicate' | 'blocked' | 'rate_limited' | 'other';
+export type QrErrorKind = 'qr_invalid' | 'self' | 'duplicate' | 'retry_not_allowed' | 'blocked' | 'rate_limited' | 'other';
 
 export function getQrErrorKind(err: unknown): QrErrorKind {
   const error = normalizeApiError(err);
@@ -53,6 +56,8 @@ export function getQrErrorKind(err: unknown): QrErrorKind {
       return 'self';
     case 'FRIENDSHIP_ALREADY_EXISTS':
       return 'duplicate';
+    case 'FRIENDSHIP_RETRY_NOT_ALLOWED':
+      return 'retry_not_allowed';
     case 'FRIEND_QR_RATE_LIMITED':
     case 'RATE_LIMITED':
     case 'TOO_MANY_REQUESTS':
