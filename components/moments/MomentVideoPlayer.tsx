@@ -57,6 +57,7 @@ export interface MomentVideoPlayerProps {
   style?: StyleProp<ViewStyle>;
   onRetry?: () => void;
   onExpand?: () => void;
+  onResolveUrl?: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
 }
 
 function formatDuration(sec?: number): string {
@@ -70,7 +71,7 @@ function formatDuration(sec?: number): string {
 interface NativeVideoSurfaceProps {
   videoModule: ExpoVideoModule;
   uri: string;
-  thumbnailUri?: string;
+  thumbnailSource?: { uri: string; headers?: Record<string, string> };
   autoPlay: boolean;
   isActive: boolean;
   durationSec?: number;
@@ -81,7 +82,7 @@ interface NativeVideoSurfaceProps {
 function NativeVideoSurface({
   videoModule,
   uri,
-  thumbnailUri,
+  thumbnailSource,
   autoPlay,
   isActive,
   durationSec,
@@ -156,9 +157,9 @@ function NativeVideoSurface({
         nativeControls={false}
         playsInline
       />
-      {thumbnailUri && (isBuffering || !hasStarted) && (
+      {thumbnailSource && (isBuffering || !hasStarted) && (
         <Image
-          source={{ uri: thumbnailUri }}
+          source={thumbnailSource}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           pointerEvents="none"
@@ -245,17 +246,82 @@ export function MomentVideoPlayer({
   style,
   onRetry,
   onExpand,
+  onResolveUrl,
 }: MomentVideoPlayerProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const [nativeError, setNativeError] = useState(false);
   const [attemptKey, setAttemptKey] = useState(0);
+  const [resolvedUri, setResolvedUri] = useState<string | null>(media.uri || null);
+  const [isResolvingUrl, setIsResolvingUrl] = useState(false);
+  const [resolveFailed, setResolveFailed] = useState(false);
+  const [playAfterResolve, setPlayAfterResolve] = useState(false);
+
+  const isServerVideo = Boolean(media.isServerBacked && media.attachmentId && onResolveUrl);
+  const attachmentId = media.attachmentId;
+  const effectiveUri = resolvedUri || media.uri || null;
+  const thumbnailSource = media.thumbnailUri
+    ? {
+        uri: media.thumbnailUri,
+        ...(media.thumbnailHeaders ? { headers: media.thumbnailHeaders } : {}),
+      }
+    : undefined;
+
+  useEffect(() => {
+    if (!isServerVideo || !attachmentId || !onResolveUrl || !autoPlay || effectiveUri) {
+      return;
+    }
+    let active = true;
+    void onResolveUrl(attachmentId, false).then((url) => {
+      if (!active) return;
+      if (url) {
+        setResolvedUri(url);
+        setPlayAfterResolve(true);
+        setResolveFailed(false);
+      } else {
+        setResolveFailed(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isServerVideo, attachmentId, onResolveUrl, autoPlay, effectiveUri]);
+
+  const handleLoadAndPlay = useSinglePress(async () => {
+    if (!attachmentId || !onResolveUrl) return;
+    setResolveFailed(false);
+    setNativeError(false);
+    setIsResolvingUrl(true);
+    const url = await onResolveUrl(attachmentId, false);
+    setIsResolvingUrl(false);
+    if (url) {
+      setResolvedUri(url);
+      setPlayAfterResolve(true);
+    } else {
+      setResolveFailed(true);
+    }
+  }, 400);
 
   const videoModule = getExpoVideoModule();
-  const hasPlaybackError = Boolean(media.playbackError || nativeError);
+  const hasPlaybackError = Boolean(media.playbackError || nativeError || resolveFailed);
+  const shouldAutoPlay = autoPlay || playAfterResolve;
 
-  const handleRetryPress = useSinglePress(() => {
+  const handleRetryPress = useSinglePress(async () => {
     setNativeError(false);
+    setResolveFailed(false);
+    if (isServerVideo && attachmentId && onResolveUrl) {
+      setIsResolvingUrl(true);
+      const url = await onResolveUrl(attachmentId, true);
+      setIsResolvingUrl(false);
+      if (url) {
+        setResolvedUri(url);
+        setPlayAfterResolve(true);
+        setAttemptKey((k) => k + 1);
+      } else {
+        setResolveFailed(true);
+      }
+      return;
+    }
     setAttemptKey((k) => k + 1);
     onRetry?.();
   }, 450);
@@ -275,12 +341,8 @@ export function MomentVideoPlayer({
     >
       {media.uploadStatus === 'processing' ? (
         <View style={styles.stateOverlay}>
-          {media.thumbnailUri && (
-            <Image
-              source={{ uri: media.thumbnailUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
+          {thumbnailSource && (
+            <Image source={thumbnailSource} style={StyleSheet.absoluteFill} contentFit="cover" />
           )}
           <View style={[styles.scrim, { backgroundColor: 'rgba(15, 23, 42, 0.72)' }]}>
             <ActivityIndicator size="large" color="#ffffff" />
@@ -290,12 +352,8 @@ export function MomentVideoPlayer({
         </View>
       ) : media.uploadStatus === 'failed' || hasPlaybackError ? (
         <View style={styles.stateOverlay}>
-          {media.thumbnailUri && (
-            <Image
-              source={{ uri: media.thumbnailUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
+          {thumbnailSource && (
+            <Image source={thumbnailSource} style={StyleSheet.absoluteFill} contentFit="cover" />
           )}
           <View style={[styles.scrim, { backgroundColor: 'rgba(15, 23, 42, 0.8)' }]}>
             <AlertTriangle size={28} color={colors.danger} />
@@ -309,7 +367,7 @@ export function MomentVideoPlayer({
                 ? t('moments.video.upload_failed_desc')
                 : t('moments.video.playback_error_desc')}
             </Text>
-            {onRetry && (
+            {(onRetry || isServerVideo) && (
               <TouchableOpacity
                 style={[styles.retryBtn, { backgroundColor: colors.primary }]}
                 onPress={handleRetryPress}
@@ -321,13 +379,51 @@ export function MomentVideoPlayer({
             )}
           </View>
         </View>
-      ) : videoModule ? (
+      ) : !effectiveUri && isServerVideo ? (
+        <View style={styles.stateOverlay}>
+          {thumbnailSource && (
+            <Image source={thumbnailSource} style={StyleSheet.absoluteFill} contentFit="cover" />
+          )}
+          <TouchableOpacity
+            style={styles.centerTapArea}
+            activeOpacity={0.85}
+            disabled={isResolvingUrl || autoPlay}
+            onPress={handleLoadAndPlay}
+            accessibilityLabel={t('moments.video.play_label')}
+          >
+            {isResolvingUrl || autoPlay ? (
+              <View style={styles.centerPill}>
+                <ActivityIndicator size="small" color="#ffffff" />
+              </View>
+            ) : (
+              <View style={styles.playCircle}>
+                <Play size={24} color="#ffffff" fill="#ffffff" />
+              </View>
+            )}
+          </TouchableOpacity>
+          <View style={styles.controlsOverlay}>
+            <View style={styles.durationPill}>
+              <Film size={12} color="#ffffff" />
+              <Text style={styles.durationText}>{formatDuration(media.durationSec)}</Text>
+            </View>
+            {onExpand && (
+              <TouchableOpacity
+                style={[styles.iconControlBtn, { borderColor: colors.border }]}
+                onPress={onExpand}
+                accessibilityLabel={t('moments.video.fullscreen_label')}
+              >
+                <Maximize2 size={15} color="#ffffff" />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      ) : videoModule && effectiveUri ? (
         <NativeVideoSurface
-          key={`${media.id}_${attemptKey}`}
+          key={`${media.id}_${attemptKey}_${effectiveUri}`}
           videoModule={videoModule}
-          uri={media.uri}
-          thumbnailUri={media.thumbnailUri}
-          autoPlay={autoPlay}
+          uri={effectiveUri}
+          thumbnailSource={thumbnailSource}
+          autoPlay={shouldAutoPlay}
           isActive={isActive}
           durationSec={media.durationSec}
           onExpand={onExpand}
@@ -335,12 +431,8 @@ export function MomentVideoPlayer({
         />
       ) : (
         <View style={styles.stateOverlay}>
-          {media.thumbnailUri && (
-            <Image
-              source={{ uri: media.thumbnailUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-            />
+          {thumbnailSource && (
+            <Image source={thumbnailSource} style={StyleSheet.absoluteFill} contentFit="cover" />
           )}
           <View style={[styles.scrim, { backgroundColor: 'rgba(15, 23, 42, 0.65)' }]}>
             <Film size={28} color="#ffffff" />

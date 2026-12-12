@@ -1,9 +1,26 @@
+import type { MomentCapabilitiesResponse } from '@/types/api';
+
+export type MomentCapabilities = MomentCapabilitiesResponse;
+
 export const PROTOTYPE_MOMENT_LIMITS = {
-  maxFiles: 6,
+  maxFiles: 5,
   maxImageSizeBytes: 10 * 1024 * 1024,
-  maxVideoSizeBytes: 50 * 1024 * 1024,
+  maxVideoSizeBytes: 20 * 1024 * 1024,
+  maxTotalSizeBytes: 50 * 1024 * 1024,
   maxVideoDurationSec: 60,
 } as const;
+
+export const DEFAULT_MOMENT_CAPABILITIES: MomentCapabilities = {
+  maxAttachments: PROTOTYPE_MOMENT_LIMITS.maxFiles,
+  maxPhotoBytes: PROTOTYPE_MOMENT_LIMITS.maxImageSizeBytes,
+  maxVideoBytes: PROTOTYPE_MOMENT_LIMITS.maxVideoSizeBytes,
+  maxTotalBytes: PROTOTYPE_MOMENT_LIMITS.maxTotalSizeBytes,
+  maxVideoDurationSeconds: PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec,
+  videoEnabled: false,
+  supportedPhotoTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  supportedVideoTypes: ['video/mp4', 'video/webm'],
+  mediaUrlTtlSeconds: 300,
+};
 
 export type MomentMediaKind = 'image' | 'video';
 
@@ -18,14 +35,21 @@ export type MomentMediaErrorCode =
   | 'upload_failed'
   | 'processing_failed'
   | 'file_too_large'
+  | 'total_size_exceeded'
   | 'duration_exceeded'
+  | 'video_disabled'
   | 'unsupported_format';
 
 export interface MomentMediaItem {
   id: string;
+  attachmentId?: string;
   kind: MomentMediaKind;
   uri: string;
   thumbnailUri?: string;
+  thumbnailHeaders?: Record<string, string>;
+  thumbnailAvailable?: boolean;
+  urlExpiresAt?: string;
+  isServerBacked?: boolean;
   fileName: string;
   mimeType?: string;
   sizeBytes: number;

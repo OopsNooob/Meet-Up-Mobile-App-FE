@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useSocket, type SocketEvent } from '@/hooks/useSocket';
 import { selectIsLoggedIn, useAuthStore } from '@/store/useAuthStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { selectInvitations, selectRespondableInvitationCount, useMeetupStore } from '@/store/useMeetupStore';
 import { asyncFromData, type AsyncState } from '@/types/async';
 import type { MeetupDetail } from '@/types/meetup';
@@ -37,6 +38,16 @@ const COALESCE_MS = 400;
 
 type MeetupEventPayload = { meetupId?: string; userId?: string; inviteeIds?: string[] } | null;
 
+const normalizeId = (value?: string | null) => (value ?? '').trim().toLowerCase();
+
+const hasSelfLeft = (meetupId: string) => {
+  const target = normalizeId(meetupId);
+  if (!target) return false;
+  return useMeetupMembershipStore
+    .getState()
+    .selfLeftMeetupIds.some((id) => normalizeId(id) === target);
+};
+
 export function useMeetupInvitationsSync() {
   const isLoggedIn = useAuthStore(selectIsLoggedIn);
   const { status, on, off } = useSocket();
@@ -66,26 +77,39 @@ export function useMeetupInvitationsSync() {
       listTimer = setTimeout(() => void store().loadInvitations(), COALESCE_MS);
     };
     const scheduleDetail = (meetupId: string) => {
+      if (hasSelfLeft(meetupId)) return;
       const existing = detailTimers.get(meetupId);
       if (existing) clearTimeout(existing);
       detailTimers.set(
         meetupId,
         setTimeout(() => {
           detailTimers.delete(meetupId);
-          void store().refreshDetail(meetupId);
+          if (!hasSelfLeft(meetupId)) {
+            void store().refreshDetail(meetupId);
+          }
         }, COALESCE_MS),
       );
     };
     const myId = () => useAuthStore.getState().user?.id;
-    const isListed = (meetupId?: string) => !!meetupId && store().invitationIds.includes(meetupId);
+    const isListed = (meetupId?: string) => {
+      const target = normalizeId(meetupId);
+      if (!target || hasSelfLeft(target)) return false;
+      return store().invitationIds.some((id) => normalizeId(id) === target);
+    };
 
     const onCreated = (payload: MeetupEventPayload) => {
       const me = myId();
-      if (me && payload?.inviteeIds?.includes(me)) scheduleList();
+      if (me && payload?.inviteeIds?.some((id) => normalizeId(id) === normalizeId(me))) {
+        scheduleList();
+      }
     };
     const onMember = (payload: MeetupEventPayload) => {
-      if (payload?.userId && payload.userId === myId()) scheduleList();
-      else if (isListed(payload?.meetupId)) scheduleDetail(payload!.meetupId!);
+      const me = myId();
+      if (payload?.userId && me && normalizeId(payload.userId) === normalizeId(me)) {
+        scheduleList();
+      } else if (isListed(payload?.meetupId)) {
+        scheduleDetail(payload!.meetupId!);
+      }
     };
     const onLifecycle = (payload: MeetupEventPayload) => {
       if (isListed(payload?.meetupId)) scheduleDetail(payload!.meetupId!);

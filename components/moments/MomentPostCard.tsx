@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   StyleSheet,
   Text,
@@ -20,6 +21,7 @@ import {
   Lock,
   MessageCircle,
   MoreHorizontal,
+  RefreshCw,
   Share2,
   Sparkles,
   Trash2,
@@ -48,6 +50,104 @@ export interface MomentPostCardProps {
   onShare?: (post: MomentPost) => void;
   /** FE-34: chỉ truyền khi người xem là tác giả → hiện menu Xóa bài */
   onDelete?: (post: MomentPost) => void;
+  /** Phase 9.7–9.9: resolve signed 5-minute Cloudinary media URL for server attachments */
+  onResolveMediaUrl?: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
+}
+
+function ServerPhotoFrame({
+  media,
+  shouldLoad,
+  onResolveMediaUrl,
+  onPress,
+}: {
+  media: MomentMediaItem;
+  shouldLoad: boolean;
+  onResolveMediaUrl: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
+  onPress: (resolvedMedia: MomentMediaItem) => void;
+}) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const [resolvedUri, setResolvedUri] = useState<string | null>(media.uri || null);
+  const [failed, setFailed] = useState(false);
+
+  const activeUri = resolvedUri || media.uri || null;
+  const attachmentId = media.attachmentId;
+
+  useEffect(() => {
+    if (!shouldLoad || !attachmentId || activeUri || failed) return;
+    let active = true;
+    void onResolveMediaUrl(attachmentId, false).then((url) => {
+      if (!active) return;
+      if (url) {
+        setResolvedUri(url);
+        setFailed(false);
+      } else {
+        setFailed(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [shouldLoad, attachmentId, activeUri, failed, onResolveMediaUrl]);
+
+  const handleRetry = useSinglePress(async () => {
+    if (!attachmentId) return;
+    setFailed(false);
+    const url = await onResolveMediaUrl(attachmentId, true);
+    if (url) {
+      setResolvedUri(url);
+    } else {
+      setFailed(true);
+    }
+  }, 450);
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.92}
+      disabled={!activeUri || failed}
+      style={[
+        styles.imageFrame,
+        {
+          backgroundColor: colors.surfaceAlt,
+          borderColor: colors.border,
+        },
+      ]}
+      onPress={() => onPress(activeUri ? { ...media, uri: activeUri } : media)}
+    >
+      {activeUri && !failed ? (
+        <Image
+          source={{ uri: activeUri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          onError={() => setFailed(true)}
+        />
+      ) : failed ? (
+        <View style={styles.photoFallback}>
+          <AlertTriangle size={24} color={colors.warning} />
+          <Text style={[styles.photoFallbackText, { color: colors.subtext }]}>
+            {t('moments.card.photo_load_error')}
+          </Text>
+          <TouchableOpacity
+            style={[styles.photoRetryBtn, { backgroundColor: colors.primary }]}
+            onPress={handleRetry}
+          >
+            <RefreshCw size={13} color={colors.onPrimary} />
+            <Text style={[styles.photoRetryText, { color: colors.onPrimary }]}>
+              {t('common.retry')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.photoFallback}>
+          <ActivityIndicator size="small" color={colors.primary} />
+        </View>
+      )}
+      <View style={styles.photoKindPill}>
+        <ImageIcon size={12} color="#ffffff" />
+        <Text style={styles.photoKindText}>{t('moments.card.photo_tag')}</Text>
+      </View>
+    </TouchableOpacity>
+  );
 }
 
 export function MomentPostCard({
@@ -61,6 +161,7 @@ export function MomentPostCard({
   onPressComments,
   onShare,
   onDelete,
+  onResolveMediaUrl,
 }: MomentPostCardProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
@@ -81,6 +182,8 @@ export function MomentPostCard({
   };
 
   const handleLike = useSinglePress(() => onToggleLike(post.id), 250);
+  const handlePressComments = useSinglePress(() => onPressComments?.(post), 450);
+  const handleShare = useSinglePress(() => onShare?.(post), 450);
   const createdTimeLabel = formatMeetupTime(new Date(post.createdAt), i18n.language);
 
   const activeMedia = post.media[activeSlideIndex] ?? post.media[0];
@@ -186,6 +289,14 @@ export function MomentPostCard({
                     borderRadius={radius.xl}
                     onRetry={() => onRetryMedia(post.id, item.id)}
                     onExpand={() => onOpenMedia(post, item)}
+                    onResolveUrl={onResolveMediaUrl}
+                  />
+                ) : item.isServerBacked && item.attachmentId && onResolveMediaUrl ? (
+                  <ServerPhotoFrame
+                    media={item}
+                    shouldLoad={Math.abs(index - activeSlideIndex) <= 1}
+                    onResolveMediaUrl={onResolveMediaUrl}
+                    onPress={(resolvedItem) => onOpenMedia(post, resolvedItem)}
                   />
                 ) : (
                   <TouchableOpacity
@@ -306,7 +417,7 @@ export function MomentPostCard({
 
         <TouchableOpacity
           disabled={!onPressComments}
-          onPress={() => onPressComments?.(post)}
+          onPress={handlePressComments}
           accessibilityRole="button"
           accessibilityLabel={t('moments.post.comments_label', { count: post.commentCount })}
           style={[
@@ -322,7 +433,7 @@ export function MomentPostCard({
 
         {onShare && (
           <TouchableOpacity
-            onPress={() => onShare(post)}
+            onPress={handleShare}
             accessibilityRole="button"
             accessibilityLabel={t('moments.post.share')}
             style={[
@@ -482,6 +593,34 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
+  },
+  photoFallback: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+    gap: spacing.xs,
+  },
+  photoFallbackText: {
+    fontSize: fontSize.sm,
+    textAlign: 'center',
+  },
+  photoRetryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    minHeight: 36,
+    borderRadius: radius.pill,
+    marginTop: spacing.xs,
+  },
+  photoRetryText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.bold,
   },
   navBtn: {
     position: 'absolute',

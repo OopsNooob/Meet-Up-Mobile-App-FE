@@ -6,15 +6,22 @@ import { Film, Images, Info, Plus, Sparkles, X } from 'lucide-react-native';
 import { Button, InlineAlert, useToast } from '@/components/common';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
-import { PROTOTYPE_MOMENT_LIMITS, type MomentMediaItem } from '@/types/moments';
+import {
+  DEFAULT_MOMENT_CAPABILITIES,
+  type MomentCapabilities,
+  type MomentMediaItem,
+} from '@/types/moments';
 
 export interface MixedMediaPickerProps {
   items: MomentMediaItem[];
   validationErrorKey: string | null;
   disabled?: boolean;
+  capabilities?: MomentCapabilities;
+  showSampleButton?: boolean;
   onAddAssets: (items: MomentMediaItem[]) => { addedCount: number; rejectedKey: string | null };
-  onAddSampleMixed: () => { addedCount: number; rejectedKey: string | null };
+  onAddSampleMixed?: () => { addedCount: number; rejectedKey: string | null };
   onRemoveAsset: (mediaId: string) => void;
   onClearValidationError: () => void;
 }
@@ -29,6 +36,8 @@ export function MixedMediaPicker({
   items,
   validationErrorKey,
   disabled = false,
+  capabilities,
+  showSampleButton = USE_MOCK_API,
   onAddAssets,
   onAddSampleMixed,
   onRemoveAsset,
@@ -38,15 +47,27 @@ export function MixedMediaPicker({
   const { colors } = useTheme();
   const toast = useToast();
 
-  const remainingSlots = Math.max(0, PROTOTYPE_MOMENT_LIMITS.maxFiles - items.length);
+  const caps = capabilities ?? DEFAULT_MOMENT_CAPABILITIES;
+  const videoEnabled = capabilities ? capabilities.videoEnabled : USE_MOCK_API;
+  const maxFiles = caps.maxAttachments;
+  const maxVideoSec = caps.maxVideoDurationSeconds;
+  const maxPhotoMb = Math.round(caps.maxPhotoBytes / (1024 * 1024));
+  const maxVideoMb = Math.round(caps.maxVideoBytes / (1024 * 1024));
+  const maxTotalMb = Math.round(caps.maxTotalBytes / (1024 * 1024));
+  const remainingSlots = Math.max(0, maxFiles - items.length);
+
+  const errorTranslationParams = {
+    max: maxFiles,
+    maxSec: maxVideoSec,
+    maxPhotoMb,
+    maxVideoMb,
+    maxTotalMb,
+  };
 
   const handlePickLibrary = useSinglePress(async () => {
     onClearValidationError();
     if (remainingSlots <= 0) {
-      toast.show(
-        t('moments.errors.max_files', { max: PROTOTYPE_MOMENT_LIMITS.maxFiles }),
-        { tone: 'warning' }
-      );
+      toast.show(t('moments.errors.max_files', errorTranslationParams), { tone: 'warning' });
       return;
     }
 
@@ -57,11 +78,11 @@ export function MixedMediaPicker({
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'],
+      mediaTypes: videoEnabled ? ['images', 'videos'] : ['images'],
       allowsMultipleSelection: true,
       selectionLimit: remainingSlots,
       quality: 0.85,
-      videoMaxDuration: PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec,
+      ...(videoEnabled ? { videoMaxDuration: maxVideoSec } : {}),
     });
 
     if (result.canceled || !result.assets?.length) return;
@@ -72,6 +93,11 @@ export function MixedMediaPicker({
         isVideo && typeof asset.duration === 'number'
           ? Math.round(asset.duration > 1000 ? asset.duration / 1000 : asset.duration)
           : undefined;
+      const rawMime = asset.mimeType?.trim().toLowerCase();
+      const mimeType =
+        rawMime === 'image/jpg'
+          ? 'image/jpeg'
+          : rawMime ?? (isVideo ? 'video/mp4' : 'image/jpeg');
 
       return {
         id: `picked_${Date.now()}_${idx}`,
@@ -81,7 +107,7 @@ export function MixedMediaPicker({
         fileName:
           asset.fileName ??
           `${isVideo ? 'video' : 'photo'}_${Date.now()}_${idx}.${isVideo ? 'mp4' : 'jpg'}`,
-        mimeType: asset.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg'),
+        mimeType,
         sizeBytes: asset.fileSize ?? (isVideo ? 5_000_000 : 1_500_000),
         durationSec,
         uploadStatus: 'queued',
@@ -91,65 +117,63 @@ export function MixedMediaPicker({
 
     const outcome = onAddAssets(mapped);
     if (outcome.rejectedKey) {
-      toast.show(
-        t(outcome.rejectedKey, {
-          max: PROTOTYPE_MOMENT_LIMITS.maxFiles,
-          maxSec: PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec,
-        }),
-        { tone: 'warning' }
-      );
+      toast.show(t(outcome.rejectedKey, errorTranslationParams), { tone: 'warning' });
     }
   }, 500);
 
   const handleAddSample = useSinglePress(() => {
+    if (!onAddSampleMixed) return;
     onClearValidationError();
     const outcome = onAddSampleMixed();
     if (outcome.rejectedKey) {
-      toast.show(
-        t(outcome.rejectedKey, {
-          max: PROTOTYPE_MOMENT_LIMITS.maxFiles,
-          maxSec: PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec,
-        }),
-        { tone: 'warning' }
-      );
+      toast.show(t(outcome.rejectedKey, errorTranslationParams), { tone: 'warning' });
     }
   }, 400);
 
   return (
     <View style={styles.container}>
+      {capabilities && !capabilities.videoEnabled && (
+        <InlineAlert
+          tone="info"
+          title={t('moments.picker.video_disabled_notice')}
+        />
+      )}
+
       <View style={styles.actionsRow}>
         <Button
           size="sm"
           variant="secondary"
           icon={Images}
-          label={t('moments.picker.pick_mixed_btn', {
-            count: items.length,
-            max: PROTOTYPE_MOMENT_LIMITS.maxFiles,
-          })}
+          label={t(
+            videoEnabled ? 'moments.picker.pick_mixed_btn' : 'moments.picker.pick_photos_btn',
+            {
+              count: items.length,
+              max: maxFiles,
+            }
+          )}
           disabled={disabled || remainingSlots === 0}
           onPress={handlePickLibrary}
           style={styles.flexBtn}
           testID="moments-pick-mixed-btn"
         />
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={Sparkles}
-          label={t('moments.picker.add_sample_btn')}
-          disabled={disabled || remainingSlots === 0}
-          onPress={handleAddSample}
-          style={styles.sampleBtn}
-          testID="moments-add-sample-btn"
-        />
+        {showSampleButton && onAddSampleMixed && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={Sparkles}
+            label={t('moments.picker.add_sample_btn')}
+            disabled={disabled || remainingSlots === 0}
+            onPress={handleAddSample}
+            style={styles.sampleBtn}
+            testID="moments-add-sample-btn"
+          />
+        )}
       </View>
 
       {validationErrorKey && (
         <InlineAlert
           tone="warning"
-          title={t(validationErrorKey, {
-            max: PROTOTYPE_MOMENT_LIMITS.maxFiles,
-            maxSec: PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec,
-          })}
+          title={t(validationErrorKey, errorTranslationParams)}
         />
       )}
 
@@ -212,10 +236,23 @@ export function MixedMediaPicker({
       <View style={styles.limitsRow}>
         <Info size={12} color={colors.placeholder} />
         <Text style={[styles.limitsText, { color: colors.placeholder }]}>
-          {t('moments.picker.prototype_limits_note', {
-            maxFiles: PROTOTYPE_MOMENT_LIMITS.maxFiles,
-            maxVideoSec: PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec,
-          })}
+          {capabilities
+            ? t(
+                videoEnabled
+                  ? 'moments.picker.server_limits_note'
+                  : 'moments.picker.server_limits_photos_only_note',
+                {
+                  maxFiles,
+                  maxPhotoMb,
+                  maxVideoMb,
+                  maxTotalMb,
+                  maxVideoSec,
+                }
+              )
+            : t('moments.picker.prototype_limits_note', {
+                maxFiles,
+                maxVideoSec,
+              })}
         </Text>
       </View>
     </View>
