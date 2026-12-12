@@ -1,14 +1,79 @@
 import { create } from 'zustand';
+import type { ApiError } from '@/services/apiClient';
+import {
+  mapMomentPostResponseToUi,
+  momentsService,
+  toMomentUploadFiles,
+  visibilityToAudience,
+} from '@/services/momentsService';
 import { onLogout } from '@/store/useAuthStore';
 import {
+  DEFAULT_MOMENT_CAPABILITIES,
   PROTOTYPE_MOMENT_LIMITS,
   type MomentAlbumStatus,
+  type MomentCapabilities,
   type MomentComment,
   type MomentMediaItem,
   type MomentPost,
   type MomentPostAccess,
   type MomentVisibility,
 } from '@/types/moments';
+import { normalizeApiError } from '@/utils/apiError';
+import { generateUuidV4 } from '@/utils/uuid';
+
+const inFlightUrlRequests = new Map<string, Promise<string | null>>();
+
+function dedupeMomentPosts(list: MomentPost[]): MomentPost[] {
+  const seen = new Set<string>();
+  const out: MomentPost[] = [];
+  for (const item of list) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+function patchPostById(
+  map: Record<string, MomentPost[]>,
+  meetupId: string,
+  postId: string,
+  updater: (post: MomentPost) => MomentPost
+): Record<string, MomentPost[]> {
+  const existing = map[meetupId];
+  if (!existing) return map;
+  return {
+    ...map,
+    [meetupId]: existing.map((post) => (post.id === postId ? updater(post) : post)),
+  };
+}
+
+function patchAttachmentAcrossMeetups(
+  map: Record<string, MomentPost[]>,
+  attachmentId: string,
+  updater: (att: MomentMediaItem) => MomentMediaItem
+): Record<string, MomentPost[]> {
+  let changed = false;
+  const next: Record<string, MomentPost[]> = {};
+  for (const [meetupId, posts] of Object.entries(map)) {
+    let postsChanged = false;
+    const updatedPosts = posts.map((post) => {
+      if (!post.media.some((m) => m.attachmentId === attachmentId || m.id === attachmentId)) {
+        return post;
+      }
+      postsChanged = true;
+      changed = true;
+      return {
+        ...post,
+        media: post.media.map((m) =>
+          m.attachmentId === attachmentId || m.id === attachmentId ? updater(m) : m
+        ),
+      };
+    });
+    next[meetupId] = postsChanged ? updatedPosts : posts;
+  }
+  return changed ? next : map;
+}
 
 const SAMPLE_VIDEO_PRIMARY =
   'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
@@ -295,7 +360,10 @@ interface MomentsMediaStoreState {
 
   ensureFeedLoaded: (meetupId: string) => void;
   refreshFeed: (meetupId: string) => Promise<void>;
-  addDraftAssets: (items: MomentMediaItem[]) => { addedCount: number; rejectedKey: string | null };
+  addDraftAssets: (
+    items: MomentMediaItem[],
+    options?: { respectCapabilities?: boolean }
+  ) => { addedCount: number; rejectedKey: string | null };
   addSampleMixedDraft: () => { addedCount: number; rejectedKey: string | null };
   removeDraftAsset: (mediaId: string) => void;
   clearDraftValidationError: () => void;
@@ -314,6 +382,28 @@ interface MomentsMediaStoreState {
   markPostMediaReady: (meetupId: string, postId: string, mediaId: string) => void;
   togglePlaybackError: (meetupId: string, postId: string, mediaId: string) => void;
   toggleLike: (meetupId: string, postId: string) => void;
+
+  // ─── Server-backed Moments state & actions (Phase 9.7–9.9) ───
+  capabilities: MomentCapabilities;
+  capabilitiesStatus: 'idle' | 'loading' | 'ready' | 'error';
+  serverPostsByMeetupId: Record<string, MomentPost[]>;
+  serverCursorByMeetupId: Record<string, string | null>;
+  serverHasMoreByMeetupId: Record<string, boolean>;
+  serverAlbumStatusByMeetupId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  serverAlbumErrorByMeetupId: Record<string, ApiError | null>;
+  serverLoadingMoreByMeetupId: Record<string, boolean>;
+  serverLoadMoreErrorByMeetupId: Record<string, ApiError | null>;
+  attachmentUrlCache: Record<string, { url: string; expiresAtMs: number }>;
+  draftClientRequestId: string | null;
+  serverUploadProgress: number;
+  serverPublishError: ApiError | null;
+
+  loadCapabilities: (force?: boolean) => Promise<MomentCapabilities>;
+  loadServerAlbum: (meetupId: string) => Promise<void>;
+  loadMoreServerAlbum: (meetupId: string) => Promise<void>;
+  resolveAttachmentUrl: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
+  publishServerDraft: (meetupId: string) => Promise<{ ok: boolean; error?: ApiError }>;
+  toggleServerLike: (meetupId: string, postId: string) => Promise<void>;
 
   // ─── FE-34: Album riêng ───
   loadAlbum: (meetupId: string) => Promise<void>;
@@ -359,6 +449,20 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
   isPublishing: false,
   simulationFlags: DEFAULT_FLAGS,
 
+  capabilities: DEFAULT_MOMENT_CAPABILITIES,
+  capabilitiesStatus: 'idle',
+  serverPostsByMeetupId: {},
+  serverCursorByMeetupId: {},
+  serverHasMoreByMeetupId: {},
+  serverAlbumStatusByMeetupId: {},
+  serverAlbumErrorByMeetupId: {},
+  serverLoadingMoreByMeetupId: {},
+  serverLoadMoreErrorByMeetupId: {},
+  attachmentUrlCache: {},
+  draftClientRequestId: null,
+  serverUploadProgress: 0,
+  serverPublishError: null,
+
   ensureFeedLoaded: (meetupId) => {
     if (get().postsByMeetupId[meetupId]) return;
     set((state) => ({
@@ -391,44 +495,69 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     });
   },
 
-  addDraftAssets: (items) => {
+  addDraftAssets: (items, options) => {
     const current = get().draftMedia;
+    const caps = options?.respectCapabilities ? get().capabilities : null;
+    const maxFiles = caps ? caps.maxAttachments : PROTOTYPE_MOMENT_LIMITS.maxFiles;
+    const maxImageBytes = caps ? caps.maxPhotoBytes : PROTOTYPE_MOMENT_LIMITS.maxImageSizeBytes;
+    const maxVideoBytes = caps ? caps.maxVideoBytes : PROTOTYPE_MOMENT_LIMITS.maxVideoSizeBytes;
+    const maxVideoDurationSec = caps
+      ? caps.maxVideoDurationSeconds
+      : PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec;
+    const maxTotalBytes = caps ? caps.maxTotalBytes : PROTOTYPE_MOMENT_LIMITS.maxTotalSizeBytes;
+
+    const currentBytes = current.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
+    let addedBytes = 0;
     const valid: MomentMediaItem[] = [];
     let rejectedKey: string | null = null;
 
     for (const item of items) {
-      if (current.length + valid.length >= PROTOTYPE_MOMENT_LIMITS.maxFiles) {
+      if (current.length + valid.length >= maxFiles) {
         rejectedKey = 'moments.errors.max_files';
         break;
       }
-      if (
-        item.kind === 'image' &&
-        item.sizeBytes > PROTOTYPE_MOMENT_LIMITS.maxImageSizeBytes
-      ) {
+      if (item.kind === 'video' && caps && !caps.videoEnabled) {
+        rejectedKey = 'moments.errors.video_disabled';
+        continue;
+      }
+      if (caps && item.mimeType) {
+        const lowerMime = item.mimeType.trim().toLowerCase();
+        const normalizedMime = lowerMime === 'image/jpg' ? 'image/jpeg' : lowerMime;
+        const allowedList: readonly string[] =
+          item.kind === 'video' ? caps.supportedVideoTypes : caps.supportedPhotoTypes;
+        if (!allowedList.includes(normalizedMime)) {
+          rejectedKey = 'moments.errors.unsupported_format';
+          continue;
+        }
+      }
+      if (item.kind === 'image' && item.sizeBytes > maxImageBytes) {
         rejectedKey = 'moments.errors.image_too_large';
         continue;
       }
-      if (
-        item.kind === 'video' &&
-        item.sizeBytes > PROTOTYPE_MOMENT_LIMITS.maxVideoSizeBytes
-      ) {
+      if (item.kind === 'video' && item.sizeBytes > maxVideoBytes) {
         rejectedKey = 'moments.errors.video_too_large';
         continue;
       }
       if (
         item.kind === 'video' &&
         typeof item.durationSec === 'number' &&
-        item.durationSec > PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec
+        item.durationSec > maxVideoDurationSec
       ) {
         rejectedKey = 'moments.errors.duration_exceeded';
         continue;
       }
+      if (currentBytes + addedBytes + item.sizeBytes > maxTotalBytes) {
+        rejectedKey = 'moments.errors.total_size_exceeded';
+        continue;
+      }
+      addedBytes += item.sizeBytes;
       valid.push(item);
     }
 
     set((state) => ({
       draftMedia: [...state.draftMedia, ...valid],
       draftValidationErrorKey: rejectedKey,
+      ...(valid.length > 0 ? { draftClientRequestId: null, serverPublishError: null } : {}),
     }));
 
     return { addedCount: valid.length, rejectedKey };
@@ -468,13 +597,17 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     set((state) => ({
       draftMedia: state.draftMedia.filter((m) => m.id !== mediaId),
       draftValidationErrorKey: null,
+      draftClientRequestId: null,
+      serverPublishError: null,
     })),
 
   clearDraftValidationError: () => set({ draftValidationErrorKey: null }),
 
-  setDraftCaption: (draftCaption) => set({ draftCaption }),
+  setDraftCaption: (draftCaption) =>
+    set({ draftCaption, draftClientRequestId: null, serverPublishError: null }),
 
-  setDraftVisibility: (draftVisibility) => set({ draftVisibility }),
+  setDraftVisibility: (draftVisibility) =>
+    set({ draftVisibility, draftClientRequestId: null, serverPublishError: null }),
 
   setSimulationFlag: (key, value) =>
     set((state) => ({
@@ -795,7 +928,245 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
 
   devClearAlbum: (meetupId) => set((s) => ({ postsByMeetupId: { ...s.postsByMeetupId, [meetupId]: [] } })),
 
-  reset: () =>
+  loadCapabilities: async (force = false) => {
+    if (!force && get().capabilitiesStatus === 'ready') {
+      return get().capabilities;
+    }
+    set({ capabilitiesStatus: 'loading' });
+    try {
+      const caps = await momentsService.getCapabilities();
+      set({ capabilities: caps, capabilitiesStatus: 'ready' });
+      return caps;
+    } catch {
+      set({ capabilitiesStatus: 'error' });
+      return get().capabilities;
+    }
+  },
+
+  loadServerAlbum: async (meetupId) => {
+    set((s) => ({
+      serverAlbumStatusByMeetupId: { ...s.serverAlbumStatusByMeetupId, [meetupId]: 'loading' },
+      serverAlbumErrorByMeetupId: { ...s.serverAlbumErrorByMeetupId, [meetupId]: null },
+      serverLoadMoreErrorByMeetupId: { ...s.serverLoadMoreErrorByMeetupId, [meetupId]: null },
+    }));
+    try {
+      const page = await momentsService.listAlbum(meetupId, { limit: 20 });
+      const mapped = dedupeMomentPosts(page.items.map((item) => mapMomentPostResponseToUi(item, meetupId)));
+      set((s) => ({
+        serverPostsByMeetupId: { ...s.serverPostsByMeetupId, [meetupId]: mapped },
+        serverCursorByMeetupId: { ...s.serverCursorByMeetupId, [meetupId]: page.nextCursor },
+        serverHasMoreByMeetupId: {
+          ...s.serverHasMoreByMeetupId,
+          [meetupId]: Boolean(page.nextCursor),
+        },
+        serverAlbumStatusByMeetupId: { ...s.serverAlbumStatusByMeetupId, [meetupId]: 'ready' },
+      }));
+    } catch (err) {
+      const apiErr = normalizeApiError(err);
+      set((s) => ({
+        serverAlbumStatusByMeetupId: { ...s.serverAlbumStatusByMeetupId, [meetupId]: 'error' },
+        serverAlbumErrorByMeetupId: { ...s.serverAlbumErrorByMeetupId, [meetupId]: apiErr },
+      }));
+    }
+  },
+
+  loadMoreServerAlbum: async (meetupId) => {
+    const state = get();
+    const cursor = state.serverCursorByMeetupId[meetupId];
+    if (
+      state.serverLoadingMoreByMeetupId[meetupId] ||
+      !state.serverHasMoreByMeetupId[meetupId] ||
+      !cursor
+    ) {
+      return;
+    }
+    set((s) => ({
+      serverLoadingMoreByMeetupId: { ...s.serverLoadingMoreByMeetupId, [meetupId]: true },
+      serverLoadMoreErrorByMeetupId: { ...s.serverLoadMoreErrorByMeetupId, [meetupId]: null },
+    }));
+    try {
+      const page = await momentsService.listAlbum(meetupId, { cursor, limit: 20 });
+      const incoming = page.items.map((item) => mapMomentPostResponseToUi(item, meetupId));
+      set((s) => {
+        const merged = dedupeMomentPosts([...(s.serverPostsByMeetupId[meetupId] ?? []), ...incoming]);
+        return {
+          serverPostsByMeetupId: { ...s.serverPostsByMeetupId, [meetupId]: merged },
+          serverCursorByMeetupId: { ...s.serverCursorByMeetupId, [meetupId]: page.nextCursor },
+          serverHasMoreByMeetupId: {
+            ...s.serverHasMoreByMeetupId,
+            [meetupId]: Boolean(page.nextCursor),
+          },
+          serverLoadingMoreByMeetupId: { ...s.serverLoadingMoreByMeetupId, [meetupId]: false },
+        };
+      });
+    } catch (err) {
+      const apiErr = normalizeApiError(err);
+      set((s) => ({
+        serverLoadingMoreByMeetupId: { ...s.serverLoadingMoreByMeetupId, [meetupId]: false },
+        serverLoadMoreErrorByMeetupId: { ...s.serverLoadMoreErrorByMeetupId, [meetupId]: apiErr },
+      }));
+    }
+  },
+
+  resolveAttachmentUrl: async (attachmentId, forceRefresh = false) => {
+    const cached = get().attachmentUrlCache[attachmentId];
+    if (!forceRefresh && cached && cached.expiresAtMs - 30_000 > Date.now()) {
+      return cached.url;
+    }
+    const existingInFlight = inFlightUrlRequests.get(attachmentId);
+    if (existingInFlight) return existingInFlight;
+
+    const req = (async () => {
+      try {
+        const res = await momentsService.getAttachmentUrl(attachmentId);
+        const parsedExp = new Date(res.expiresAt).getTime();
+        const expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : Date.now() + 240_000;
+        set((s) => ({
+          attachmentUrlCache: {
+            ...s.attachmentUrlCache,
+            [attachmentId]: { url: res.url, expiresAtMs },
+          },
+          serverPostsByMeetupId: patchAttachmentAcrossMeetups(
+            s.serverPostsByMeetupId,
+            attachmentId,
+            (att) => ({
+              ...att,
+              uri: res.url,
+              urlExpiresAt: res.expiresAt,
+              playbackError: false,
+            })
+          ),
+        }));
+        return res.url;
+      } catch {
+        return null;
+      } finally {
+        inFlightUrlRequests.delete(attachmentId);
+      }
+    })();
+
+    inFlightUrlRequests.set(attachmentId, req);
+    return req;
+  },
+
+  publishServerDraft: async (meetupId) => {
+    const state = get();
+    const trimmedContent = state.draftCaption.trim();
+    if (state.isPublishing || (state.draftMedia.length === 0 && !trimmedContent)) {
+      return { ok: false };
+    }
+
+    const clientRequestId = state.draftClientRequestId ?? generateUuidV4();
+    const initialProgress = state.draftMedia.length > 0 ? 5 : 50;
+
+    set((s) => ({
+      isPublishing: true,
+      draftClientRequestId: clientRequestId,
+      serverPublishError: null,
+      serverUploadProgress: initialProgress,
+      draftMedia: s.draftMedia.map((m) => ({
+        ...m,
+        uploadStatus: 'uploading' as const,
+        uploadProgress: initialProgress,
+        errorCode: undefined,
+      })),
+    }));
+
+    try {
+      const files = state.draftMedia.length > 0 ? toMomentUploadFiles(state.draftMedia) : undefined;
+      const created = await momentsService.createMoment(
+        meetupId,
+        {
+          clientRequestId,
+          ...(trimmedContent ? { content: trimmedContent } : {}),
+          audience: visibilityToAudience(state.draftVisibility),
+          ...(files ? { files } : {}),
+        },
+        {
+          onUploadProgress: (pct) => {
+            set((s) => ({
+              serverUploadProgress: pct,
+              draftMedia: s.draftMedia.map((m) => ({
+                ...m,
+                uploadStatus: 'uploading' as const,
+                uploadProgress: pct,
+              })),
+            }));
+          },
+        }
+      );
+      const mapped = mapMomentPostResponseToUi(created, meetupId);
+      set((s) => ({
+        serverPostsByMeetupId: {
+          ...s.serverPostsByMeetupId,
+          [meetupId]: dedupeMomentPosts([mapped, ...(s.serverPostsByMeetupId[meetupId] ?? [])]),
+        },
+        draftMedia: [],
+        draftCaption: '',
+        draftValidationErrorKey: null,
+        draftClientRequestId: null,
+        serverPublishError: null,
+        serverUploadProgress: 0,
+        isPublishing: false,
+      }));
+      return { ok: true };
+    } catch (err) {
+      const error = normalizeApiError(err);
+      set((s) => ({
+        isPublishing: false,
+        serverPublishError: error,
+        serverUploadProgress: 0,
+        draftMedia: s.draftMedia.map((m) => ({
+          ...m,
+          uploadStatus: 'failed' as const,
+          uploadProgress: 0,
+          errorCode: 'upload_failed',
+        })),
+      }));
+      return { ok: false, error };
+    }
+  },
+
+  toggleServerLike: async (meetupId, postId) => {
+    const existing = (get().serverPostsByMeetupId[meetupId] ?? []).find((p) => p.id === postId);
+    if (!existing) return;
+    const prevLiked = existing.likedByMe;
+    const prevCount = existing.likeCount;
+    const nextLiked = !prevLiked;
+
+    set((s) => ({
+      serverPostsByMeetupId: patchPostById(s.serverPostsByMeetupId, meetupId, postId, (post) => ({
+        ...post,
+        likedByMe: nextLiked,
+        likeCount: Math.max(0, post.likeCount + (nextLiked ? 1 : -1)),
+      })),
+    }));
+
+    try {
+      const updated = nextLiked
+        ? await momentsService.likePost(postId)
+        : await momentsService.unlikePost(postId);
+      set((s) => ({
+        serverPostsByMeetupId: patchPostById(s.serverPostsByMeetupId, meetupId, postId, (post) => ({
+          ...post,
+          likedByMe: updated.likedByMe ?? nextLiked,
+          likeCount: updated.likeCount,
+          commentCount: updated.commentCount,
+        })),
+      }));
+    } catch {
+      set((s) => ({
+        serverPostsByMeetupId: patchPostById(s.serverPostsByMeetupId, meetupId, postId, (post) => ({
+          ...post,
+          likedByMe: prevLiked,
+          likeCount: prevCount,
+        })),
+      }));
+    }
+  },
+
+  reset: () => {
+    inFlightUrlRequests.clear();
     set({
       postsByMeetupId: {},
       albumStatusByMeetupId: {},
@@ -808,7 +1179,21 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
       draftValidationErrorKey: null,
       isPublishing: false,
       simulationFlags: DEFAULT_FLAGS,
-    }),
+      capabilities: DEFAULT_MOMENT_CAPABILITIES,
+      capabilitiesStatus: 'idle',
+      serverPostsByMeetupId: {},
+      serverCursorByMeetupId: {},
+      serverHasMoreByMeetupId: {},
+      serverAlbumStatusByMeetupId: {},
+      serverAlbumErrorByMeetupId: {},
+      serverLoadingMoreByMeetupId: {},
+      serverLoadMoreErrorByMeetupId: {},
+      attachmentUrlCache: {},
+      draftClientRequestId: null,
+      serverUploadProgress: 0,
+      serverPublishError: null,
+    });
+  },
 }));
 
 onLogout(() => useMomentsMediaStore.getState().reset());

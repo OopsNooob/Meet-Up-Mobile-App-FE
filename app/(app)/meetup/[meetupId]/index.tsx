@@ -47,7 +47,7 @@ import { useMeetupTimePoll, useNow } from '@/hooks/useMeetupTimePoll';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
-import type { ApiError } from '@/services/apiClient';
+import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -86,7 +86,7 @@ export default function MeetupDetailScreen() {
   const leftMemberIds = useMeetupMembershipStore(
     (s) => s.leftMemberIdsByMeetup[meetupId] ?? EMPTY_STRING_ARRAY
   );
-  const selfLeft = useMeetupMembershipStore((s) => s.selfLeftMeetupIds.includes(meetupId));
+  const selfLeftStore = useMeetupMembershipStore((s) => s.selfLeftMeetupIds.includes(meetupId));
   const leaveNotices = useMeetupMembershipStore(
     (s) => s.leaveNoticesByMeetup[meetupId] ?? EMPTY_LEAVE_NOTICES
   );
@@ -140,6 +140,12 @@ export default function MeetupDetailScreen() {
   }, [rawMeetup, scheduleOverride, leftMemberIds]);
 
   const { members, organizer } = useMeetupMembers(meetup);
+  const selfLeft =
+    selfLeftStore || (meetup ? getMyMember(meetup, myId)?.status === 'left' : false);
+  const membersRef = useRef(members);
+  useEffect(() => {
+    membersRef.current = members;
+  }, [members]);
 
   useEffect(() => {
     if (!meetup || meetup.status !== 'selected' || !myId) return;
@@ -154,22 +160,43 @@ export default function MeetupDetailScreen() {
     const handleMemberChanged = (payload: {
       meetupId?: string;
       userId?: string;
+      membershipStatus?: string;
       displayName?: string;
       status?: string;
       action?: string;
       changeType?: string;
     }) => {
-      if (payload?.meetupId && payload.meetupId !== meetupId) return;
-      if (
-        payload?.userId &&
-        (payload.status === 'left' || payload.action === 'left' || payload.changeType === 'left')
-      ) {
-        const displayName = payload.displayName ?? t('meetup.member_unknown');
-        applyMemberLeftRealtime(meetupId, payload.userId, displayName, true);
+      if (payload?.meetupId && payload.meetupId.toLowerCase() !== meetupId.toLowerCase()) return;
+      const nextStatus = (
+        payload?.membershipStatus ??
+        payload?.status ??
+        payload?.action ??
+        payload?.changeType
+      )?.toLowerCase();
+
+      if (payload?.userId && nextStatus === 'left') {
+        const isSelf = Boolean(myId && payload.userId.toLowerCase() === myId.toLowerCase());
+        if (isSelf) {
+          useMeetupMembershipStore.getState().markSelfLeftMeetup(meetupId);
+          void refresh();
+          return;
+        }
+        const matchedMember = membersRef.current.find(
+          (m) => m.member.userId.toLowerCase() === payload.userId?.toLowerCase()
+        );
+        const displayName =
+          payload.displayName ?? matchedMember?.user.name ?? t('meetup.member_unknown');
+        applyMemberLeftRealtime(meetupId, payload.userId, displayName, true, {
+          hideOnFriendMap: USE_MOCK_API,
+        });
         toast.show(t('meetup.leave_after_finalize.member_left_toast', { name: displayName }), {
           tone: 'info',
         });
+        void refresh();
+        return;
       }
+
+      void refresh();
     };
 
     on('MeetupMemberChanged', handleMemberChanged);
@@ -178,7 +205,7 @@ export default function MeetupDetailScreen() {
       off('MeetupMemberChanged');
       off('MeetupMemberChanged.v1');
     };
-  }, [meetupId, socketStatus, on, off, applyMemberLeftRealtime, toast, t]);
+  }, [meetupId, socketStatus, myId, on, off, applyMemberLeftRealtime, toast, t, refresh]);
 
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -299,12 +326,17 @@ export default function MeetupDetailScreen() {
       if (!meetup || !myId) {
         return { ok: false, errorMessageKey: 'meetup.leave_after_finalize.error_message' };
       }
-      return leaveAfterFinalize(meetup.id, myId, myName ?? t('fe2.common.you'), {
+      const res = await leaveAfterFinalize(meetup.id, myId, myName ?? t('fe2.common.you'), {
         simulateError,
         tryServerLeave: () => meetupService.leave(meetup.id),
+        hideOnFriendMap: USE_MOCK_API,
       });
+      if (res.ok) {
+        void refresh();
+      }
+      return res;
     },
-    [meetup, myId, myName, leaveAfterFinalize, t]
+    [meetup, myId, myName, leaveAfterFinalize, t, refresh]
   );
 
   const handleDismissLeaveNotice = useCallback(

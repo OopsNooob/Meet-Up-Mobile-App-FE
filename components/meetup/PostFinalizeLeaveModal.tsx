@@ -5,7 +5,9 @@ import { AlertTriangle, CheckCircle2, LogOut, MapPinOff, RefreshCw } from 'lucid
 import { Button, InlineAlert } from '@/components/common';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
+import { getApiErrorText } from '@/utils/apiError';
 
 export type PostFinalizeLeaveStep = 'confirm' | 'submitting' | 'error' | 'left';
 
@@ -17,6 +19,7 @@ export interface PostFinalizeLeaveModalProps {
   onSubmitLeave: (options: { simulateError: boolean }) => Promise<{
     ok: boolean;
     errorMessageKey?: string;
+    apiError?: ApiError;
   }>;
 }
 
@@ -35,6 +38,7 @@ function PostFinalizeLeaveBody({
   const { colors } = useTheme();
   const [step, setStep] = useState<PostFinalizeLeaveStep>('confirm');
   const [errorKey, setErrorKey] = useState<string>('meetup.leave_after_finalize.error_message');
+  const [errorApi, setErrorApi] = useState<ApiError | null>(null);
   const [simulateError, setSimulateError] = useState(false);
 
   const executeLeave = async (overrideSimError?: boolean) => {
@@ -42,12 +46,14 @@ function PostFinalizeLeaveBody({
     onBusyChange(true);
     try {
       const res = await onSubmitLeave({
-        simulateError: overrideSimError ?? simulateError,
+        simulateError: USE_MOCK_API ? (overrideSimError ?? simulateError) : false,
       });
       if (res.ok) {
+        setErrorApi(null);
         setStep('left');
         return;
       }
+      setErrorApi(res.apiError ?? null);
       setErrorKey(res.errorMessageKey ?? 'meetup.leave_after_finalize.error_message');
       setStep('error');
     } finally {
@@ -94,17 +100,19 @@ function PostFinalizeLeaveBody({
             message={t('meetup.leave_after_finalize.effect_bullets')}
           />
 
-          <View style={[styles.simRow, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.simText, { color: colors.subtext }]}>
-              {t('meetup.leave_after_finalize.sim_error_toggle')}
-            </Text>
-            <Switch
-              value={simulateError}
-              onValueChange={setSimulateError}
-              disabled={step === 'submitting'}
-              trackColor={{ false: colors.border, true: colors.danger }}
-            />
-          </View>
+          {USE_MOCK_API && (
+            <View style={[styles.simRow, { backgroundColor: colors.surfaceAlt }]}>
+              <Text style={[styles.simText, { color: colors.subtext }]}>
+                {t('meetup.leave_after_finalize.sim_error_toggle')}
+              </Text>
+              <Switch
+                value={simulateError}
+                onValueChange={setSimulateError}
+                disabled={step === 'submitting'}
+                trackColor={{ false: colors.border, true: colors.danger }}
+              />
+            </View>
+          )}
 
           <View style={styles.actions}>
             <Button
@@ -133,8 +141,12 @@ function PostFinalizeLeaveBody({
         <>
           <InlineAlert
             tone="danger"
-            title={t('meetup.leave_after_finalize.error_title')}
-            message={t(errorKey)}
+            title={
+              errorApi
+                ? getApiErrorText(t, errorApi).title
+                : t('meetup.leave_after_finalize.error_title')
+            }
+            message={errorApi ? getApiErrorText(t, errorApi).description : t(errorKey)}
           />
           <View style={styles.actions}>
             <Button

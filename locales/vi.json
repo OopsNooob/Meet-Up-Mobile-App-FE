@@ -791,6 +791,8 @@
       "role_former_member": "Đã rời nhóm",
       "former_member_banner": "Bạn đã rời cuộc hẹn này. Bạn chỉ xem được lịch sử tin nhắn trước thời điểm rời nhóm và không thể gửi tin nhắn mới.",
       "former_member_input_locked": "Không thể nhắn tin sau khi rời nhóm",
+      "read_only_banner": "Cuộc trò chuyện hiện đang ở chế độ chỉ đọc. Bạn chỉ có thể xem lại tin nhắn cũ và không thể gửi tin nhắn mới.",
+      "read_only_input_locked": "Cuộc trò chuyện đã khóa gửi tin nhắn",
       "location_shared_msg": "Tôi đang ở cách điểm hẹn khoảng 1.2 km, dự kiến 8 phút nữa tới nơi",
       "mock_msg_1": "Tụi mình gặp ở quán nào vậy?",
       "mock_msg_2": "The Coffee House ổn nè",
@@ -806,6 +808,8 @@
       "pinned_place_label": "Địa điểm đề xuất hàng đầu:",
       "pinned_finalized_label": "Địa điểm đã chốt:",
       "view_places_btn": "Xem quán",
+      "empty_title": "Chưa có tin nhắn nào",
+      "empty_desc": "Hãy gửi tin nhắn đầu tiên để trao đổi với cả nhóm về buổi hẹn.",
       "toggle_offline_btn": "Mạng: Trực tuyến",
       "toggle_online_btn": "Mạng: Ngoại tuyến"
     },
@@ -2006,14 +2010,19 @@
       "title": "Đăng khoảnh khắc mới",
       "caption_placeholder": "Viết cảm nghĩ ngắn cho khoảnh khắc này...",
       "publish_btn": "Đăng khoảnh khắc",
-      "publishing_btn": "Đang tải lên..."
+      "publishing_btn": "Đang tải lên...",
+      "retry_publish_btn": "Thử đăng lại"
     },
     "picker": {
       "pick_mixed_btn": "Chọn ảnh/video ({{count}}/{{max}})",
+      "pick_photos_btn": "Chọn ảnh ({{count}}/{{max}})",
       "add_sample_btn": "+ Thêm mẫu hỗn hợp",
       "permission_denied": "Cần quyền truy cập thư viện ảnh/video để chọn tệp.",
       "remove_file": "Bỏ tệp",
       "add_more": "Thêm tệp",
+      "video_disabled_notice": "Máy chủ hiện chỉ bật tải ảnh cho Khoảnh khắc (video đang tắt).",
+      "server_limits_note": "Giới hạn máy chủ: tối đa {{maxFiles}} tệp, ảnh tối đa {{maxPhotoMb}} MB, video tối đa {{maxVideoMb}} MB ({{maxVideoSec}} giây), tổng tối đa {{maxTotalMb}} MB.",
+      "server_limits_photos_only_note": "Giới hạn máy chủ: tối đa {{maxFiles}} ảnh, mỗi ảnh tối đa {{maxPhotoMb}} MB, tổng tối đa {{maxTotalMb}} MB.",
       "prototype_limits_note": "Thông số mẫu: tối đa {{maxFiles}} tệp ảnh/video, video tối đa {{maxVideoSec}} giây (sẽ cập nhật theo bàn giao chính thức từ backend)."
     },
     "upload": {
@@ -2050,6 +2059,7 @@
     },
     "card": {
       "photo_tag": "Ảnh",
+      "photo_load_error": "Không tải được ảnh. Chạm Thử lại để tải lại.",
       "video_mixed_badge": "Có video",
       "prev_media": "Ảnh/video trước",
       "next_media": "Ảnh/video tiếp theo",
@@ -2071,7 +2081,10 @@
       "max_files": "Chỉ chọn tối đa {{max}} tệp trong một bài đăng.",
       "image_too_large": "Ảnh vượt quá dung lượng cho phép.",
       "video_too_large": "Video vượt quá dung lượng cho phép.",
-      "duration_exceeded": "Video vượt quá độ dài tối đa {{maxSec}} giây."
+      "duration_exceeded": "Video vượt quá độ dài tối đa {{maxSec}} giây.",
+      "total_size_exceeded": "Tổng dung lượng tệp vượt quá giới hạn {{maxTotalMb}} MB của bài đăng.",
+      "video_disabled": "Máy chủ hiện chưa bật tải video cho Khoảnh khắc.",
+      "unsupported_format": "Định dạng tệp chưa được hỗ trợ. Hãy chọn ảnh JPG/PNG/WebP hoặc video MP4/WebM."
     },
     "tester": {
       "toggle_label": "Mô phỏng trạng thái tải & phát video",
@@ -2098,7 +2111,9 @@
       "no_access_title": "Bạn không còn quyền xem album này",
       "no_access_description": "Album chỉ dành cho thành viên đã tham gia meetup. Có thể bạn đã rời hoặc bị xóa khỏi meetup.",
       "privacy_hint": "Album riêng của meetup — chỉ thành viên thấy, trừ bài tác giả mở cho bạn bè.",
-      "open_from_history": "Xem khoảnh khắc"
+      "open_from_history": "Xem khoảnh khắc",
+      "unavailable_state_title": "Chưa thể đăng khoảnh khắc cho buổi hẹn này",
+      "unavailable_state_desc": "Album khoảnh khắc chỉ mở khi buổi hẹn đã chốt địa điểm hoặc đã kết thúc, và bạn là thành viên hợp lệ."
     },
     "compose": {
       "caption_label": "Nội dung bài",

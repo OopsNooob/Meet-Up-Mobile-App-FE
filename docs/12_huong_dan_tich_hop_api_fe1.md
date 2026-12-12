@@ -1,205 +1,184 @@
-# Hướng dẫn Tích hợp API Backend cho Frontend 1 (FE1)
+# Hướng dẫn Tích hợp API Backend & Tình trạng Hoàn thiện Excel (FE1 & FE2)
 
-> **Tài liệu đối chiếu chuẩn từ Backend & Frontend (cập nhật 08/12/2026):**
-> - **Backend chính (`main`):** commit `a39cf5c` (**Merge PR #19 — Phase 9.1–9.5**: Lịch hẹn 2 nhánh, Time Poll, Đổi giờ/Cập nhật gợi ý, Tạo mới chu kỳ, Đóng thu thập sớm, Push 9.5) — [`fe-api-integration.md`](../../Meet-Up-Mobile-App-BE/docs/fe-integration/fe-api-integration.md) & [`fe-api-types.ts`](../../Meet-Up-Mobile-App-BE/docs/fe-integration/fe-api-types.ts)
+> **Tài liệu đối chiếu chuẩn từ Backend & Frontend (cập nhật 12/12/2026):**
+> - **Backend chính (`main` / `feat/hao_phase_2`):** commit `30cd4eb` (gồm PR #19, PR #20 `a55401e`, và các commit sau PR #20: Phase 9.6 rời meetup sau chốt `bc86e85`..`186e0b3`, voting/AI song ngữ `3a25522`, shared media upload `999ebe4`, và Phase 9.7–9.9 Moments/Video/Mixed Media `8875baf`..`30cd4eb`) — [`fe-api-integration.md`](../../Meet-Up-Mobile-App-BE/docs/fe-integration/fe-api-integration.md), [`fe-api-types.ts`](../../Meet-Up-Mobile-App-BE/docs/fe-integration/fe-api-types.ts), [`25_moments_backend_contract.md`](../../Meet-Up-Mobile-App-BE/docs/25_moments_backend_contract.md).
 > - **Backend PR #18 (`hao/feat`):** commit `26a90e7` (`GET .../place-details`) hiện **chưa merge vào `main`** — FE2 đã tự bỏ qua lỗi `404` khi gọi endpoint này.
-> - **Frontend hiện tại (`main` `8c4c1d2` + bản cập nhật FE2 mới nhất):** đã merge PR #23–#25, PR #29, PR #31, PR #38 (mock FE-30/34/35), cùng bản gắn API PR #19 & sửa lỗi Push 9.5 cho **FE2** (`changeSchedule`, `startNewCollection`, `closePreferenceCollectionEarly`, `reopen` có hạn mới, `refresh: true`, `getDevicePushTokenAsync`, `chatForegroundTracker`, 97 mã lỗi song ngữ).
-> - **TypeScript Contracts & Lỗi dùng chung:** [`types/api.ts`](../types/api.ts), [`services/meetupSchedulingService.ts`](../services/meetupSchedulingService.ts) & [`utils/apiError.ts`](../utils/apiError.ts) (**97 mã lỗi API** song ngữ Việt/Anh qua `locales/vi.json` & `locales/en.json`).
-> - **Phân công màn hình FE1 vs FE2:** [`MeetUp_Frontend_Assignment.md`](./MeetUp_Frontend_Assignment.md)
+> - **Frontend hiện tại (`5c9a967` + bản cập nhật FE2 mới nhất):**
+>   - **FE1** đã hoàn thiện **14 / 16 hạng mục (110 / 126 điểm)**: Auth, Profile + upload avatar, Friends + QR, Meetup 2 nhánh + Time Poll thật (`FE-30`), Preference + scope/privacy, Vote/Finalize theo `activeRecommendationRunId`, History/Favorites (kèm phân trang), Invite Links (`FE-28`), Admin Lock/Unlock (`FE-18`), App shell & Error states (`FE-19`, `FE-21`). **Chỉ còn 2 hạng mục P0 cần gắn API thật là `FE-34` và `FE-35` (Khoảnh khắc Album & Bảng tin).**
+>   - **FE2** đã hoàn thành **20 / 20 hạng mục (141 / 141 điểm)**: vừa hoàn tất gắn API thật **12 endpoints Moments** cho `FE-36` ([`services/momentsService.ts`](../services/momentsService.ts), [`types/api.ts`](../types/api.ts), `moments-media.tsx`), chuẩn hóa đầy đủ `FE-33` (rời sau chốt, `MeetupMemberChanged.v1` theo `membershipStatus`, không ẩn nhầm bạn bè khỏi Bản đồ bạn bè), và `FE-15` (khóa chat `403 CHAT_FORBIDDEN` & `EmptyState`).
+> - **Phân công gốc:** [`MeetUp_Frontend_Assignment.md`](./MeetUp_Frontend_Assignment.md).
 
 ---
 
-## 1. Giải đáp lỗi khi đăng nhập để test với Backend thật
+## 1. Tóm tắt nhanh để đánh dấu File Excel & Test liên thông
 
-**Tóm tắt ngắn gọn:** FE1 **đã gắn xong API Đăng nhập, Hồ sơ và Kết bạn từ PR #29 & PR #31** (`services/authService.ts`, `services/profileService.ts`, `services/friendshipService.ts`, `services/friendQrService.ts`). Vì vậy nếu bạn bị lỗi ngay lúc đăng nhập hoặc vừa vào app để test FE2, nguyên nhân thường không phải do thiếu `POST /auth/login` ở FE1 mà đến từ **4 điểm hạ tầng / contract** sau:
+### 1.1. Phần FE2 — ĐÃ HOÀN THÀNH 20 / 20 hạng mục (141 / 141 điểm)
 
-### 1.1. 5 migration Backend mới ở PR #19 + cấu hình `.env`
-Nhánh Backend `main` (`a39cf5c`, PR #19) đã thêm tiếp **5 migration mới** (`1792400000000` đến `1792440000000`) nối sau 8 migration trước đó (`1792320000000` → `1792390000000`). Nếu Postgres local chưa chạy migration mới nhất, các truy vấn meetup / time poll / notification deliveries sẽ lỗi.
+Có thể đánh dấu **Hoàn thành / Done** toàn bộ 20 mã sau trong file Excel:
 
-Khi khởi động Backend local ở `Meet-Up-Mobile-App-BE`:
-```powershell
-npm run migration:run
-npm run start:dev
-```
-*(Đảm bảo Redis đang chạy khớp `REDIS_URL`, và `.env` của BE đã bật `RECOMMENDATION_PROVIDER_BUDGET_ENABLED=true`, `CLOUDINARY_ENABLED=true`, `MEETUP_TIME_POLL_CREATION_ENABLED=true`, `FIREBASE_ENABLED=true`.)*
-Kiểm tra nhanh `GET /api/v1/health` → `200` và `GET /api/v1/health/ready` → `200` (hoặc xem thẻ **Backend System Status** trong app).
-
-### 1.2. Dùng tài khoản mock hoặc quên xóa cache Metro sau khi đổi `.env`
-- Khi `EXPO_PUBLIC_USE_MOCK_API=false`, **không đăng nhập bằng tài khoản mock** (`user@meetup.dev`) vì user đó không tồn tại trong Postgres local. Hãy vào màn **Đăng ký** (`POST /api/v1/auth/register`) để tạo tối thiểu 2 tài khoản thật (`User A`, `User B`).
-- **Không dùng nút "Tiếp tục với Google"** khi chạy test nhanh vì BE dùng Passport OAuth redirect (`GET /api/v1/auth/google` → `/callback`, phụ thuộc `GOOGLE_LOGIN_ENABLED`), chưa khớp luồng token trực tiếp trên mobile.
-- Sau mỗi lần sửa `.env`, khởi động lại Metro kèm xóa cache:
-  ```powershell
-  pnpm start -c
-  ```
-
-### 1.3. Chạy trên Web Browser (bị chặn CORS / sai `10.0.2.2`)
-`src/configure-app.ts` của Backend chưa bật `enableCors()`, và trình duyệt Web không truy cập được IP máy ảo `10.0.2.2`:
-- **Android Emulator:** `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000/api/v1`
-- **Thiết bị thật cùng Wi-Fi:** `EXPO_PUBLIC_API_URL=http://<IP-LAN-may-dev>:3000/api/v1`
-
-### 1.4. Vào được app nhưng lỗi/lệch khi đi từ Meetup sang FE2
-Ngay cả khi đăng nhập thành công, luồng **Tạo Meetup (1 giờ hoặc Poll giờ) → Bình chọn/Chốt giờ → Sở thích theo chu kỳ/vòng → Gợi ý địa điểm (FE2) → Bình chọn/Chốt quán** vẫn cần FE1 cập nhật **6 đầu việc theo BE PR #19** ở Mục 2 & Mục 3 bên dưới.
+| Mã FE2 | Tên chức năng | Điểm | Trạng thái & Ghi chú kiểm chứng |
+|---|---|---:|---|
+| `FE-04` | Quyền GPS và cài đặt chia sẻ vị trí | 8 | **Xong** — Đã gắn `locationService` + `privacyService`, Retry, đồng bộ `Map` & `PrivacySettings` |
+| `FE-05` | Bản đồ bạn bè realtime | 13 | **Xong** — Đã gắn `GET /location/friends`, stale >5 phút, approximate 1km, tự định vị, tối ưu re-render & theme token `colors.purple` |
+| `FE-06` | Socket client và vòng đời location | 8 | **Xong** — Singleton `/realtime`, JWT refresh, deduplicate listener, hỗ trợ `friend:location:*` & `MeetupMemberChanged.v1` |
+| `FE-10` | Kết quả gợi ý địa điểm | 13 | **Xong** — Đã gắn run engine, ETA nhóm & từng người, nhãn exact/batch/cluster, skeleton, scroll mượt |
+| `FE-11` | Chi tiết địa điểm và lọc đang mở cửa | 5 | **Xong** — Lọc `openAtMeetup`, chi tiết theo `placeId` (bỏ qua `404` nếu PR #18 chưa merge), mở Google Maps theo place thay vì tọa độ thô |
+| `FE-13` | FCM, nhắc lịch và deep link | 8 | **Xong** — Native FCM/APNs `getDevicePushTokenAsync`, đăng ký device, deep link foreground/background/cold start, chặn lặp banner đang mở chat |
+| `FE-15` | Chat nhóm trong Meetup | 8 | **Xong** — Chat realtime, upload ảnh/tệp, gửi vị trí, phân trang cursor, khóa chỉ đọc khi `403 CHAT_FORBIDDEN` / đã rời / đã hủy, `EmptyState` |
+| `FE-16` | AI giải thích đề xuất | 5 | **Xong** — Modal "Vì sao gợi ý?", truyền language `vi`/`en` đồng bộ hệ thống, fallback khi AI timeout/lỗi |
+| `FE-17` | Phát hiện bạn ở gần | 5 | **Xong** — Bật/tắt opt-in qua `privacyService`, lắng nghe event realtime & hiển thị quy tắc 3km/cooldown của server |
+| `FE-20` | Hiệu năng mobile và chuẩn bị demo | 8 | **Xong** — Bỏ màn debug thừa, dùng Lucide icons thống nhất, `useSinglePress`, Dark/Light mode đầy đủ, `SkeletonBox` & `RefreshControl` |
+| `FE-22` | Impression và feedback gợi ý | 5 | **Xong** — Gửi `RecommendationShown` 1 lần/run, liên kết feedback với vote/finalize/favorite/maps |
+| `FE-23` | Giờ gặp (`scheduledAt`) và opening theo giờ gặp | 8 | **Xong** — Hiển thị `OPEN`/`CLOSED`/`UNKNOWN` tại `scheduledAt`, xử lý `STALE_CONTEXT` |
+| `FE-24` | Phương tiện theo thành viên và nhãn traffic | 5 | **Xong** — Lưu `TWO_WHEELER`/`DRIVE` qua `PATCH .../preferences`, hiển thị traffic-aware & fallback cảnh báo |
+| `FE-25` | Cảnh báo thời tiết và lọc địa điểm outdoor | 5 | **Xong** — Hiển thị cảnh báo thời tiết từ BE, thông báo nới lọc outdoor, ẩn khi Weather OFF |
+| `FE-26` | Cảnh báo sắp đóng cửa | 3 | **Xong** — Badge `CLOSING_SOON` theo BE, không tự sắp xếp lại danh sách |
+| `FE-27` | Kết quả gợi ý theo người xem | 5 | **Xong** — Chỉ hiện preference/utility của viewer hiện tại, giữ ETA toàn nhóm |
+| `FE-31` | Đổi giờ hẹn và cập nhật gợi ý địa điểm | 8 | **Xong** — `RescheduleSheet` (`PATCH .../schedule`), `StartNewCollectionSheet` (`POST .../start-new`), `ReopenPreferenceRoundModal`, `close-early`, cập nhật gợi ý `refresh: true` |
+| `FE-32` | Push thông báo lịch hẹn và nhắc trước 30 phút | 5 | **Xong** — Xử lý `meetup.time_confirmed`, `meetup.schedule_changed`, `meetup.reminder`, `meetup.cancelled`; tự hủy nhắc lịch cũ khi đổi giờ/hủy/rời meetup |
+| `FE-33` | Danh sách thành viên mở rộng và rời meetup sau chốt | 8 | **Xong** — Nút rời sau chốt (`POST .../leave`), xử lý `MeetupMemberChanged.v1` qua `membershipStatus: 'left'`, hiển thị lỗi server thật thay vì nuốt lỗi, không ẩn bạn bè khỏi Map |
+| `FE-36` | Khoảnh khắc: Video và tệp hỗn hợp ảnh/video | 8 | **Xong** — Đã gắn thật với [`services/momentsService.ts`](../services/momentsService.ts) (`/moments/capabilities`, album, multipart upload tối đa 5 tệp / 60s video / tự kiểm tra `videoEnabled`, cursor pagination, lazy `/url` refresh, `/thumbnail` kèm Bearer, `SkeletonBox`, `RefreshControl`, `useSinglePress`) |
 
 ---
 
-## 2. 6 đầu việc FE1 cần gắn/cập nhật theo Backend PR #19 (`a39cf5c`) để test thông suốt FE2
+### 1.2. Phần FE1 — Cần làm gì để hoàn thiện File Excel & Test trọn vẹn FE2?
 
-*(Ghi chú: FE1 đã hoàn thành Auth, Profile, Friends, QR ở PR #29, Admin/Budget/AI cơ bản ở PR #31, và mockup FE-30/34/35 ở PR #38. Bảng dưới đây tổng hợp các API FE1 **cần gắn thật hoặc cập nhật contract** để test liên thông với FE2.)*
+Kiểm tra trực tiếp mã nguồn hiện tại cho thấy FE1 **đã xong 14 / 16 hạng mục (110 / 126 điểm)**:
+- `FE-01`, `FE-02` (đã gắn cả upload avatar qua `POST /api/v1/media/uploads`), `FE-03`, `FE-07`, `FE-08`, `FE-09`, `FE-12`, `FE-14` (Lịch sử đã có nút *Xem khoảnh khắc* ở [`HistoryCard.tsx`](../components/meetup/HistoryCard.tsx), Yêu thích đã có phân trang), `FE-18`, `FE-19`, `FE-21`, `FE-28`, `FE-29`, `FE-30` (đã thay mock `FE-30` trong [`services/meetupTimePollService.ts`](../services/meetupTimePollService.ts) sang gọi API thật khi `!USE_MOCK_API`).
 
-| Mức độ | Hạng mục & File FE1 | Thay đổi ở Backend (`a39cf5c` — PR #19) | Ảnh hưởng tới test FE2 |
-|---|---|---|---|
-| **P0** | **Tạo Meetup 2 nhánh + Hạn phản hồi (API 33)** — `services/meetupService.ts`, `app/(app)/meetup/create.tsx` | `POST /api/v1/meetups` hỗ trợ trực tiếp nhánh **Hẹn ngay** (`scheduledAt`, `preferenceDeadlineAt?`) **hoặc** nhánh **Bình chọn giờ** (`timePoll: { options }`, `preferenceDeadlineAt`); có cờ `MEETUP_TIME_POLL_CREATION_ENABLED` (`409 MEETUP_TIME_POLL_UNAVAILABLE`) | Tạo meetup thật có poll & hạn sở thích ngay từ BE thay vì `useTimePollStore.create` mock |
-| **P0** | **Đọc Canonical Detail & Active Run** — `services/meetupService.ts`, `types/meetup.ts` | `MeetupDetailResponse` dùng `activeRecommendationRunId`, `scheduledAt: string \| null`, `scheduleStatus?: 'PENDING'`, `scheduleRevision`, `collectionCycle`, `preferenceCollectionStatus`, `preferenceRound`, `preferenceDeadlineAt`, `preferenceClosedAt`, `preferenceDeadlinePassed`, `timePoll` | FE2 cần đầy đủ metadata chu kỳ/vòng/lịch để hiển thị đúng 4 trạng thái sở thích, đổi giờ, đóng sớm và gợi ý |
-| **P0** | **Thay Mock `FE-30` Bình chọn & Chốt giờ bằng API thật** — `services/meetupTimePollService.ts`, `store/useTimePollStore.ts`, `time-poll.tsx` | BE đã có `PUT .../time-poll/votes/me`, `POST .../time-poll/finalize`, và `POST .../preference-collection/close-early` (chốt giờ + đóng sớm khi poll còn mở). Service dùng chung [`meetupSchedulingService.ts`](../services/meetupSchedulingService.ts) **đã dựng sẵn** | Cho phép User A & B bình chọn giờ thật, host chốt giờ chính thức để mở khóa **Tìm địa điểm** của FE2 |
-| **P0** | **Sở thích nhóm theo Privacy & Vòng/Đợt mới** — `services/meetupPreferenceService.ts`, `types/preference.ts`, `preferences.tsx` | Bỏ `submittedCount`/`fallbackCount` ở summary; thêm `maxTravelSeconds` (1–10.800s), `travelMode` (`TWO_WHEELER` \| `DRIVE`), AI `travel_limit`/`travel_mode`, tag 2 cấp `parentActivityTagId`, và bắt buộc gửi `expectedCollectionCycle` + `expectedPreferenceRound` sau khi **Tạo mới** (`start-new`), xử lý khóa form khi quá hạn/đóng sớm/khóa vòng | Cho phép thành viên nhập lại sở thích khi FE2 mở vòng (`reopen`) hoặc tạo đợt mới (`start-new`), không crash vì thiếu field privacy |
-| **P1** | **Preview link mời khi `PENDING`** — `services/meetupInviteService.ts`, `app/(app)/invite/[token].tsx` | `GET /meetup-invites/:token/preview` trả `scheduledAt: null` + `scheduleStatus: 'PENDING'` thay vì `timeSelection` mock | Người nhận link khi meetup đang chọn giờ vào thẳng luồng bình chọn giờ rảnh thật |
-| **P1** | **Vote & Finalize theo Active Run** — `services/meetupVoteService.ts`, `hooks/useMeetupVote.ts` | Dùng `meetup.activeRecommendationRunId`, chỉ vote/finalize khi `run.status === 'COMPLETED' && run.preferenceRound !== null && run.contextStatus === 'CURRENT_CONTEXT'` | Sau khi FE2 đổi giờ (`PATCH .../schedule`) + cập nhật gợi ý (`refresh: true`), FE1 vote/finalize đúng run mới |
-| **P2** | **Tùy chọn (không chặn test FE2)** — `PreferenceAiAssistant.tsx`, `googleAuth.ts`, `admin/users.tsx`, `moments/*`, `feed.tsx` | Voice `audioBase64`, Google OAuth redirect, Admin Directory; **Khoảnh khắc (`FE-34`) & Bảng tin (`FE-35`)** tiếp tục giữ mock vì BE Phase 9.7–9.8 chưa phát hành | Chỉ mở rộng trải nghiệm, không chặn test FE2 hiện tại |
+**Những việc FE1 cần làm còn lại (để đóng 2 mã cuối trên Excel & mở luồng test thật `FE-34` ↔ `FE-35` ↔ `FE-36`):**
 
----
-
-## 3. Chi tiết kỹ thuật 6 cập nhật cho FE1 (theo BE `a39cf5c`)
-
-### 3.1. `services/meetupService.ts` & `app/(app)/meetup/create.tsx` — Tạo Meetup 2 nhánh & Canonical Detail
-- Trong `create.tsx` & `meetupService.ts` (`L204`): chuyển payload sang `CreateMeetupV2Request` (`CreateMeetupRequest | CreateMeetupWithTimePollRequest`); khi `scheduleMode === 'poll'`, gửi `timePoll: { options: timeOptions.map(d => d.toISOString()) }` + `preferenceDeadlineAt` ngay trong `POST /api/v1/meetups`, và bỏ gọi `useTimePollStore.getState().create(...)` mock phía sau. Khi `scheduleMode === 'fixed'`, gửi `scheduledAt` + `preferenceDeadlineAt?`. Nếu gặp `409 MEETUP_TIME_POLL_UNAVAILABLE` (`getApiErrorText`), giữ nguyên dữ liệu form để Organizer chuyển sang hẹn 1 giờ.
-- Trong `meetupService.ts` (`toMeetup` quanh `L141` & `toDetail`): đổi từ `dto.latestRecommendationRunId` sang **`dto.activeRecommendationRunId ?? dto.latestRecommendationRunId ?? null`**, đồng thời map đủ `scheduleStatus`, `scheduleRevision`, `collectionCycle`, `preferenceCollectionStatus`, `preferenceRound`, `preferenceDeadlineAt`, `preferenceClosedAt`, `preferenceDeadlinePassed`, `timePoll` (và chú ý `scheduledAt` có thể `null` khi `PENDING`).
-
-### 3.2. Thay Mock `FE-30` bằng `meetupSchedulingService` (`services/meetupTimePollService.ts`, `store/useTimePollStore.ts`, `time-poll.tsx`)
-- Xóa `AsyncStorage` mock trong `meetupTimePollService.ts`, tái sử dụng trực tiếp [`services/meetupSchedulingService.ts`](../services/meetupSchedulingService.ts):
-  - `replaceTimePollVotes(meetupId, { optionIds, expectedCollectionCycle })` → `PUT /api/v1/meetups/:meetupId/time-poll/votes/me` (`[]` để bỏ chọn hết; truyền `expectedCollectionCycle` khi `collectionCycle > 1`).
-  - `finalizeTimePoll(meetupId, { optionId, expectedCollectionCycle?, invitationDeadlineAt?, voteDeadlineAt? })` → `POST /api/v1/meetups/:meetupId/time-poll/finalize` (kèm xử lý xung đột `409 MEETUP_TIME_DEADLINE_CONFLICT`).
-  - Khi poll đang mở mà Host muốn chốt giờ & đóng thu thập sớm ngay: gọi `closePreferenceCollectionEarly(meetupId, { expectedRound, expectedCollectionCycle?, optionId, invitationDeadlineAt?, voteDeadlineAt? })`.
-- Đọc dữ liệu `timePoll` (`status`: `'OPEN' | 'AWAITING_FINALIZATION' | 'FINALIZED' | 'EXPIRED' | 'CLOSED'`, `options[].voteCount` chỉ có với Host, `myOptionIds`, `chosenOptionId`, `closedAt`) từ `GET /api/v1/meetups/:meetupId` và lắng nghe `MeetupTimeConfirmed.v1` / `MeetupScheduleChanged.v1` / `PreferenceCollectionChanged.v1` để refetch.
-
-### 3.3. Privacy Contract & Sở thích theo Vòng/Chu kỳ (`services/meetupPreferenceService.ts`, `types/preference.ts`, `preferences.tsx`)
-- Gỡ phụ thuộc vào `submittedCount` và `fallbackCount` (đã bị BE xóa khỏi `GET .../preferences/summary`) và coi trường cá nhân của thành viên khác là optional.
-- Bổ sung `maxTravelSeconds` (`1–10.800` giây), `travelMode` (`'TWO_WHEELER' | 'DRIVE' | null`), AI `travelLimitAction` / `travelModeAction` / `clarification: 'travel_limit' | 'travel_mode'`, cây tag 2 cấp qua `parentActivityTagId`.
-- **Phạm vi vòng & chu kỳ mới (`MeetupPreferenceWriteScope`):** Đọc `collectionCycle` & `preferenceRound` từ detail và truyền kèm `expectedCollectionCycle` + `expectedPreferenceRound` trong `PUT /meetups/:meetupId/preferences` & `POST .../preferences/suggest` (bắt buộc sau khi Host bấm **Tạo mới** ở FE2!).
-- Chuyển form sở thích sang chỉ đọc khi `preferenceDeadlinePassed === true`, `preferenceClosedAt` có giá trị, hoặc `preferenceCollectionStatus === 'LOCKED'`, và xử lý các mã `409` qua `getApiErrorText`.
-
-### 3.4. `services/meetupInviteService.ts` & `app/(app)/invite/[token].tsx` — Preview Link mời khi `PENDING`
-- Cập nhật UI kiểm tra `data.scheduleStatus === 'PENDING' || !data.scheduledAt` để hiển thị **Đang chọn giờ** (thay cho field mock `data.timeSelection`), và sau khi `accept` thì mở chi tiết meetup bằng Bearer token để tải `timePoll`.
-
-### 3.5. `services/meetupVoteService.ts` & `hooks/useMeetupVote.ts` — Vote & Finalize đúng Run hiện hành
-- Đọc `runId` từ `meetup.activeRecommendationRunId`.
-- Chỉ cho phép vote/finalize khi `run.status === 'COMPLETED' && run.preferenceRound !== null && run.contextStatus === 'CURRENT_CONTEXT'` (và khớp `scheduleRevisionSnapshot` / `collectionCycleSnapshot`).
-
-### 3.6. Hạng mục tùy chọn (chưa chặn test FE2)
-- **Voice AI (`audioBase64`):** `components/meetup/PreferenceAiAssistant.tsx` có thể bổ sung thu âm `audio/m4a`.
-- **Google OAuth (`services/googleAuth.ts`) & Admin Directory (`app/(app)/admin/users.tsx`):** phụ thuộc flag BE (`GOOGLE_LOGIN_ENABLED`, `ADMIN_DIRECTORY_API_ENABLED`).
-- **Khoảnh khắc & Bảng tin (`FE-34`, `FE-35` ở PR #38):** tiếp tục giữ mock cục bộ cho tới khi Backend phát hành Phase 9.7–9.8.
-- **Lưu ý Push & Socket dùng chung:** FE2 đã sửa `hooks/useFCM.ts` lấy native FCM/APNs token (`getDevicePushTokenAsync`), đợi auth hydrate trong `app/_layout.tsx`, hợp nhất tin nhắn theo `messageId` & `clientMessageId`, và bổ sung `MeetupTimeConfirmed.v1`, `MeetupScheduleChanged.v1`, `PreferenceCollectionChanged.v1` vào `hooks/useMeetupRealtime.ts`.
-
----
-
-## 4. Bảng toàn bộ API & Socket Events thuộc phạm vi FE1
-
-### 4.1. Auth & Profile (`FE-01`, `FE-02`)
-
-| STT | Endpoint | Auth | Request / Response Type (`@/types/api`) | File đích FE1 / Trạng thái |
+| Mức độ | Mã Excel | Hạng mục & File FE1 cần sửa | Việc cần làm cụ thể | Vì sao ảnh hưởng tới test FE2 (`FE-36`) |
 |---|---|---|---|---|
-| 1 | `POST /api/v1/auth/register` | Public | `RegisterRequest` → `AuthResponse` | `services/authService.ts` *(đã gắn)* |
-| 2 | `POST /api/v1/auth/login` | Public | `LoginRequest` → `AuthResponse` | `services/authService.ts` *(đã gắn)* |
-| 3–4 | `GET /api/v1/auth/google` & `/callback` | Public | OAuth browser/deep link → `AuthResponse` | `services/googleAuth.ts` *(chờ flag `GOOGLE_LOGIN_ENABLED`)* |
-| 5 | `POST /api/v1/auth/refresh` | Public | `RefreshTokenRequest` → `AuthResponse` | `services/authService.ts` *(đã gắn)* |
-| 6 | `POST /api/v1/auth/logout` | Public | `RefreshTokenRequest` → `204` | `services/authService.ts` *(đã gắn)* |
-| 7 | `GET /api/v1/auth/me` | Bearer | → `UserProfileResponse` | `services/authService.ts` *(đã gắn + probe role)* |
-| 8–9 | `PATCH /api/v1/auth/profile` *(hoặc `/auth/me`)* | Bearer | `UpdateProfileRequest` → `UserProfileResponse` | `services/profileService.ts` *(đã gắn PR #29)* |
-| 10 | `GET /api/v1/auth/preferences` | Bearer | → `UserPreferenceResponse` | `services/profileService.ts` *(đã gắn PR #29)* |
-| 11 | `PUT /api/v1/auth/preferences` | Bearer | `SaveUserPreferencesRequest` → `UserPreferenceResponse` | `services/profileService.ts` *(đã gắn PR #29)* |
-| 12 | `GET /api/v1/auth/activity-tags` | Public | → `ActivityTagResponse[]` *(thêm `parentActivityTagId?`, `aliases?`)* | `services/profileService.ts` *(cần hỗ trợ cây 2 cấp)* |
-
-### 4.2. Bạn bè & QR kết bạn (`FE-03`, `FE-29`)
-
-| STT | Endpoint | Request / Response Type (`@/types/api`) | File đích FE1 / Trạng thái |
-|---|---|---|---|
-| 19 | `GET /api/v1/friends/search` | `SearchFriendsParams` → `FriendSearchResponse` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 20 | `GET /api/v1/friends` | `FriendPageParams` → `FriendshipListResponse` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 21 | `GET /api/v1/friends/requests` | `FriendRequestsParams` (`received \| sent`) → `FriendshipListResponse` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 29 | `POST /api/v1/friends/requests` | `SendFriendRequest` → `FriendshipResponse \| QrFriendRequestResponse` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 30 | `POST /api/v1/friends/requests/:requestId/accept` | → `FriendshipResponse` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 31 | `POST /api/v1/friends/requests/:requestId/reject` | → `FriendshipResponse` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 32 | `DELETE /api/v1/friends/:friendshipId` | Param là `friendshipId` → `204` | `services/friendshipService.ts` *(đã gắn PR #29)* |
-| 22–28 | QR kết bạn: `GET/DELETE /friends/public-handle`, `POST /friends/public-handle/rotate`, `GET /friends/qr-profiles/:publicHandle`, `POST /friends/qr-sessions`, `GET /friends/qr-sessions/:token`, `DELETE /friends/qr-sessions/:sessionId`, `POST /friends/requests { recipientPublicHandle \| qrSessionToken }` | `PublicQrProfileResponse`, `TemporaryQrProfileResponse`, `CreateFriendQrSessionResponse`, `PublicHandleResponse` | `services/friendQrService.ts`, `app/(app)/friend/{qr,scan,add}.tsx` (`FE-29`, *đã gắn, path khớp `friends.controller.ts`*) |
-
-### 4.3. Meetup, Lời mời, Sở thích + Ngân sách/AI v2, Vote/Finish & Invite Links (`FE-07`, `FE-08`, `FE-09`, `FE-12`, `FE-28`)
-
-| STT | Endpoint | Request / Response Type (`@/types/api`) | File đích FE1 / Trạng thái |
-|---|---|---|---|
-| 33 | `POST /api/v1/meetups` | `CreateMeetupV2Request` (`CreateMeetupRequest` \| `CreateMeetupWithTimePollRequest`) → `MeetupDetailResponse` | `services/meetupService.ts` & `create.tsx` *(cần gắn thêm nhánh `timePoll` + `preferenceDeadlineAt`)* |
-| 34 | `GET /api/v1/meetups` | `MeetupPageParams` → `MeetupListResponse` | `services/meetupService.ts` *(đã gắn)* |
-| 35 | `GET /api/v1/meetups/history` | `MeetupPageParams` → `MeetupHistoryListResponse` | `meetupService.listHistory` + `app/(app)/history.tsx` (`FE-14`, *đã gắn*) |
-| 36 | `GET /api/v1/meetups/:meetupId` | → `MeetupDetailResponse` *(thêm `scheduleStatus?`, `scheduleRevision`, `collectionCycle`, `preferenceCollectionStatus`, `preferenceRound`, `preferenceDeadlineAt?`, `preferenceClosedAt?`, `preferenceDeadlinePassed?`, `timePoll?`, `activeRecommendationRunId`)* | `services/meetupService.ts` *(cần đổi sang `activeRecommendationRunId` & map field mới)* |
-| 36a | `PUT /api/v1/meetups/:meetupId/time-poll/votes/me` | `ReplaceTimePollVotesRequest` → `ReplaceTimePollVotesResponse` | [`meetupSchedulingService.ts`](../services/meetupSchedulingService.ts) *(đã dựng sẵn service cho FE1 thay mock `meetupTimePollService.ts`)* |
-| 36b | `POST /api/v1/meetups/:meetupId/time-poll/finalize` | `FinalizeTimePollRequest` → `FinalizeTimePollResponse` | [`meetupSchedulingService.ts`](../services/meetupSchedulingService.ts) *(đã dựng sẵn service cho FE1)* |
-| 36c | `POST /api/v1/meetups/:meetupId/preference-collection/close-early` | `ClosePreferenceCollectionEarlyRequest` (kèm `optionId` khi đóng sớm cả poll) → `ClosePreferenceCollectionEarlyResponse` | **FE2 đã gắn** cho case đã có giờ; FE1 gọi thêm từ `meetupSchedulingService` khi chốt giờ lúc poll còn mở |
-| 37 | `PATCH /api/v1/meetups/:meetupId` | `UpdateMeetupRequest` → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn)* |
-| 37a | `PATCH /api/v1/meetups/:meetupId/schedule` | `ChangeMeetupScheduleRequest` → `ChangeMeetupScheduleResponse` | **FE2 đã gắn** ở màn Gợi ý (`RescheduleSheet` + `meetupSchedulingService.changeSchedule`) |
-| 37b | `POST /api/v1/meetups/:meetupId/start-new` | `StartNewMeetupCollectionRequest` + header `Idempotency-Key` (UUID v4) → `StartNewMeetupCollectionResponse` | **FE2 đã gắn** (`StartNewCollectionSheet` + `meetupSchedulingService.startNewCollection`) |
-| 38 | `POST /api/v1/meetups/:meetupId/invitations` | `InviteParticipantsRequest` → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn PR #23)* |
-| 39 | `POST /api/v1/meetups/:meetupId/invitations/accept` | → `MeetupDetailResponse` | `app/(app)/meetup/invitations.tsx` *(đã gắn PR #23)* |
-| 40 | `POST /api/v1/meetups/:meetupId/invitations/reject` | → `MeetupDetailResponse` | `app/(app)/meetup/invitations.tsx` *(đã gắn PR #23)* |
-| 41 | `POST /api/v1/meetups/:meetupId/leave` | → `MeetupDetailResponse` | `app/(app)/meetup/[meetupId]/index.tsx` *(chưa gắn)* |
-| 42 | `DELETE /api/v1/meetups/:meetupId/participants/:userId` | → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn)* |
-| 43 | `POST /api/v1/meetups/:meetupId/cancel` | → `MeetupDetailResponse` | `services/meetupService.ts` *(đã gắn)* |
-| 44 | `POST /api/v1/meetups/:meetupId/finish` | → `MeetupDetailResponse` | Màn chi tiết / vote meetup *(chưa gắn)* |
-| 45 | `GET /api/v1/meetups/:meetupId/preferences` | → `MeetupMemberPreferenceResponse` *(có `budgetVnd`, `maxTravelSeconds`, `travelMode`)* | `services/meetupPreferenceService.ts` *(cần thêm `maxTravelSeconds`, `travelMode`)* |
-| 46 | `PUT /api/v1/meetups/:meetupId/preferences` | `SetMeetupPreferencesRequest` (`preferences`, `budgetVnd?`, `maxTravelSeconds?`, `travelMode?`, `expectedCollectionCycle?`, `expectedPreferenceRound?`, `aiSuggestionId?`, `aiSuggestionRevision?`) → `MeetupMemberPreferenceResponse` | `services/meetupPreferenceService.ts` *(cần thêm `maxTravelSeconds`, `travelMode`, write-scope & xử lý `409`)* |
-| 47 | `GET /api/v1/meetups/:meetupId/preferences/summary` | → `MeetupPreferenceSummaryResponse` *(bỏ `submittedCount`/`fallbackCount`, bảo vệ privacy)* | `services/meetupPreferenceService.ts` *(cần gỡ đọc `submittedCount`/`fallbackCount`)* |
-| 47a | `POST /api/v1/meetups/:meetupId/preferences/suggest` | `SuggestMeetupPreferencesRequest` (kèm `expectedCollectionCycle?`, `expectedPreferenceRound?`) → `SuggestMeetupPreferencesResponse` (`schemaVersion: 2`, thêm `travelLimitAction`, `travelModeAction`) | `services/meetupPreferenceService.ts` + `PreferenceAiAssistant.tsx` *(chữ đã gắn; còn thiếu `travel_limit`/`travel_mode`, write-scope & `audioBase64`)* |
-| 48 | `PUT /api/v1/meetups/:meetupId/recommendation-runs/:runId/vote` | `CastMeetupVoteRequest` → `CastMeetupVoteResponse` | `services/meetupVoteService.ts` & `hooks/useMeetupVote.ts` *(cần lấy `activeRecommendationRunId` + check `COMPLETED` & `preferenceRound`)* |
-| 49 | `POST /api/v1/meetups/:meetupId/recommendation-runs/:runId/finalize` | `FinalizeMeetupRequest` → `FinalizeMeetupResponse` | `services/meetupVoteService.ts` & `hooks/useMeetupVote.ts` *(như trên)* |
-| 55a | `POST /api/v1/meetups/:meetupId/preference-collection/reopen` | `ReopenPreferenceCollectionRequest` (`expectedRound`, `preferenceDeadlineAt?`) → `ReopenPreferenceCollectionResponse` | **FE2 đã gắn** ở màn Gợi ý (`ReopenPreferenceRoundModal` + `reopenPreferenceCollection`) |
-| 50–53 | Bộ endpoint Invite links (`/meetups/:id/invite-links*`, `/meetup-invites/:token/*`) | `CreateMeetupInviteLinkRequest`, `MeetupInviteLinkResponse`, `MeetupInvitePreviewResponse`, `AcceptMeetupInviteResponse` | `services/meetupInviteService.ts`, `components/meetup/InviteLinkSection.tsx`, `app/(app)/invite/[token].tsx` (`FE-28`, *đã gắn — path revoke/preview chờ BE-33 xác nhận*) |
-
-### 4.4. Favorites & Admin (`FE-14`, `FE-18`)
-
-| STT | Endpoint | Request / Response Type (`@/types/api`) | File đích FE1 / Trạng thái |
-|---|---|---|---|
-| 61–63 | `GET/POST/DELETE /api/v1/favorites/places` | `AddFavoritePlaceRequest`, `FavoritePlaceResponse` | `store/useFavoriteStore.ts` + `app/(app)/favorites.tsx` (`FE-14`, *đã gắn*) |
-| 71–72 | `POST/DELETE /api/v1/admin/accounts/:accountId/lock` | `AdminAccountLockRequest` → `AdminAccountLockResponse` | `services/adminService.ts` + `app/(app)/admin/users.tsx` (`FE-18`, *đã gắn*; list tài khoản/báo cáo/số liệu là API **đề xuất**, chờ BE-19) |
-
-### 4.5. Socket.IO `/realtime` Events liên quan tới FE1
-
-| Event | Ý nghĩa cho FE1 |
-|---|---|
-| `MeetupCreated.v1`, `MeetupUpdated.v1`, `MeetupCancelled.v1`, `MeetupFinished.v1` | Cập nhật `useMeetupStore` / danh sách lời mời & chi tiết meetup (`hooks/useMeetupRealtime.ts` đã lắng nghe) |
-| `MeetupTimeConfirmed.v1`, `MeetupScheduleChanged.v1` | Giờ gặp chính thức được chốt từ poll hoặc vừa được Host đổi (`scheduleRevision`) → refetch chi tiết meetup & đồng bộ khối lịch (`useMeetupRealtime.ts` đã thêm sẵn) |
-| `MeetupMemberChanged.v1`, `MeetupInviteLinkAccepted.v1` | Refetch chi tiết meetup để cập nhật danh sách thành viên |
-| `PreferenceUpdated.v1` | Refetch `GET /meetups/:meetupId/preferences/summary` |
-| `PreferenceCollectionChanged.v1` | Vòng sở thích chuyển trạng thái (`COLLECTING` ↔ `LOCKED`), đóng sớm hoặc tăng `round` → refetch chi tiết meetup + preference summary, mở/khóa form nhập sở thích (`useMeetupRealtime.ts` & FE2 đã lắng nghe) |
-| `VoteUpdated.v1`, `MeetupFinalized.v1` | Refetch run / cập nhật số phiếu và trạng thái chốt địa điểm |
+| **P0** | `FE-34` | **Album riêng của Meetup** — `app/(app)/meetup/[meetupId]/moments/index.tsx`, `moments/new.tsx`, `components/moments/MomentDeleteDialog.tsx`, `components/meetup/MeetupFeatureLinks.tsx` | Thay các action mock của `useMomentsMediaStore` (`loadAlbum`, `publishDraft`, `deletePost`, `toggleLike`, `retryPostMedia`) sang [`services/momentsService.ts`](../services/momentsService.ts) (hoặc các action server đã dựng sẵn trong `useMomentsMediaStore`); ẩn khung tester giả lập khi `!USE_MOCK_API`; chỉ cho mở/bấm *Khoảnh khắc* trong `MeetupFeatureLinks.tsx` khi `meetup.status` là `selected` hoặc `finished` | Hiện tại thành viên bấm *Khoảnh khắc* (tab album chính của meetup) hoặc đăng bài từ `moments/new.tsx` vẫn lưu/đọc trên RAM mock chứ không lên server PostgreSQL/Cloudinary thật |
+| **P0** | `FE-35` | **Bảng tin (Newsfeed) & Chi tiết bài / Bình luận / Deep link** — `app/(app)/(tabs)/feed.tsx`, `app/(app)/moment/[postId].tsx`, `components/moments/MomentDeleteDialog.tsx` | Thay `loadFeed` mock trong `feed.tsx` bằng `momentsService.listFeed({ cursor, limit: 20 })` + phân trang + `RefreshControl` + ẩn `FeedTester` khi `!USE_MOCK_API`; thay mock trong `moment/[postId].tsx` bằng `getPost`, `likePost`/`unlikePost`, `changeAudience`, `deletePost`, `listComments`, `addComment`, `deleteComment` và xử lý lỗi `403`/`404` qua `getApiErrorText` | Bấm vào bài viết từ `moments-media.tsx` (`routes.momentPost(post.id)`), thích/bình luận/đổi quyền xem/chia sẻ link bạn bè đang không đọc được bài thật trên Backend nếu `FE-35` chưa gắn API |
+| **P2** | *(Tùy chọn)* | **Mở rộng không chặn Excel chính / theo cờ BE** — `PreferenceAiAssistant.tsx`, `profileService.ts`, `googleAuth.ts`, `admin/users.tsx` | Voice `audioBase64` cho AI gợi ý sở thích; hiển thị nhóm tag 2 cấp theo `parentActivityTagId`; Google OAuth mobile redirect & Admin Directory phụ thuộc cấu hình/flag Backend | Không chặn việc test `FE-01` → `FE-36` hay đánh dấu các mã Core/Planned chính trên Excel |
 
 ---
 
-## 5. Tài nguyên dùng chung đã có sẵn (FE1 tái sử dụng trực tiếp)
+## 2. Chi tiết kỹ thuật gắn `FE-34` & `FE-35` cho FE1 (dùng chung `services/momentsService.ts`)
 
-Để tránh trùng lặp code và xung đột, FE1 **không cần viết lại** các module sau:
-- **`types/api.ts`:** Đầy đủ toàn bộ request/response DTO tới Backend `main` (`a39cf5c`, PR #19) & PR #18 (`26a90e7`), bao gồm `CreateMeetupV2Request` (`CreateMeetupRequest | CreateMeetupWithTimePollRequest`), `MeetupTimePollResponse`, `ChangeMeetupSchedule*`, `StartNewMeetupCollection*`, `ClosePreferenceCollectionEarly*`, `ReopenPreferenceCollection*` (`preferenceDeadlineAt?`), `MeetupPreferenceWriteScope`, `SchedulingAndChatPushData`, `MeetupScheduleEventV1`.
-- **`services/meetupSchedulingService.ts`:** Service HTTP dùng chung cho toàn bộ `MeetupSchedulingController` (`changeSchedule`, `startNewCollection`, `closePreferenceCollectionEarly`, `replaceTimePollVotes`, `finalizeTimePoll`) — FE1 tái sử dụng thẳng cho `FE-30`.
-- **`utils/apiError.ts` + `locales/vi.json` / `locales/en.json` (`api_errors.*`):** Chứa `normalizeApiError(err)` và `getApiErrorText(t, err)` dịch tự động toàn bộ **97 mã lỗi Backend** (bao gồm 16 mã mới từ Phase 9.1–9.3) sang song ngữ Việt/Anh.
-- **`utils/placeDetails.ts`:** Các helper `formatOpeningPeriods`, `getPriceLevelLabel`, `getBusinessStatusInfo`, `toSafeExternalUrl`, `toSafePhoneUri` — dùng lại được cho màn Favorites / History nếu hiển thị chi tiết địa điểm.
-- **`services/recommendationService.ts` & `store/useRecommendationStore.ts`:** Đã có sẵn `reopenPreferenceCollection`, `closePreferenceCollectionEarlyOnServer`, `startNewCollectionOnServer`, `castVote`, `finalizeMeetup`, `listFavorites`, `addFavorite`, `removeFavorite`, `recordFeedback`, và `getRunPlaceDetails` (tự bỏ qua `404`).
-- **`hooks/useSocket.ts` & `hooks/useMeetupRealtime.ts`:** Socket singleton `/realtime` kèm JWT auth tự làm mới, heartbeat và `joinMeetup` (đã thêm `MeetupTimeConfirmed.v1`, `MeetupScheduleChanged.v1`, `PreferenceCollectionChanged.v1`).
-- **`services/systemService.ts`:** Service kiểm tra `getHealth()` và `getReadiness()`.
-- **Quy ước bắt buộc toàn app:**
-  - Song ngữ **chỉ** thông qua `locales/vi.json` & `locales/en.json` + `useTranslation()` (tuyệt đối không dùng `isVi`/`isEn`).
-  - Hỗ trợ Dark/Light mode đầy đủ qua `useTheme()`.
-  - Có Skeleton loading, Pull-to-Refresh (`RefreshControl`), và chặn double-tap bằng `useSinglePress` / `disabled`.
+FE2 đã khai báo sẵn toàn bộ DTO trong [`types/api.ts`](../types/api.ts) và cài đặt đầy đủ **12 HTTP endpoints Moments** trong [`services/momentsService.ts`](../services/momentsService.ts) (có sẵn xử lý MIME/tên tệp khớp strict rule Backend, lazy refresh URL hết hạn, header Bearer cho thumbnail). FE1 **chỉ cần tái sử dụng, không cần viết lại HTTP client**.
+
+### 2.1. Danh sách 12 Endpoints Moments Backend (`moments.controller.ts`)
+
+| STT | Endpoint | Auth | Service method có sẵn trong [`momentsService.ts`](../services/momentsService.ts) | Ghi chú quy tắc Backend quan trọng |
+|---:|---|---|---|---|
+| 1 | `GET /api/v1/moments/capabilities` | Bearer | `momentsService.getCapabilities()` | Trả về `maxFiles` (`5`), `maxPhotoBytes` (`10 MiB`), `maxVideoBytes` (`20 MiB`), `maxTotalBytes` (`50 MiB`), `maxVideoDurationSeconds` (`60`), `videoEnabled` (mặc định `false` nếu BE chưa bật `MOMENTS_VIDEO_ENABLED=true`) |
+| 2 | `GET /api/v1/meetups/:meetupId/moments` | Bearer | `momentsService.listAlbum(meetupId, { cursor, limit })` | `limit` hợp lệ `1..30`; chỉ trả bài của meetup đã `selected`/`finished` cho thành viên đang hợp lệ |
+| 3 | `POST /api/v1/meetups/:meetupId/moments` | Bearer | `momentsService.createMoment(meetupId, req)` | Throttle `5 req/phút`. Gửi `multipart/form-data` với field tệp tên **`files`** (`toMomentUploadFiles(...)` tự chuẩn hóa `.jpg`/`.png`/`.webp`/`.mp4`/`.webm` khớp MIME), `clientRequestId` (UUID v4 để idempotent), `content?` (`0..2000`), `audience?` (`'members' \| 'friends'`). Tệp không được đồng thời rỗng cả `content` và `files` |
+| 4 | `GET /api/v1/moments/feed` | Bearer | `momentsService.listFeed({ cursor, limit })` | Trả bài viết `members`/`friends` hợp quyền của chính mình & bạn bè |
+| 5 | `GET /api/v1/moments/:postId` | Bearer | `momentsService.getPost(postId)` | Trả `403` / `404` nếu bị xóa, đổi về `members`, hoặc hủy kết bạn — FE1 phải mở từ deep link `mobile://moment/:postId` và xử lý lỗi qua `getApiErrorText` |
+| 6 | `PUT /api/v1/moments/:postId/audience` | Bearer | `momentsService.changeAudience(postId, audience)` | Chỉ tác giả được đổi `'members'` ↔ `'friends'` |
+| 7 | `DELETE /api/v1/moments/:postId` | Bearer | `momentsService.deletePost(postId)` | Chỉ tác giả được xóa bài |
+| 8 | `PUT /api/v1/moments/:postId/like` | Bearer | `momentsService.likePost(postId)` | Idempotent; trả lại `MomentPostResponse` mới |
+| 9 | `DELETE /api/v1/moments/:postId/like` | Bearer | `momentsService.unlikePost(postId)` | Idempotent; trả lại `MomentPostResponse` mới |
+| 10 | `GET /api/v1/moments/:postId/comments` | Bearer | `momentsService.listComments(postId, { cursor, limit })` | Phân trang cursor cho bình luận |
+| 11 | `POST /api/v1/moments/:postId/comments` | Bearer | `momentsService.addComment(postId, content)` | `content` từ `1..1000` ký tự |
+| 12 | `DELETE /api/v1/moments/comments/:commentId` | Bearer | `momentsService.deleteComment(commentId)` | Chỉ tác giả bình luận hoặc tác giả bài đăng xóa được |
+| 13 | `GET /api/v1/moments/attachments/:attachmentId/url` | Bearer | `momentsService.getAttachmentUrl(attachmentId)` | Cấp signed URL + `expiresAt` khi mở xem ảnh/video chi tiết |
+| 14 | `GET /api/v1/moments/attachments/:attachmentId/thumbnail` | Bearer | `momentsService.getAttachmentThumbnailSource(attachmentId)` | Endpoint bảo vệ cần header **`Authorization: Bearer <token>`** (đã đóng gói sẵn trong helper trả về `{ uri, headers }`) |
+
+### 2.2. Checklist cụ thể khi sửa 5 file FE1
+
+1. **`app/(app)/meetup/[meetupId]/moments/index.tsx` (`FE-34`):**
+   - Kiểm tra `isServerMode = !USE_MOCK_API && UUID_REGEX.test(meetupId)` tương tự `moments-media.tsx` (hoặc chuyển hẳn sang API thật theo `USE_MOCK_API`).
+   - Khi `!USE_MOCK_API`: nạp album qua `momentsService.listAlbum(meetupId, { limit: 20 })` / action server trong `useMomentsMediaStore`, hỗ trợ kéo xuống làm mới (`RefreshControl`), phân trang tải thêm theo `nextCursor`, trạng thái `403`/`409`/`empty`/`loading`/`error`, và **ẩn khung test mock** (`Tester`).
+   - Lưu ý giữ trải nghiệm ảnh/video nhất quán (có thể tái sử dụng `MomentPostCard` + `mapMomentPostResponseToUi`).
+
+2. **`app/(app)/meetup/[meetupId]/moments/new.tsx` (`FE-34`):**
+   - Gọi `momentsService.getCapabilities()` khi mở màn để biết `maxFiles`, `maxPhotoBytes`, `videoEnabled`.
+   - Sinh `clientRequestId = generateUuidV4()` **giữ nguyên trong suốt các lần bấm "Thử lại"** cùng một nháp (chỉ tạo UUID mới khi đăng thành công hoặc tạo nháp mới) để tận dụng idempotency trên Backend.
+   - Đẩy ảnh lên qua `momentsService.createMoment(meetupId, { clientRequestId, content, audience: visibilityToAudience(draftVisibility), files: toMomentUploadFiles(draftMedia) })`.
+   - Ẩn switch `simulatePartialFailure` khi `!USE_MOCK_API`.
+
+3. **`components/moments/MomentDeleteDialog.tsx` (`FE-34` / `FE-35`):**
+   - Khi `!USE_MOCK_API`, gọi `await momentsService.deletePost(post.id)` (kèm cập nhật xóa bài khỏi state album/feed) thay vì chỉ gọi hàm mock `deletePost` trong store, hiển thị lỗi qua `getApiErrorText(t, err)` và chặn bấm đúp bằng `useSinglePress` / `loading`.
+
+4. **`components/meetup/MeetupFeatureLinks.tsx` (`FE-34`):**
+   - Kiểm tra `meetup.status === 'selected' || meetup.status === 'finished'` trước khi bật hoặc điều hướng sang Khoảnh khắc (`meetupMoments`, `meetupMomentsMedia`), vì Backend từ chối (`409`) tạo/xem album ở trạng thái `inviting` / `choosing` / `cancelled`.
+
+5. **`app/(app)/(tabs)/feed.tsx` & `app/(app)/moment/[postId].tsx` (`FE-35`):**
+   - **`feed.tsx`:** Khi `!USE_MOCK_API`, gọi `momentsService.listFeed({ cursor, limit: 20 })`, lưu `nextCursor`, hỗ trợ `RefreshControl` & load more, ẩn toàn bộ `FeedTester` (các nút `friend_post_1`/`friend_post_3` mock). Chú ý thẻ bài trên Bảng tin **không hiển thị thông tin riêng tư của meetup** nếu người xem chỉ là bạn bè ngoài meetup (Backend đã lược trừ dữ liệu nhạy cảm, FE không tự ghép thêm).
+   - **`moment/[postId].tsx`:** Khi `!USE_MOCK_API`, gọi `momentsService.getPost(postId)` và `momentsService.listComments(postId, { cursor, limit: 20 })`. Thích/bỏ thích gọi `likePost`/`unlikePost`; đổi chế độ xem gọi `changeAudience`; thêm/xóa bình luận gọi `addComment`/`deleteComment`. Với attachment không có URL công khai sẵn, dùng `getAttachmentThumbnailSource` / `getAttachmentUrl` giống `MomentPostCard`.
 
 ---
 
-## 6. Kịch bản Test E2E liên thông FE1 ↔ FE2 (sau khi cập nhật 6 đầu việc)
+## 3. Tài nguyên & Quy ước dùng chung toàn App
 
-1. **Khởi động Backend (`main` `a39cf5c`):** Chạy Redis, `npm run migration:run` (bảo đảm đủ 5 migration mới `1792400000000`–`1792440000000`), kiểm tra `.env` đã bật `RECOMMENDATION_PROVIDER_BUDGET_ENABLED=true`, `CLOUDINARY_ENABLED=true`, `MEETUP_TIME_POLL_CREATION_ENABLED=true`, `FIREBASE_ENABLED=true`, chạy `npm run start:dev`.
-2. **Tạo 2 tài khoản thật & kết bạn:** Đăng ký `User A` và `User B` trên Android Dev Build (có `google-services.json`); xác nhận `POST /notifications/devices` nhận native FCM token (`201`); kết bạn qua Bạn bè hoặc QR.
-3. **Chia sẻ vị trí & Bản đồ bạn bè (FE2):** Cả hai bật chia sẻ vị trí ở *Cài đặt vị trí*; kiểm tra trên *Bản đồ bạn bè* thấy marker thật (realtime `friend:location:updated`).
-4. **Tạo Meetup Bình chọn giờ & Nhận lời mời (FE1):** `User A` tạo Meetup chọn **Bình chọn giờ rảnh** (≥2 khung giờ + `preferenceDeadlineAt`), mời `User B`; `User B` chấp nhận và mở preview link mời (trạng thái *Đang chọn giờ*).
-5. **Bình chọn giờ, Sở thích & Chốt giờ / Đóng thu thập sớm (FE1 + FE2):**
-   - Hai thành viên tick chọn khung giờ (`PUT .../time-poll/votes/me`) và lưu sở thích + ngân sách + phương tiện (`PUT .../preferences`) ở hai khu vực độc lập.
-   - `User A` bấm **Chốt giờ** hoặc **Kết thúc thu thập sớm** (`close-early`).
-6. **Gợi ý địa điểm, Đổi giờ, Mở lại vòng & Tạo mới chu kỳ (FE2):**
-   - `User A` bấm **Tìm địa điểm** (`POST .../recommendation-runs` kèm 3 scope fields) → danh sách hiển thị Top K theo nhóm.
-   - `User A` bấm **Đổi giờ** → **Lưu giờ** (`PATCH .../schedule`) → cả hai thấy nhãn *Gợi ý theo giờ cũ*, vote/chốt bị khóa → `User A` bấm **Cập nhật gợi ý** (`refresh: true`) → ra danh sách & lượt vote mới.
-   - Kiểm tra **Mở lại vòng sở thích** (chọn hạn mới → `User B` sửa lại sở thích → chạy lại) và **Tạo mới** (`POST .../start-new` → chuyển về *Đang chọn giờ* ở `collectionCycle + 1`).
-7. **Bình chọn, Chốt địa điểm, Chat & Push 9.5 (FE1 + FE2):** Vote trên run đang hoạt động (`activeRecommendationRunId`, `COMPLETED`, `preferenceRound !== null`, khớp `scheduleRevision`), chốt địa điểm, test nhận push & chạm thông báo `meetup.time_confirmed`, `meetup.schedule_changed`, `meetup.reminder`, `chat.meetup_message`, `chat.direct_message` ở foreground/background/cold start.
+FE1 khi hoàn thiện `FE-34` & `FE-35` cần tuân thủ đúng quy ước dự án:
+- **Song ngữ 100% qua i18n:** Chỉ dùng `useTranslation()` + `locales/vi.json` & `locales/en.json` (tuyệt đối không dùng `isVi`/`isEn`, giữ 2 file khớp key 100%).
+- **Dark / Light mode:** Đọc màu từ `useTheme()`, không hardcode hex trong component mới.
+- **UX & Chống lặp thao tác:** Có `SkeletonBox` / `LoadingState`, `RefreshControl` kéo để làm mới, và bọc thao tác API/chuyển màn hình bằng `useSinglePress` hoặc `disabled={pending}`.
+- **Xử lý lỗi chuẩn Backend:** Dùng `getApiErrorText(t, err)` từ [`utils/apiError.ts`](../utils/apiError.ts).
+
+---
+
+## 4. Hướng dẫn Setup Local & Test E2E sau khi gắn xong `FE-34` & `FE-35`
+
+1. **Khởi động Backend mới nhất (`30cd4eb`):**
+   - Kiểm tra Redis & Postgres đang chạy.
+   - Chạy migration đủ tới `1792450000000-create-moments.ts` (**42 migration**):
+     ```powershell
+     npm run migration:run
+     npm run start:dev
+     ```
+   - Trong `.env` của `Meet-Up-Mobile-App-BE`, bảo đảm đã bật:
+     - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` *(bắt buộc để upload ảnh avatar & Moments)*
+     - `MEETUP_TIME_POLL_CREATION_ENABLED=true`
+     - `FIREBASE_ENABLED=true`
+     - `RECOMMENDATION_PROVIDER_BUDGET_ENABLED=true`
+     - `MOMENTS_VIDEO_ENABLED=true` *(bật nếu muốn test video `FE-36`; nếu để `false`, app tự chuyển sang chế độ chỉ chọn ảnh theo `/moments/capabilities`)*
+2. **Khởi động Frontend (`EXPO_PUBLIC_USE_MOCK_API=false`):**
+   - Chạy `pnpm start -c` để nạp sạch `.env`.
+   - Kiểm tra kết nối bằng hai tài khoản thật (`User A`, `User B`) đã kết bạn và bật chia sẻ vị trí.
+3. **Kịch bản E2E kiểm chứng liên thông cuối cùng:**
+   - **Bước 1 (`FE-01`..`FE-12`, `FE-30`..`FE-32`):** Tạo meetup bình chọn giờ hoặc hẹn ngay → bình chọn/chốt giờ → nhập sở thích + chọn phương tiện → tìm địa điểm → test đổi giờ/cập nhật gợi ý → vote & chốt địa điểm.
+   - **Bước 2 (`FE-33` + `FE-15`):** Thành viên B bấm *Không tham gia nữa* sau khi đã chốt → xác nhận dừng chia sẻ vị trí meetup, bản đồ bạn bè **không xóa nhầm** người vẫn còn là bạn bè, và màn Chat nhóm của B khóa chỉ đọc (`403 CHAT_FORBIDDEN` / banner chỉ đọc).
+   - **Bước 3 (`FE-34` + `FE-36`):** A & B vào Album Khoảnh khắc (`moments` & `moments-media`) → kiểm tra capabilities → đăng bài gồm chữ + ảnh (+ video nếu `MOMENTS_VIDEO_ENABLED=true`), thử retry khi rớt mạng → kiểm tra mở bài từ Lịch sử meetup (`HistoryCard`).
+   - **Bước 4 (`FE-35`):** User A đăng 1 bài `members` và 1 bài `friends` → mở Bảng tin (`feed.tsx`) từ tài khoản bạn bè C (không tham gia meetup) để xác nhận chỉ thấy bài `friends`, không lộ chi tiết meetup → test like, comment, xóa comment, đổi audience `friends` → `members`, và mở deep link khi bài đã bị xóa hoặc mất quyền xem.
+
+---
+
+## 5. Bảng tổng hợp 36/36 hạng mục cho File Excel
+
+*(Tổng 267 điểm: FE2 141 điểm [20 mã] — FE1 126 điểm [16 mã])*
+
+| Mã | Phụ trách | Điểm | Trạng thái hiện tại (12/12/2026) | Ghi chú đánh dấu Excel |
+|---|---|---:|---|---|
+| `FE-01` | FE1 | 8 | **Đã xong** | Auth Register/Login/Refresh/Logout/Me *(Google OAuth theo flag BE)* |
+| `FE-02` | FE1 | 5 | **Đã xong** | Profile + Preferences + Upload Avatar qua `/media/uploads` |
+| `FE-03` | FE1 | 8 | **Đã xong** | Tìm bạn, lời mời, accept/reject, unfriend, mở chat |
+| `FE-04` | FE2 | 8 | **Đã xong** | Quyền GPS, bật/tắt chia sẻ vị trí, retry & sync với Map |
+| `FE-05` | FE2 | 13 | **Đã xong** | Bản đồ bạn bè realtime, stale, approximate, optimize lag/theme |
+| `FE-06` | FE2 | 8 | **Đã xong** | Socket `/realtime`, reconnect, presence, location & meetup events |
+| `FE-07` | FE1 | 13 | **Đã xong** | Tạo/sửa/hủy Meetup, phân trang, detail canonical |
+| `FE-08` | FE1 | 5 | **Đã xong** | Lời mời Meetup, accept/reject, trạng thái thành viên |
+| `FE-09` | FE1 | 5 | **Đã xong** | Sở thích meetup, `expectedCollectionCycle`/`Round`, AI draft chữ |
+| `FE-10` | FE2 | 13 | **Đã xong** | Top K địa điểm, ETA nhóm/cá nhân, scale label, skeleton/scroll |
+| `FE-11` | FE2 | 5 | **Đã xong** | Chi tiết địa điểm, lọc `openAtMeetup`, Google Maps place URI |
+| `FE-12` | FE1 | 8 | **Đã xong** | Vote realtime & Finalize theo `activeRecommendationRunId` |
+| `FE-13` | FE2 | 8 | **Đã xong** | Native FCM token, deep link, Foreground suppression |
+| `FE-14` | FE1 | 8 | **Đã xong** | Lịch sử (có phân trang & link album), Yêu thích (có phân trang) |
+| `FE-15` | FE2 | 8 | **Đã xong** | Chat nhóm realtime, file/ảnh/GPS, khóa chỉ đọc `403`/rời nhóm, `EmptyState` |
+| `FE-16` | FE2 | 5 | **Đã xong** | AI giải thích đề xuất song ngữ + fallback |
+| `FE-17` | FE2 | 5 | **Đã xong** | Phát hiện bạn ở gần ~3km qua `privacyService` + Socket |
+| `FE-18` | FE1 | 5 | **Đã xong** | Admin tối giản (khóa/mở khóa qua `adminService`) |
+| `FE-19` | FE1 | 8 | **Đã xong** | Trạng thái lỗi, offline, GPS/privacy & banner |
+| `FE-20` | FE2 | 8 | **Đã xong** | Polish hiệu năng, Lucide icons, xóa dev menu thừa |
+| `FE-21` | FE1 | 8 | **Đã xong** | App shell, tabs, theme Dark/Light, common components |
+| `FE-22` | FE2 | 5 | **Đã xong** | Impression `RecommendationShown` & feedback events |
+| `FE-23` | FE2 | 8 | **Đã xong** | `scheduledAt` & opening tại giờ hẹn, `STALE_CONTEXT` |
+| `FE-24` | FE2 | 5 | **Đã xong** | Phương tiện `TWO_WHEELER`/`DRIVE` & nhãn traffic |
+| `FE-25` | FE2 | 5 | **Đã xong** | Cảnh báo thời tiết & lọc outdoor nới lỏng |
+| `FE-26` | FE2 | 3 | **Đã xong** | Badge `CLOSING_SOON` theo dữ liệu Backend |
+| `FE-27` | FE2 | 5 | **Đã xong** | Projection kết quả theo từng viewer |
+| `FE-28` | FE1 | 8 | **Đã xong** | Invite link tạo/thu hồi/preview/accept |
+| `FE-29` | FE1 | 8 | **Đã xong** | QR kết bạn public handle & temporary QR session |
+| `FE-30` | FE1 | 13 | **Đã xong** | Hẹn ngay / Bình chọn giờ rảnh (`meetupTimePollService` API thật) |
+| `FE-31` | FE2 | 8 | **Đã xong** | Đổi giờ hẹn, mở lại vòng, đóng sớm, tạo mới chu kỳ |
+| `FE-32` | FE2 | 5 | **Đã xong** | Push lịch hẹn (`time_confirmed`, `schedule_changed`, `reminder`, `cancelled`) |
+| `FE-33` | FE2 | 8 | **Đã xong** | Danh sách thành viên & Rời meetup sau chốt (BE 9.6 + `MeetupMemberChanged.v1`) |
+| `FE-34` | **FE1** | **8** | **Còn lại (Mock)** | Cần gắn `moments/index.tsx`, `moments/new.tsx`, `MomentDeleteDialog`, guard `MeetupFeatureLinks` sang `momentsService` |
+| `FE-35` | **FE1** | **8** | **Còn lại (Mock)** | Cần gắn `feed.tsx`, `moment/[postId].tsx`, `MomentDeleteDialog` sang `momentsService` |
+| `FE-36` | FE2 | 8 | **Đã xong** | Khoảnh khắc Video & Tệp hỗn hợp gắn API thật `momentsService` (BE 9.9) |
