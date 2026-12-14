@@ -135,10 +135,42 @@ function logDevApiError(err: unknown, error: ApiError, config?: AxiosRequestConf
   console.warn(parts.join(' '));
 }
 
+const MOMENT_MESSAGE_SERVER_CODES: readonly (readonly [RegExp, string])[] = [
+  [/videos must be \d+ seconds or shorter/i, 'MOMENT_VIDEO_TOO_LONG'],
+  [/video moments are temporarily unavailable/i, 'MOMENT_VIDEO_DISABLED'],
+  [
+    /file signature does not match|file type, extension, or size is invalid/i,
+    'MOMENT_UNSUPPORTED_FORMAT',
+  ],
+  [/exceed the \d+ mb total limit/i, 'MOMENT_TOTAL_SIZE_EXCEEDED'],
+  [/each video must be/i, 'MOMENT_VIDEO_TOO_LARGE'],
+  [/each photo must be/i, 'MOMENT_PHOTO_TOO_LARGE'],
+  [/at most \d+ files/i, 'MOMENT_TOO_MANY_FILES'],
+  [/video thumbnail processing failed/i, 'MOMENT_THUMBNAIL_FAILED'],
+  [/moment media upload failed/i, 'MOMENT_UPLOAD_FAILED'],
+  [/file too large/i, 'MOMENT_FILE_TOO_LARGE'],
+];
+
+function inferServerCodeFromMessage(message: unknown, status?: number): string | undefined {
+  const raw =
+    typeof message === 'string'
+      ? message
+      : Array.isArray(message) && typeof message[0] === 'string'
+        ? message[0]
+        : '';
+  for (const [pattern, code] of MOMENT_MESSAGE_SERVER_CODES) {
+    if (pattern.test(raw)) return code;
+  }
+  if (status === 413) return 'MOMENT_FILE_TOO_LARGE';
+  return undefined;
+}
+
 export function toApiError(err: unknown): ApiError {
   if (isAxiosError(err)) {
     const status = err.response?.status;
-    const body = err.response?.data as { code?: unknown; details?: { publicReason?: unknown } } | undefined;
+    const body = err.response?.data as
+      | { code?: unknown; message?: unknown; details?: { publicReason?: unknown } }
+      | undefined;
     const mapped = typeof body?.code === 'string' ? SERVER_ERROR_CODES[body.code] : undefined;
     const publicReason = body?.details?.publicReason;
     if (mapped) {
@@ -154,11 +186,15 @@ export function toApiError(err: unknown): ApiError {
       if (networkStatus.isOffline()) return { code: 'offline' };
       return { code: isNativeTimeoutError(err) ? 'timeout' : 'network' };
     }
+    const resolvedServerCode =
+      typeof body?.code === 'string'
+        ? body.code
+        : inferServerCodeFromMessage(body?.message, status);
     // Không trả message thô từ server/axios (tiếng Anh, có thể lộ chi tiết) — UI dùng errors.<code>
     return {
       code: toAppError(err).code,
       status,
-      ...(typeof body?.code === 'string' ? { serverCode: body.code } : {}),
+      ...(resolvedServerCode ? { serverCode: resolvedServerCode } : {}),
     };
   }
   if (err && typeof err === 'object' && 'code' in err) {

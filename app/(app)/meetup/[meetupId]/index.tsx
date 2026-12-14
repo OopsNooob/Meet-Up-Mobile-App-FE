@@ -566,7 +566,7 @@ export default function MeetupDetailScreen() {
 
       {showInviteLink && <InviteLinkSection meetup={meetup} />}
 
-      {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} />}
+      {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} meetupStatus={meetup.status} />}
       {/* FE-34: meetup đã kết thúc vẫn mở lại được album cho thành viên */}
       {!active && meetup.status === 'finished' && (isOrganizer || myStatus === 'accepted') && (
         <Button

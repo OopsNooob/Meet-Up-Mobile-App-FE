@@ -149,7 +149,7 @@ export function InviteLinkSection({ meetup }: { meetup: Meetup }) {
             getLabel={(h) => t('invite.duration_hours', { count: h })}
             label={t('invite.duration_label')}
           />
-          <Button label={t('invite.create')} icon={Link2} onPress={create} loading={creating} testID="invite-create" />
+          <Button label={t('invite.create')} icon={Link2} fullWidth onPress={create} loading={creating} testID="invite-create" />
         </>
       ) : (
         <InlineAlert tone="info" title={t('invite.too_late_title')} message={t('invite.too_late_message')} />

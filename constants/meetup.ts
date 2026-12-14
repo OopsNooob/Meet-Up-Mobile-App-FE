@@ -3,14 +3,34 @@ import type { InvitationBlockReason, Meetup, MeetupDetail, MeetupMember, MeetupS
 export const DEFAULT_MEETUP_PLACE_TYPES = [
   'cafe',
   'restaurant',
+  'dessert_shop',
   'bar',
   'movie_theater',
   'shopping_mall',
   'park',
+  'amusement_center',
+  'sports_complex',
+  'live_music_venue',
   'bowling_alley',
 ] as const;
 
-export const MEETUP_RADIUS_OPTIONS_M = [500, 1000, 2000, 3000, 5000, 10000] as const;
+export const MEETUP_RADIUS_MIN_M = 100;
+export const MEETUP_RADIUS_MAX_M = 50_000;
+export const MEETUP_RECOMMENDATION_MAX_RADIUS_M = 10_000;
+export const MEETUP_RADIUS_OPTIONS_M = [
+  100,
+  250,
+  500,
+  1000,
+  2000,
+  3000,
+  5000,
+  10000,
+  15000,
+  20000,
+  30000,
+  50000,
+] as const;
 export const DEFAULT_MEETUP_RADIUS_M = 2000;
 
 export const MEETUP_TITLE_MAX_LENGTH = 150;

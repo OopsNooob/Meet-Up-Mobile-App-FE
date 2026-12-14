@@ -31,6 +31,7 @@ interface TravelModeModalProps {
   error?: ApiError | null;
   onSelectMode: (mode: TravelMode) => void | Promise<void>;
   routingPreference: RoutingPreference;
+  requestedRoutingPreference?: RoutingPreference;
 }
 
 export function TravelModeModal({
@@ -44,6 +45,7 @@ export function TravelModeModal({
   error = null,
   onSelectMode,
   routingPreference,
+  requestedRoutingPreference,
 }: TravelModeModalProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -310,7 +312,11 @@ export function TravelModeModal({
               {routingPreference === 'TRAFFIC_AWARE' ? (
                 <Badge label={t('fe2.recommendation.traffic_aware_badge')} tone="success" icon={TrafficCone} />
               ) : (
-                <Badge label={t('fe2.recommendation.traffic_unaware_badge')} tone="warning" icon={Route} />
+                <Badge
+                  label={t('fe2.recommendation.traffic_unaware_badge')}
+                  tone={requestedRoutingPreference === 'TRAFFIC_AWARE' ? 'warning' : 'neutral'}
+                  icon={Route}
+                />
               )}
               <Text style={styles.routingNote}>
                 {t('fe2.recommendation.routing_config_note')}

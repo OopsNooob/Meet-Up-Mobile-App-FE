@@ -53,11 +53,15 @@ export function validateRegister(input: Record<RegisterField, string>): FieldErr
 }
 export type MeetupFormField = 'title' | 'scheduledAt' | 'placeType' | 'searchRadiusM' | 'inviteeIds';
 
+const MEETUP_PLACE_TYPE_PATTERN = /^[a-z][a-z0-9_]{0,99}$/;
+
 export function validateMeetupForm(
   input: { title: string; scheduledAt: Date; placeType: string | null; searchRadiusM: number; inviteeIds: string[] },
-  options: { minScheduledAt: Date; titleMaxLength: number },
+  options: { minScheduledAt: Date; titleMaxLength: number; minRadiusM?: number; maxRadiusM?: number },
 ): FieldErrors<MeetupFormField> {
   const title = input.title.trim();
+  const minRadiusM = options.minRadiusM ?? 100;
+  const maxRadiusM = options.maxRadiusM ?? 50_000;
   return {
     title: !title
       ? 'validation.meetup_title_required'
@@ -69,8 +73,19 @@ export function validateMeetupForm(
       : input.scheduledAt.getTime() < options.minScheduledAt.getTime()
         ? 'validation.meetup_time_too_soon'
         : undefined,
-    placeType: input.placeType ? undefined : 'validation.meetup_place_type_required',
-    searchRadiusM: input.searchRadiusM > 0 ? undefined : 'validation.meetup_radius_required',
+    placeType: !input.placeType
+      ? 'validation.meetup_place_type_required'
+      : !MEETUP_PLACE_TYPE_PATTERN.test(input.placeType)
+        ? 'validation.meetup_place_type_invalid'
+        : undefined,
+    searchRadiusM:
+      !Number.isFinite(input.searchRadiusM) || input.searchRadiusM <= 0
+        ? 'validation.meetup_radius_required'
+        : !Number.isInteger(input.searchRadiusM) ||
+            input.searchRadiusM < minRadiusM ||
+            input.searchRadiusM > maxRadiusM
+          ? 'validation.meetup_radius_range'
+          : undefined,
     inviteeIds: input.inviteeIds.length > 0 ? undefined : 'validation.meetup_invitees_required',
   };
 }

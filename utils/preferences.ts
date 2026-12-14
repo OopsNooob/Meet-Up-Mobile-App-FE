@@ -24,9 +24,15 @@ export function buildMeetupPreferenceFromProfile(
   return [...byTag].map(([tagCode, level]) => ({ tagCode, level, source: 'profile_fallback' }));
 }
 
-export function nextPreferenceLevel(level: PreferenceLevel | null): PreferenceLevel | null {
-  const index = PREFERENCE_LEVEL_CYCLE.indexOf(level);
-  return PREFERENCE_LEVEL_CYCLE[(index + 1) % PREFERENCE_LEVEL_CYCLE.length];
+export function nextPreferenceLevel(
+  level: PreferenceLevel | null,
+  availableLevels?: readonly PreferenceLevel[],
+): PreferenceLevel | null {
+  const cycle: readonly (PreferenceLevel | null)[] = availableLevels
+    ? [null, ...availableLevels]
+    : PREFERENCE_LEVEL_CYCLE;
+  const index = cycle.indexOf(level);
+  return cycle[(index + 1) % cycle.length];
 }
 
 export function toSelection(prefs: readonly { tagCode: string; level: PreferenceLevel }[]): PreferenceSelection {

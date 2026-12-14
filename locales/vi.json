@@ -41,7 +41,9 @@
     "meetup_time_required": "Vui lòng chọn thời gian",
     "meetup_time_too_soon": "Thời gian gặp phải sau hiện tại ít nhất {{minutes}} phút",
     "meetup_place_type_required": "Vui lòng chọn loại địa điểm",
+    "meetup_place_type_invalid": "Mã loại địa điểm không hợp lệ",
     "meetup_radius_required": "Vui lòng chọn bán kính tìm địa điểm",
+    "meetup_radius_range": "Bán kính phải từ {{minRadius}} đến {{maxRadius}}",
     "meetup_invitees_required": "Vui lòng mời ít nhất 1 người bạn",
     "time_option_past": "Khung giờ đã qua hoặc quá sát hiện tại (cần sau ít nhất 10 phút)",
     "time_option_duplicate": "Trùng với một khung giờ khác",
@@ -66,10 +68,14 @@
     "place_types": {
       "cafe": "Quán cà phê",
       "restaurant": "Nhà hàng",
+      "dessert_shop": "Tráng miệng",
       "bar": "Quán bar",
       "movie_theater": "Rạp phim",
       "shopping_mall": "Trung tâm thương mại",
       "park": "Công viên",
+      "amusement_center": "Khu giải trí",
+      "sports_complex": "Thể thao",
+      "live_music_venue": "Nhạc sống",
       "bowling_alley": "Bowling"
     },
     "form": {
@@ -80,6 +86,7 @@
       "place_type": "Loại địa điểm",
       "radius": "Bán kính tìm địa điểm",
       "radius_hint": "Gợi ý địa điểm nằm trong bán kính này quanh vị trí của nhóm.",
+      "radius_recommendation_cap_hint": "Lưu ý: Meetup lưu được tới 50 km, nhưng lượt gợi ý địa điểm nhóm của máy chủ hiện giới hạn tối đa {{maxRec}}.",
       "members": "Thành viên",
       "members_selected": "Đã chọn {{count}} người",
       "members_more": "+{{count}} người khác",
@@ -672,7 +679,17 @@
       "weather_unavailable_banner": "Chưa lấy được dữ liệu thời tiết cho giờ hẹn này. Kết quả vẫn hiển thị bình thường.",
       "possible_rain_badge": "Có khả năng mưa quanh giờ hẹn",
       "estimated_travel_time_label": "Thời gian di chuyển ước tính",
-      "map_no_coordinates_notice": "Tọa độ bản đồ chưa khả dụng cho lượt gợi ý này."
+      "map_no_coordinates_notice": "Tọa độ bản đồ chưa khả dụng cho lượt gợi ý này.",
+      "weather_pill_off": "Thời tiết: Tắt",
+      "weather_pill_warn": "Thời tiết: Cảnh báo",
+      "weather_pill_filter": "Thời tiết: Lọc ngoài trời",
+      "weather_pill_relaxed": "Thời tiết: Nới lỏng lọc ngoài trời",
+      "weather_pending_title": "Đã thay đổi chính sách thời tiết",
+      "weather_pending_desc": "Danh sách hiện tại vẫn theo lượt gợi ý trước. Bấm Cập nhật gợi ý để áp dụng chính sách mới từ máy chủ.",
+      "weather_pending_cta": "Cập nhật gợi ý",
+      "weather_pending_modal_hint": "Lựa chọn mới sẽ được áp dụng khi bạn bấm Cập nhật gợi ý ở màn hình danh sách.",
+      "weather_applied_label": "Chính sách thời tiết của lượt gợi ý hiện tại",
+      "weather_readonly_note": "Chỉ trưởng nhóm mới có thể thay đổi chính sách thời tiết cho lượt tìm kiếm tiếp theo."
     },
     "recommendation_data": {
       "p1_hours_1": "Thứ 2–6: 07:00 – 22:30",
@@ -1110,6 +1127,7 @@
     "keep_editing": "Tiếp tục sửa",
     "preferences_title": "Sở thích mặc định",
     "preferences_prefill_hint": "Sở thích này dùng để điền sẵn khi bạn tham gia meetup mới. Thay đổi ở đây không ảnh hưởng các meetup đã có.",
+    "preferences_default_normal_hint": "Các loại không chọn mặc định ở mức Bình thường. Bấm tag để đổi giữa Ưu tiên, Tránh và mặc định.",
     "preferences_empty_title": "Chưa chọn sở thích nào",
     "preferences_empty_description": "Chọn vài hoạt động bạn thích hoặc muốn tránh để lần sau tham gia meetup nhanh hơn.",
     "preferences_choose": "Chọn sở thích"
@@ -1588,6 +1606,46 @@
     "INTERNAL_SERVER_ERROR": {
       "title": "Lỗi hệ thống máy chủ",
       "description": "Máy chủ gặp sự cố bất ngờ. Vui lòng thử lại sau."
+    },
+    "MOMENT_VIDEO_TOO_LONG": {
+      "title": "Video quá dài",
+      "description": "Video không được dài quá 60 giây."
+    },
+    "MOMENT_VIDEO_DISABLED": {
+      "title": "Chưa bật tải video",
+      "description": "Máy chủ hiện chưa bật tải video cho Khoảnh khắc."
+    },
+    "MOMENT_UNSUPPORTED_FORMAT": {
+      "title": "Định dạng tệp không hợp lệ",
+      "description": "Tệp không khớp định dạng hỗ trợ. Hãy chọn ảnh JPG/PNG/WebP hoặc video MP4/WebM."
+    },
+    "MOMENT_TOTAL_SIZE_EXCEEDED": {
+      "title": "Tổng dung lượng quá lớn",
+      "description": "Tổng dung lượng tệp vượt quá giới hạn 50 MB của một bài đăng."
+    },
+    "MOMENT_VIDEO_TOO_LARGE": {
+      "title": "Video quá nặng",
+      "description": "Mỗi video không được vượt quá 20 MB."
+    },
+    "MOMENT_PHOTO_TOO_LARGE": {
+      "title": "Ảnh quá nặng",
+      "description": "Mỗi ảnh không được vượt quá 10 MB."
+    },
+    "MOMENT_FILE_TOO_LARGE": {
+      "title": "Tệp vượt quá dung lượng",
+      "description": "Mỗi tệp tải lên không được vượt quá 20 MB."
+    },
+    "MOMENT_TOO_MANY_FILES": {
+      "title": "Quá số lượng tệp",
+      "description": "Mỗi bài khoảnh khắc chỉ đính kèm tối đa 5 tệp."
+    },
+    "MOMENT_THUMBNAIL_FAILED": {
+      "title": "Không tạo được ảnh bìa video",
+      "description": "Máy chủ chưa xử lý được ảnh xem trước cho video này. Vui lòng thử lại hoặc chọn video khác."
+    },
+    "MOMENT_UPLOAD_FAILED": {
+      "title": "Tải tệp lên thất bại",
+      "description": "Không thể tải ảnh/video lên máy chủ lúc này. Bạn có thể bấm Thử đăng lại."
     }
   },
   "place_details": {
@@ -2031,6 +2089,8 @@
       "permission_denied": "Cần quyền truy cập thư viện ảnh/video để chọn tệp.",
       "remove_file": "Bỏ tệp",
       "add_more": "Thêm tệp",
+      "video_badge_short": "Video",
+      "pick_error": "Không thể mở trình chọn ảnh/video lúc này. Vui lòng thử lại.",
       "video_disabled_notice": "Máy chủ hiện chỉ bật tải ảnh cho Khoảnh khắc (video đang tắt).",
       "server_limits_note": "Giới hạn máy chủ: tối đa {{maxFiles}} tệp, ảnh tối đa {{maxPhotoMb}} MB, video tối đa {{maxVideoMb}} MB ({{maxVideoSec}} giây), tổng tối đa {{maxTotalMb}} MB.",
       "server_limits_photos_only_note": "Giới hạn máy chủ: tối đa {{maxFiles}} ảnh, mỗi ảnh tối đa {{maxPhotoMb}} MB, tổng tối đa {{maxTotalMb}} MB.",
@@ -2146,7 +2206,10 @@
       "no_permission_title": "Bạn không có quyền xem bài này",
       "no_permission_description": "Tác giả chỉ chia sẻ bài với thành viên meetup, hoặc vừa đổi đối tượng xem.",
       "comments_label": "{{count}} bình luận",
-      "share": "Chia sẻ link bài"
+      "share": "Chia sẻ link bài",
+      "switch_to_friends": "Đổi sang Bạn bè và Meetup",
+      "switch_to_members": "Đổi sang Chỉ thành viên Meetup",
+      "audience_updated_toast": "Đã cập nhật quyền xem bài viết"
     },
     "share": {
       "message": "Xem khoảnh khắc này trên MeetUp: {{link}}"
@@ -2157,7 +2220,12 @@
       "placeholder": "Viết bình luận…",
       "send": "Gửi bình luận",
       "sending": "Đang gửi…",
-      "failed": "Gửi lỗi — kiểm tra kết nối"
+      "failed": "Gửi lỗi — kiểm tra kết nối",
+      "delete": "Xóa bình luận",
+      "delete_confirm_title": "Xóa bình luận này?",
+      "delete_confirm_message": "Bình luận sẽ bị xóa vĩnh viễn khỏi bài viết.",
+      "deleted_toast": "Đã xóa bình luận",
+      "load_more": "Xem thêm bình luận"
     },
     "newsfeed": {
       "privacy_hint": "Bài từ các meetup của bạn và bài bạn bè mở cho bạn bè xem.",
@@ -2168,6 +2236,21 @@
       "context_meetup": "Trong meetup: {{title}}",
       "context_friend": "Từ một buổi gặp của {{name}}",
       "go_feed": "Về Bảng tin"
+    },
+    "filter": {
+      "btn_friends": "Lọc theo bạn bè",
+      "btn_members": "Lọc theo thành viên",
+      "btn_active": "Đang lọc ({{count}})",
+      "modal_title_friends": "Chọn bạn bè muốn xem",
+      "modal_title_members": "Chọn thành viên muốn xem",
+      "search_placeholder": "Tìm theo tên...",
+      "clear_btn": "Xóa bộ lọc",
+      "apply_btn": "Áp dụng",
+      "apply_count_btn": "Áp dụng ({{count}})",
+      "no_people": "Chưa có ai để chọn lọc.",
+      "no_search_match": "Không tìm thấy ai khớp từ khóa này.",
+      "empty_title": "Chưa có bài viết từ người đã chọn",
+      "empty_desc": "Thử xóa bộ lọc hoặc tải thêm bài viết cũ hơn."
     }
   },
   "pagination": {
