@@ -41,7 +41,9 @@
     "meetup_time_required": "Vui lòng chọn thời gian",
     "meetup_time_too_soon": "Thời gian gặp phải sau hiện tại ít nhất {{minutes}} phút",
     "meetup_place_type_required": "Vui lòng chọn loại địa điểm",
+    "meetup_place_type_invalid": "Mã loại địa điểm không hợp lệ",
     "meetup_radius_required": "Vui lòng chọn bán kính tìm địa điểm",
+    "meetup_radius_range": "Bán kính phải từ {{minRadius}} đến {{maxRadius}}",
     "meetup_invitees_required": "Vui lòng mời ít nhất 1 người bạn",
     "time_option_past": "Khung giờ đã qua hoặc quá sát hiện tại (cần sau ít nhất 10 phút)",
     "time_option_duplicate": "Trùng với một khung giờ khác",
@@ -66,10 +68,14 @@
     "place_types": {
       "cafe": "Quán cà phê",
       "restaurant": "Nhà hàng",
+      "dessert_shop": "Tráng miệng",
       "bar": "Quán bar",
       "movie_theater": "Rạp phim",
       "shopping_mall": "Trung tâm thương mại",
       "park": "Công viên",
+      "amusement_center": "Khu giải trí",
+      "sports_complex": "Thể thao",
+      "live_music_venue": "Nhạc sống",
       "bowling_alley": "Bowling"
     },
     "form": {
@@ -80,6 +86,7 @@
       "place_type": "Loại địa điểm",
       "radius": "Bán kính tìm địa điểm",
       "radius_hint": "Gợi ý địa điểm nằm trong bán kính này quanh vị trí của nhóm.",
+      "radius_recommendation_cap_hint": "Lưu ý: Meetup lưu được tới 50 km, nhưng lượt gợi ý địa điểm nhóm của máy chủ hiện giới hạn tối đa {{maxRec}}.",
       "members": "Thành viên",
       "members_selected": "Đã chọn {{count}} người",
       "members_more": "+{{count}} người khác",

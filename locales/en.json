@@ -41,7 +41,9 @@
     "meetup_time_required": "Please choose a time",
     "meetup_time_too_soon": "Meetup time must be at least {{minutes}} minutes from now",
     "meetup_place_type_required": "Please choose a place type",
+    "meetup_place_type_invalid": "Invalid place type code",
     "meetup_radius_required": "Please choose a search radius",
+    "meetup_radius_range": "Radius must be between {{minRadius}} and {{maxRadius}}",
     "meetup_invitees_required": "Please invite at least 1 friend",
     "time_option_past": "This time has passed or is too soon (at least 10 minutes from now)",
     "time_option_duplicate": "Same as another time option",
@@ -66,10 +68,14 @@
     "place_types": {
       "cafe": "Cafe",
       "restaurant": "Restaurant",
+      "dessert_shop": "Dessert shop",
       "bar": "Bar",
       "movie_theater": "Cinema",
       "shopping_mall": "Shopping mall",
       "park": "Park",
+      "amusement_center": "Entertainment",
+      "sports_complex": "Sports complex",
+      "live_music_venue": "Live music",
       "bowling_alley": "Bowling"
     },
     "form": {
@@ -80,6 +86,7 @@
       "place_type": "Place type",
       "radius": "Place search radius",
       "radius_hint": "Suggested places will be within this radius around the group.",
+      "radius_recommendation_cap_hint": "Note: Meetups can save up to 50 km, while group recommendation runs are currently capped at {{maxRec}} by the server.",
       "members": "Members",
       "members_selected": "{{count}} selected",
       "members_more": "+{{count}} more",
