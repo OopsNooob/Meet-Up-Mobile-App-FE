@@ -50,6 +50,8 @@ export interface MomentPostCardProps {
   onShare?: (post: MomentPost) => void;
   /** FE-34: chỉ truyền khi người xem là tác giả → hiện menu Xóa bài */
   onDelete?: (post: MomentPost) => void;
+  /** FE-35: chỉ truyền khi người xem là tác giả → đổi quyền xem (Thành viên / Bạn bè) */
+  onToggleAudience?: (post: MomentPost) => void;
   /** Phase 9.7–9.9: resolve signed 5-minute Cloudinary media URL for server attachments */
   onResolveMediaUrl?: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
 }
@@ -161,6 +163,7 @@ export function MomentPostCard({
   onPressComments,
   onShare,
   onDelete,
+  onToggleAudience,
   onResolveMediaUrl,
 }: MomentPostCardProps) {
   const { t, i18n } = useTranslation();
@@ -214,7 +217,7 @@ export function MomentPostCard({
               : t('moments.visibility.meetup_only_short')
           }
         />
-        {onDelete && (
+        {(onDelete || onToggleAudience) && (
           <TouchableOpacity
             onPress={() => setMenuOpen((v) => !v)}
             hitSlop={10}
@@ -229,20 +232,54 @@ export function MomentPostCard({
         )}
       </View>
 
-      {menuOpen && onDelete && (
+      {menuOpen && (onDelete || onToggleAudience) && (
         <View style={[styles.menu, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
-          <TouchableOpacity
-            style={styles.menuItem}
-            onPress={() => {
-              setMenuOpen(false);
-              onDelete(post);
-            }}
-            accessibilityRole="button"
-            testID={`moment-delete-${post.id}`}
-          >
-            <Trash2 size={16} color={colors.danger} />
-            <Text style={[styles.menuText, { color: colors.danger }]}>{t('moments.post.delete')}</Text>
-          </TouchableOpacity>
+          {onToggleAudience && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                onToggleAudience(post);
+              }}
+              accessibilityRole="button"
+              testID={`moment-toggle-audience-${post.id}`}
+            >
+              {post.visibility === 'meetup_and_friends' ? (
+                <Lock size={16} color={colors.text} />
+              ) : (
+                <Globe2 size={16} color={colors.primary} />
+              )}
+              <Text
+                style={[
+                  styles.menuText,
+                  {
+                    color:
+                      post.visibility === 'meetup_and_friends' ? colors.text : colors.primary,
+                  },
+                ]}
+              >
+                {post.visibility === 'meetup_and_friends'
+                  ? t('moments.post.switch_to_members')
+                  : t('moments.post.switch_to_friends')}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onDelete && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                onDelete(post);
+              }}
+              accessibilityRole="button"
+              testID={`moment-delete-${post.id}`}
+            >
+              <Trash2 size={16} color={colors.danger} />
+              <Text style={[styles.menuText, { color: colors.danger }]}>
+                {t('moments.post.delete')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 

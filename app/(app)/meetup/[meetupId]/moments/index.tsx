@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Camera, ImageOff, Lock, Plus, Wrench } from 'lucide-react-native';
+import { Camera, ImageOff, Lock, Plus, Users, Wrench } from 'lucide-react-native';
 import {
   Button,
   Card,
@@ -11,24 +11,37 @@ import {
   LoadingState,
   PaginationFooter,
   Screen,
+  useToast,
 } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
+import {
+  MomentAuthorFilterBar,
+  MomentAuthorFilterModal,
+  buildMomentFilterAuthors,
+  filterPostsByAuthorIds,
+  type MomentFilterAuthor,
+} from '@/components/moments/MomentAuthorFilterModal';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { getMyMember, isMeetupOrganizer } from '@/constants/meetup';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useClientPagination } from '@/hooks/useClientPagination';
+import { useFriends } from '@/hooks/useFriends';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
+import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { isMeetupGoneError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
-import type { MomentPost } from '@/types/moments';
+import type { MomentPost, MomentVisibility } from '@/types/moments';
+import { getApiErrorText } from '@/utils/apiError';
 
 const EMPTY_POSTS: MomentPost[] = [];
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
  * FE-34 — Album Khoảnh khắc riêng của meetup (dữ liệu mẫu, chưa gắn API).
@@ -72,18 +85,47 @@ export default function MeetupMomentsScreen() {
       </Screen>
     );
   }
+  const isServerMeetup = !USE_MOCK_API && UUID_REGEX.test(meetup.id);
+  if (isServerMeetup && meetup.status !== 'selected' && meetup.status !== 'finished') {
+    return (
+      <Screen>
+        <AlbumUnavailable />
+      </Screen>
+    );
+  }
   return <Album meetup={meetup} />;
+}
+
+function AlbumUnavailable() {
+  const { t } = useTranslation();
+  const handleBack = useSinglePress(
+    () => (router.canGoBack() ? router.back() : router.replace(routes.tabMeetups)),
+    400
+  );
+  return (
+    <EmptyState
+      icon={Lock}
+      title={t('moments.album.unavailable_state_title')}
+      description={t('moments.album.unavailable_state_desc')}
+      actionLabel={t('common.back')}
+      onAction={handleBack}
+    />
+  );
 }
 
 function NoAccess() {
   const { t } = useTranslation();
+  const handleBack = useSinglePress(
+    () => (router.canGoBack() ? router.back() : router.replace(routes.tabMeetups)),
+    400
+  );
   return (
     <EmptyState
       icon={Lock}
       title={t('moments.album.no_access_title')}
       description={t('moments.album.no_access_description')}
       actionLabel={t('common.back')}
-      onAction={() => (router.canGoBack() ? router.back() : router.replace(routes.tabMeetups))}
+      onAction={handleBack}
     />
   );
 }
@@ -91,40 +133,176 @@ function NoAccess() {
 function Album({ meetup }: { meetup: MeetupDetail }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const myId = useAuthStore((s) => s.user?.id ?? null);
-  const posts = useMomentsMediaStore((s) => s.postsByMeetupId[meetup.id] ?? EMPTY_POSTS);
-  const status = useMomentsMediaStore((s) => s.albumStatusByMeetupId[meetup.id] ?? 'loading');
+  const toast = useToast();
+  const user = useAuthStore((s) => s.user);
+  const myId = user?.id ?? null;
+  const { friends } = useFriends();
+  const isServerMode = !USE_MOCK_API && UUID_REGEX.test(meetup.id);
+
+  const mockPosts = useMomentsMediaStore((s) => s.postsByMeetupId[meetup.id] ?? EMPTY_POSTS);
+  const mockStatus = useMomentsMediaStore((s) => s.albumStatusByMeetupId[meetup.id] ?? 'loading');
+  const serverPosts = useMomentsMediaStore((s) => s.serverPostsByMeetupId[meetup.id] ?? EMPTY_POSTS);
+  const serverAlbumStatus = useMomentsMediaStore(
+    (s) => s.serverAlbumStatusByMeetupId[meetup.id] ?? 'idle'
+  );
+  const serverAlbumError = useMomentsMediaStore(
+    (s) => s.serverAlbumErrorByMeetupId[meetup.id] ?? null
+  );
+  const serverHasMore = useMomentsMediaStore(
+    (s) => s.serverHasMoreByMeetupId[meetup.id] ?? false
+  );
+  const serverLoadingMore = useMomentsMediaStore(
+    (s) => s.serverLoadingMoreByMeetupId[meetup.id] ?? false
+  );
+  const serverLoadMoreError = useMomentsMediaStore(
+    (s) => s.serverLoadMoreErrorByMeetupId[meetup.id] ?? null
+  );
+
   const loadAlbum = useMomentsMediaStore((s) => s.loadAlbum);
+  const loadServerAlbum = useMomentsMediaStore((s) => s.loadServerAlbum);
+  const loadMoreServerAlbum = useMomentsMediaStore((s) => s.loadMoreServerAlbum);
   const toggleLike = useMomentsMediaStore((s) => s.toggleLike);
+  const toggleServerLike = useMomentsMediaStore((s) => s.toggleServerLike);
+  const setPostVisibility = useMomentsMediaStore((s) => s.setPostVisibility);
+  const changeServerAudience = useMomentsMediaStore((s) => s.changeServerAudience);
   const retryPostMedia = useMomentsMediaStore((s) => s.retryPostMedia);
+  const resolveAttachmentUrl = useMomentsMediaStore((s) => s.resolveAttachmentUrl);
+
   const [refreshing, setRefreshing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
+  const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
 
-  const { visibleItems, hasMore, isLoadingMore, loadMore } = useClientPagination(posts, {
+  const posts = isServerMode ? serverPosts : mockPosts;
+
+  const {
+    visibleItems: mockVisibleItems,
+    hasMore: mockHasMore,
+    isLoadingMore: mockIsLoadingMore,
+    loadMore: mockLoadMore,
+  } = useClientPagination(mockPosts, {
     initialCount: 5,
     pageSize: 5,
     delayMs: 250,
     resetKey: meetup.id,
   });
 
+  const visibleItems = isServerMode ? serverPosts : mockVisibleItems;
+  const hasMore = isServerMode ? serverHasMore : mockHasMore;
+  const isLoadingMore = isServerMode ? serverLoadingMore : mockIsLoadingMore;
+
+  const filterAuthors = useMemo(() => {
+    const memberIds = new Set(
+      meetup.members
+        .filter((m) => m.status === 'accepted')
+        .map((m) => m.userId.toLowerCase())
+    );
+    const extras: MomentFilterAuthor[] = [];
+    if (user?.id && (memberIds.size === 0 || memberIds.has(user.id.toLowerCase()))) {
+      extras.push({ id: user.id, name: user.name, avatarUrl: user.avatarUrl });
+    }
+    for (const friend of friends) {
+      if (memberIds.has(friend.user.id.toLowerCase())) {
+        extras.push({
+          id: friend.user.id,
+          name: friend.user.name,
+          avatarUrl: friend.user.avatarUrl,
+        });
+      }
+    }
+    return buildMomentFilterAuthors(posts, extras);
+  }, [posts, meetup.members, user, friends]);
+
+  const filteredItems = useMemo(
+    () => filterPostsByAuthorIds(visibleItems, selectedAuthorIds),
+    [visibleItems, selectedAuthorIds]
+  );
+
   useEffect(() => {
-    void loadAlbum(meetup.id);
-  }, [meetup.id, loadAlbum]);
+    if (isServerMode) {
+      void loadServerAlbum(meetup.id);
+    } else {
+      void loadAlbum(meetup.id);
+    }
+  }, [isServerMode, meetup.id, loadServerAlbum, loadAlbum]);
 
-  const onRefresh = useCallback(async () => {
+  const onRefresh = useSinglePress(async () => {
     setRefreshing(true);
-    await loadAlbum(meetup.id);
+    if (isServerMode) {
+      await loadServerAlbum(meetup.id);
+    } else {
+      await loadAlbum(meetup.id);
+    }
     setRefreshing(false);
-  }, [loadAlbum, meetup.id]);
+  }, 600);
 
-  const openCompose = () => router.push(routes.meetupMomentCreate(meetup.id));
-  const openPost = (post: MomentPost) => router.push(routes.momentPost(post.id));
+  const handleLoadMore = useCallback(() => {
+    if (isServerMode) {
+      void loadMoreServerAlbum(meetup.id);
+    } else {
+      mockLoadMore();
+    }
+  }, [isServerMode, meetup.id, loadMoreServerAlbum, mockLoadMore]);
+
+  const openCompose = useSinglePress(() => router.push(routes.meetupMomentCreate(meetup.id)), 500);
+  const openPost = useSinglePress((post: MomentPost) => router.push(routes.momentPost(post.id)), 500);
+
+  const handleToggleLike = useSinglePress(
+    (postId: string) => {
+      if (isServerMode) {
+        void toggleServerLike(meetup.id, postId);
+        return;
+      }
+      toggleLike(meetup.id, postId);
+    },
+    250
+  );
+
+  const handleToggleAudience = useSinglePress(async (post: MomentPost) => {
+    const nextVisibility: MomentVisibility =
+      post.visibility === 'meetup_and_friends' ? 'meetup_only' : 'meetup_and_friends';
+    if (!isServerMode) {
+      setPostVisibility(meetup.id, post.id, nextVisibility);
+      toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+      return;
+    }
+    const res = await changeServerAudience(post.id, nextVisibility);
+    if (res.ok) {
+      toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+    } else if (res.error) {
+      toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+    }
+  }, 450);
+
+  const handleRetryPostMedia = useCallback(
+    (postId: string, mediaId: string) => {
+      if (isServerMode) {
+        void resolveAttachmentUrl(mediaId, true);
+        return;
+      }
+      void retryPostMedia(meetup.id, postId, mediaId);
+    },
+    [isServerMode, meetup.id, resolveAttachmentUrl, retryPostMedia]
+  );
+
+  const serverAlbumErrorText = useMemo(
+    () => (serverAlbumError ? getApiErrorText(t, serverAlbumError) : null),
+    [serverAlbumError, t]
+  );
+  const serverLoadMoreErrorText = useMemo(
+    () => (serverLoadMoreError ? getApiErrorText(t, serverLoadMoreError) : null),
+    [serverLoadMoreError, t]
+  );
 
   const composeButton = (
     <Button label={t('moments.album.compose')} icon={Plus} fullWidth onPress={openCompose} testID="moments-compose" />
   );
 
-  if (status === 'loading' && posts.length === 0) {
+  const isInitialLoading = isServerMode
+    ? (serverAlbumStatus === 'idle' || serverAlbumStatus === 'loading') && serverPosts.length === 0
+    : mockStatus === 'loading' && mockPosts.length === 0;
+
+  if (isInitialLoading) {
     return (
       <Screen footer={composeButton}>
         <LoadingState
@@ -140,10 +318,34 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
     );
   }
 
-  if (status === 'error') {
+  const isErrorState = isServerMode
+    ? serverAlbumStatus === 'error' && serverPosts.length === 0
+    : mockStatus === 'error';
+
+  if (isErrorState) {
+    if (isServerMode && serverAlbumError?.status === 403) {
+      return (
+        <Screen>
+          <NoAccess />
+        </Screen>
+      );
+    }
     return (
-      <Screen footer={<AlbumTester meetupId={meetup.id} />}>
-        <ErrorState title={t('moments.album.load_failed_title')} message={t('moments.album.load_failed_message')} onRetry={() => loadAlbum(meetup.id)} />
+      <Screen footer={!isServerMode ? <AlbumTester meetupId={meetup.id} /> : undefined}>
+        <ErrorState
+          error={isServerMode ? serverAlbumError ?? undefined : undefined}
+          title={
+            isServerMode
+              ? serverAlbumErrorText?.title
+              : t('moments.album.load_failed_title')
+          }
+          message={
+            isServerMode
+              ? serverAlbumErrorText?.description
+              : t('moments.album.load_failed_message')
+          }
+          onRetry={onRefresh}
+        />
       </Screen>
     );
   }
@@ -151,60 +353,116 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
   return (
     <Screen padded={false} footer={composeButton}>
       <FlatList
-        data={visibleItems}
+        data={filteredItems}
         keyExtractor={(p) => p.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+            progressBackgroundColor={colors.surface}
+          />
+        }
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">
               {meetup.title}
             </Text>
             <Text style={[styles.hint, { color: colors.subtext }]}>{t('moments.album.privacy_hint')}</Text>
+            <MomentAuthorFilterBar
+              authors={filterAuthors}
+              selectedIds={selectedAuthorIds}
+              buttonLabel={t('moments.filter.btn_members')}
+              onOpenModal={() => setFilterModalOpen(true)}
+              onRemoveAuthor={(id) =>
+                setSelectedAuthorIds((prev) =>
+                  prev.filter((x) => x.toLowerCase() !== id.toLowerCase())
+                )
+              }
+              onClear={() => setSelectedAuthorIds([])}
+            />
             <AlbumTester meetupId={meetup.id} />
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            icon={Camera}
-            title={t('moments.album.empty_title')}
-            description={t('moments.album.empty_description')}
-            actionLabel={t('moments.album.compose')}
-            onAction={openCompose}
-          />
+          selectedAuthorIds.length > 0 ? (
+            <EmptyState
+              icon={Users}
+              title={t('moments.filter.empty_title')}
+              description={t('moments.filter.empty_desc')}
+              actionLabel={t('moments.filter.clear_btn')}
+              onAction={() => setSelectedAuthorIds([])}
+            />
+          ) : (
+            <EmptyState
+              icon={Camera}
+              title={t('moments.album.empty_title')}
+              description={t('moments.album.empty_description')}
+              actionLabel={t('moments.album.compose')}
+              onAction={openCompose}
+            />
+          )
         }
-        renderItem={({ item }) => (
-          <MomentPostCard
-            post={item}
-            onToggleLike={(postId) => toggleLike(meetup.id, postId)}
-            onRetryMedia={(postId, mediaId) => void retryPostMedia(meetup.id, postId, mediaId)}
-            onOpenMedia={(post) => openPost(post)}
-            onPressComments={openPost}
-            onShare={item.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
-            onDelete={item.authorId === myId ? setPendingDelete : undefined}
-          />
-        )}
+        renderItem={({ item }) => {
+          const isMine = Boolean(
+            myId && item.authorId && item.authorId.toLowerCase() === myId.toLowerCase()
+          );
+          return (
+            <MomentPostCard
+              post={item}
+              onToggleLike={handleToggleLike}
+              onRetryMedia={handleRetryPostMedia}
+              onOpenMedia={(post) => openPost(post)}
+              onPressComments={openPost}
+              onShare={item.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
+              onDelete={isMine ? setPendingDelete : undefined}
+              onToggleAudience={isMine ? handleToggleAudience : undefined}
+              onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
+            />
+          );
+        }}
         ListFooterComponent={
           posts.length > 0 ? (
-            <PaginationFooter hasMore={hasMore} isLoadingMore={isLoadingMore} onLoadMore={loadMore} itemCount={visibleItems.length} totalCount={posts.length} />
+            <PaginationFooter
+              mode="infinite"
+              hasMore={hasMore}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={handleLoadMore}
+              itemCount={filteredItems.length}
+              totalCount={isServerMode || selectedAuthorIds.length > 0 ? undefined : posts.length}
+              errorMessage={isServerMode ? serverLoadMoreErrorText?.description ?? null : null}
+            />
           ) : null
         }
-        onEndReached={hasMore ? loadMore : undefined}
+        onEndReached={hasMore ? handleLoadMore : undefined}
         onEndReachedThreshold={0.4}
       />
       <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
+      <MomentAuthorFilterModal
+        visible={filterModalOpen}
+        title={t('moments.filter.modal_title_members')}
+        authors={filterAuthors}
+        selectedIds={selectedAuthorIds}
+        onApply={(nextIds) => {
+          setSelectedAuthorIds(nextIds);
+          setFilterModalOpen(false);
+        }}
+        onClose={() => setFilterModalOpen(false)}
+      />
     </Screen>
   );
 }
 
-/** Công cụ kiểm thử prototype (chỉ bản dev): giả lập lỗi tải, làm rỗng album */
+/** Công cụ kiểm thử prototype (chỉ bản dev + mock): giả lập lỗi tải, làm rỗng album */
 function AlbumTester({ meetupId }: { meetupId: string }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const simulateLoadError = useMomentsMediaStore((s) => s.simulateLoadError);
   const setSimulateLoadError = useMomentsMediaStore((s) => s.setSimulateLoadError);
   const devClearAlbum = useMomentsMediaStore((s) => s.devClearAlbum);
-  if (!__DEV__) return null;
+  if (!__DEV__ || !USE_MOCK_API) return null;
   return (
     <Card style={[styles.tester, { borderColor: colors.border }]}>
       <View style={styles.testerRow}>

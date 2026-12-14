@@ -6,6 +6,7 @@ import { Pencil, Tags } from 'lucide-react-native';
 import { AsyncView, Avatar, Button, Card, ConfirmDialog, Screen } from '@/components/common';
 import { PreferenceSummary } from '@/components/profile/PreferenceSummary';
 import { routes } from '@/constants/routes';
+import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { ADMIN_DIRECTORY_API_ENABLED } from '@/services/adminService';
 import { useAppStore } from '@/store/useAppStore';
@@ -28,6 +29,9 @@ export default function ProfileTab() {
   const loadPreferences = useProfileStore((s) => s.loadPreferences);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
+  const handleNavigate = useSinglePress((href: Href) => router.push(href), 500);
+  const handleEditProfile = useSinglePress(() => router.push(routes.profileEdit), 500);
+
   useEffect(() => {
     void loadPreferences();
   }, [loadPreferences]);
@@ -43,14 +47,10 @@ export default function ProfileTab() {
     // BE chưa có /admin/reports → ẩn khi dùng BE thật. TODO BE-19
     ...(ADMIN_DIRECTORY_API_ENABLED ? [{ label: t('screens.admin_reports'), href: routes.adminReports }] : []),
   ];
-  const devLinks: MenuLink[] = [
-    { label: t('screens.dev_components'), href: routes.devComponents },
-    { label: 'Auth session (FE-01)', href: routes.devAuth },
-  ];
 
   const renderLinks = (links: MenuLink[]) =>
     links.map((link) => (
-      <Button key={link.label} label={link.label} variant="secondary" fullWidth onPress={() => router.push(link.href)} />
+      <Button key={link.label} label={link.label} variant="secondary" fullWidth onPress={() => handleNavigate(link.href)} />
     ));
 
   return (
@@ -71,7 +71,7 @@ export default function ProfileTab() {
         icon={Pencil}
         variant="secondary"
         fullWidth
-        onPress={() => router.push(routes.profileEdit)}
+        onPress={handleEditProfile}
         testID="profile-edit"
       />
 
@@ -86,7 +86,7 @@ export default function ProfileTab() {
             title: t('profile.preferences_empty_title'),
             description: t('profile.preferences_empty_description'),
             actionLabel: t('profile.preferences_choose'),
-            onAction: () => router.push(routes.profileEdit),
+            onAction: handleEditProfile,
           }}
         >
           {(data) => <PreferenceSummary preferences={data} tags={tags} />}
@@ -109,13 +109,6 @@ export default function ProfileTab() {
         <>
           <Text style={[styles.section, { color: colors.subtext }]}>{t('profile.admin')}</Text>
           {renderLinks(adminLinks)}
-        </>
-      )}
-
-      {__DEV__ && (
-        <>
-          <Text style={[styles.section, { color: colors.subtext }]}>{t('profile.dev_menu')}</Text>
-          {renderLinks(devLinks)}
         </>
       )}
 

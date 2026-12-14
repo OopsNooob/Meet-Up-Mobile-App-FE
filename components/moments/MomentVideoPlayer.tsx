@@ -26,6 +26,7 @@ import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
 import type { MomentMediaItem } from '@/types/moments';
+import { formatMomentDuration } from '@/utils/momentMedia';
 
 type ExpoVideoModule = typeof import('expo-video');
 
@@ -58,14 +59,6 @@ export interface MomentVideoPlayerProps {
   onRetry?: () => void;
   onExpand?: () => void;
   onResolveUrl?: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
-}
-
-function formatDuration(sec?: number): string {
-  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec <= 0) return '0:15';
-  const total = Math.round(sec);
-  const mins = Math.floor(total / 60);
-  const rem = total % 60;
-  return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
 interface NativeVideoSurfaceProps {
@@ -190,7 +183,9 @@ function NativeVideoSurface({
       <View style={styles.controlsOverlay}>
         <View style={styles.durationPill}>
           <Film size={12} color="#ffffff" />
-          <Text style={styles.durationText}>{formatDuration(durationSec)}</Text>
+          <Text style={styles.durationText}>
+            {formatMomentDuration(durationSec) ?? t('moments.picker.video_badge_short')}
+          </Text>
         </View>
 
         <View style={styles.rightControls}>
@@ -404,7 +399,9 @@ export function MomentVideoPlayer({
           <View style={styles.controlsOverlay}>
             <View style={styles.durationPill}>
               <Film size={12} color="#ffffff" />
-              <Text style={styles.durationText}>{formatDuration(media.durationSec)}</Text>
+              <Text style={styles.durationText}>
+                {formatMomentDuration(media.durationSec) ?? t('moments.picker.video_badge_short')}
+              </Text>
             </View>
             {onExpand && (
               <TouchableOpacity

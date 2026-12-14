@@ -6,7 +6,10 @@ import {
   DEFAULT_MEETUP_PLACE_TYPES,
   earliestScheduleTime,
   MEETUP_MIN_LEAD_MINUTES,
+  MEETUP_RADIUS_MAX_M,
+  MEETUP_RADIUS_MIN_M,
   MEETUP_RADIUS_OPTIONS_M,
+  MEETUP_RECOMMENDATION_MAX_RADIUS_M,
   MEETUP_TITLE_MAX_LENGTH,
 } from '@/constants/meetup';
 import { useTheme } from '@/hooks/useTheme';
@@ -82,10 +85,29 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
     [placeTypes, initialValues.placeType],
   );
 
+  const radiusOptions = useMemo(() => {
+    const base: number[] = [...MEETUP_RADIUS_OPTIONS_M];
+    if (
+      Number.isInteger(initialValues.searchRadiusM) &&
+      initialValues.searchRadiusM >= MEETUP_RADIUS_MIN_M &&
+      initialValues.searchRadiusM <= MEETUP_RADIUS_MAX_M &&
+      !base.includes(initialValues.searchRadiusM)
+    ) {
+      base.push(initialValues.searchRadiusM);
+      base.sort((a, b) => a - b);
+    }
+    return base;
+  }, [initialValues.searchRadiusM]);
+
   const isPoll = mode === 'create' && values.scheduleMode === 'poll';
 
   const validate = (v: MeetupFormValues) => {
-    const errors = validateMeetupForm(v, { minScheduledAt: earliestScheduleTime(), titleMaxLength: MEETUP_TITLE_MAX_LENGTH });
+    const errors = validateMeetupForm(v, {
+      minScheduledAt: earliestScheduleTime(),
+      titleMaxLength: MEETUP_TITLE_MAX_LENGTH,
+      minRadiusM: MEETUP_RADIUS_MIN_M,
+      maxRadiusM: MEETUP_RADIUS_MAX_M,
+    });
     if (mode === 'edit' && (scheduleLocked || v.scheduledAt.getTime() === initialValues.scheduledAt.getTime())) {
       errors.scheduledAt = undefined;
     }
@@ -107,7 +129,14 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
   const hasPollErrors = !!pollErrors && hasTimePollErrors(pollErrors);
   const fieldError = (field: MeetupFormField) => {
     const key = clientErrors[field] ?? serverFieldErrors[field];
-    return key ? t(key, { max: MEETUP_TITLE_MAX_LENGTH, minutes: MEETUP_MIN_LEAD_MINUTES }) : undefined;
+    return key
+      ? t(key, {
+          max: MEETUP_TITLE_MAX_LENGTH,
+          minutes: MEETUP_MIN_LEAD_MINUTES,
+          minRadius: formatRadius(MEETUP_RADIUS_MIN_M, locale),
+          maxRadius: formatRadius(MEETUP_RADIUS_MAX_M, locale),
+        })
+      : undefined;
   };
 
   const update = <K extends keyof MeetupFormValues>(key: K, value: MeetupFormValues[K]) => {
@@ -232,7 +261,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
           value={values.placeType}
           onChange={(v) => update('placeType', v)}
           getLabel={(code) => t(`meetup.place_types.${code}`, { defaultValue: code })}
-          disabled={submitting || scheduleLocked}
+          disabled={submitting}
           label={t('meetup.form.place_type')}
         />
         {fieldError('placeType') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('placeType')}</Text>}
@@ -244,14 +273,21 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
           <Text style={[styles.value, { color: colors.primary }]}>{formatRadius(values.searchRadiusM, locale)}</Text>
         </View>
         <OptionChips
-          options={MEETUP_RADIUS_OPTIONS_M}
-          value={values.searchRadiusM as (typeof MEETUP_RADIUS_OPTIONS_M)[number]}
+          options={radiusOptions}
+          value={values.searchRadiusM}
           onChange={(v) => update('searchRadiusM', v)}
           getLabel={(m) => formatRadius(m, locale)}
           disabled={submitting}
           label={t('meetup.form.radius')}
         />
         <Text style={[styles.hint, { color: colors.placeholder }]}>{t('meetup.form.radius_hint')}</Text>
+        {values.searchRadiusM > MEETUP_RECOMMENDATION_MAX_RADIUS_M && (
+          <Text style={[styles.hint, { color: colors.warning }]}>
+            {t('meetup.form.radius_recommendation_cap_hint', {
+              maxRec: formatRadius(MEETUP_RECOMMENDATION_MAX_RADIUS_M, locale),
+            })}
+          </Text>
+        )}
         {fieldError('searchRadiusM') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('searchRadiusM')}</Text>}
       </View>
 

@@ -104,6 +104,7 @@ export default function PlaceDetailScreen() {
     hasServerData,
     contextStatus,
     weatherPolicy,
+    weatherPolicyEffective,
     effectiveRoutingPreference,
     votedCandidateKey,
     finalizedCandidateKey,
@@ -690,7 +691,8 @@ export default function PlaceDetailScreen() {
           </View>
 
           {/* Weather & Outdoor Exposure Card */}
-          {(weatherPolicy !== 'OFF' || place.weather.weatherWarning?.code === 'POSSIBLE_RAIN') && (
+          {((hasServerData ? weatherPolicyEffective : weatherPolicy) !== 'OFF' ||
+            place.weather.weatherWarning?.code === 'POSSIBLE_RAIN') && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>
                 {t('fe2.place_detail.weather_section')}

@@ -2,88 +2,245 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { EyeOff, Link2, Newspaper, Trash2, Wrench } from 'lucide-react-native';
-import { Button, Card, EmptyState, ErrorState, LoadingState, PaginationFooter, Screen } from '@/components/common';
+import { EyeOff, Link2, Newspaper, Trash2, Users, Wrench } from 'lucide-react-native';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PaginationFooter,
+  Screen,
+  useToast,
+} from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
+import {
+  MomentAuthorFilterBar,
+  MomentAuthorFilterModal,
+  buildMomentFilterAuthors,
+  filterPostsByAuthorIds,
+} from '@/components/moments/MomentAuthorFilterModal';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { routes } from '@/constants/routes';
 import { useClientPagination } from '@/hooks/useClientPagination';
+import { useFriends } from '@/hooks/useFriends';
+import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
 import { isForeignMeetup, useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import { fontSize, iconSize, spacing } from '@/theme';
-import type { MomentPost } from '@/types/moments';
+import type { MomentPost, MomentVisibility } from '@/types/moments';
+import { getApiErrorText } from '@/utils/apiError';
 
 /**
- * FE-35 — Bảng tin Khoảnh khắc (dữ liệu mẫu). Gồm bài trong các meetup của mình và bài bạn bè chọn
- * "Thành viên và bạn bè của tôi". Với bài của meetup mình không tham gia: không hiện chi tiết riêng của meetup.
- * Dùng chung MomentPostCard với Album.
+ * FE-35 — Bảng tin Khoảnh khắc. Khi !USE_MOCK_API gọi GET /moments/feed (chỉ bài bạn bè ở chế độ
+ * "Thành viên và bạn bè của tôi"); không hiện chi tiết riêng tư của meetup.
  */
 export default function FeedTab() {
   const { t } = useTranslation();
   const { colors } = useTheme();
+  const toast = useToast();
+  const isServerMode = !USE_MOCK_API;
+
   const myId = useAuthStore((s) => s.user?.id ?? null);
+  const { friends } = useFriends();
   const meetups = useMeetupStore((s) => s.meetups);
-  const postsByMeetupId = useMomentsMediaStore((s) => s.postsByMeetupId);
-  const feedStatus = useMomentsMediaStore((s) => s.feedStatus);
+  const mockPostsByMeetupId = useMomentsMediaStore((s) => s.postsByMeetupId);
+  const mockFeedStatus = useMomentsMediaStore((s) => s.feedStatus);
+  const serverFeedPosts = useMomentsMediaStore((s) => s.serverFeedPosts);
+  const serverFeedStatus = useMomentsMediaStore((s) => s.serverFeedStatus);
+  const serverFeedError = useMomentsMediaStore((s) => s.serverFeedError);
+  const serverFeedHasMore = useMomentsMediaStore((s) => s.serverFeedHasMore);
+  const serverFeedLoadingMore = useMomentsMediaStore((s) => s.serverFeedLoadingMore);
+  const serverFeedLoadMoreError = useMomentsMediaStore((s) => s.serverFeedLoadMoreError);
+
+  const loadServerFeed = useMomentsMediaStore((s) => s.loadServerFeed);
+  const loadMoreServerFeed = useMomentsMediaStore((s) => s.loadMoreServerFeed);
+  const toggleServerLike = useMomentsMediaStore((s) => s.toggleServerLike);
+  const changeServerAudience = useMomentsMediaStore((s) => s.changeServerAudience);
+  const resolveAttachmentUrl = useMomentsMediaStore((s) => s.resolveAttachmentUrl);
+  const setPostVisibility = useMomentsMediaStore((s) => s.setPostVisibility);
+
   const [refreshing, setRefreshing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
+  const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
   const store = useMomentsMediaStore.getState;
 
   const titleById = useMemo(() => new Map(meetups.map((m) => [m.id, m.title])), [meetups]);
 
-  const posts = useMemo(
+  const mockPosts = useMemo(
     () =>
-      Object.entries(postsByMeetupId)
+      Object.entries(mockPostsByMeetupId)
         .flatMap(([meetupId, list]) =>
-          // Bài của meetup mình không tham gia chỉ hiện khi tác giả mở cho bạn bè
           isForeignMeetup(meetupId) ? list.filter((p) => p.visibility === 'meetup_and_friends') : list,
         )
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-    [postsByMeetupId],
+    [mockPostsByMeetupId],
   );
 
-  const { visibleItems, hasMore, isLoadingMore, loadMore, reset } = useClientPagination(posts, {
+  const {
+    visibleItems: mockVisibleItems,
+    hasMore: mockHasMore,
+    isLoadingMore: mockIsLoadingMore,
+    loadMore: mockLoadMore,
+    reset: resetMockPagination,
+  } = useClientPagination(mockPosts, {
     initialCount: 6,
     pageSize: 6,
     delayMs: 250,
   });
 
+  const posts = isServerMode ? serverFeedPosts : mockPosts;
+  const visibleItems = isServerMode ? serverFeedPosts : mockVisibleItems;
+  const hasMore = isServerMode ? serverFeedHasMore : mockHasMore;
+  const isLoadingMore = isServerMode ? serverFeedLoadingMore : mockIsLoadingMore;
+
+  const filterAuthors = useMemo(
+    () =>
+      buildMomentFilterAuthors(
+        posts,
+        friends.map((f) => ({
+          id: f.user.id,
+          name: f.user.name,
+          avatarUrl: f.user.avatarUrl,
+        }))
+      ),
+    [posts, friends]
+  );
+
+  const filteredItems = useMemo(
+    () => filterPostsByAuthorIds(visibleItems, selectedAuthorIds),
+    [visibleItems, selectedAuthorIds]
+  );
+
   const load = useCallback(async () => {
+    if (isServerMode) {
+      await loadServerFeed();
+      return;
+    }
     const meetupStore = useMeetupStore.getState();
     if (meetupStore.meta.status === 'idle') await meetupStore.loadMine();
     await useMomentsMediaStore.getState().loadFeed(useMeetupStore.getState().meetups.map((m) => m.id));
-  }, []);
+  }, [isServerMode, loadServerFeed]);
 
   useEffect(() => {
+    if (isServerMode) {
+      if (useMomentsMediaStore.getState().serverFeedStatus === 'idle') {
+        void loadServerFeed();
+      }
+      return;
+    }
     if (useMomentsMediaStore.getState().feedStatus === 'idle') void load();
-  }, [load]);
+  }, [isServerMode, loadServerFeed, load]);
 
-  const onRefresh = async () => {
+  const onRefresh = useSinglePress(async () => {
     setRefreshing(true);
     await load();
-    reset();
+    if (!isServerMode) resetMockPagination();
     setRefreshing(false);
-  };
+  }, 600);
+
+  const handleLoadMore = useCallback(() => {
+    if (isServerMode) {
+      void loadMoreServerFeed();
+    } else {
+      mockLoadMore();
+    }
+  }, [isServerMode, loadMoreServerFeed, mockLoadMore]);
+
+  const openPost = useSinglePress((post: MomentPost) => router.push(routes.momentPost(post.id)), 500);
+  const goMeetups = useSinglePress(() => router.navigate(routes.tabMeetups), 500);
+
+  const handleToggleLike = useSinglePress(
+    (postId: string, meetupId: string) => {
+      if (isServerMode) {
+        void toggleServerLike('', postId);
+        return;
+      }
+      store().toggleLike(meetupId, postId);
+    },
+    250
+  );
+
+  const handleToggleAudience = useSinglePress(async (post: MomentPost) => {
+    const nextVisibility: MomentVisibility =
+      post.visibility === 'meetup_and_friends' ? 'meetup_only' : 'meetup_and_friends';
+    if (!isServerMode) {
+      setPostVisibility(post.meetupId, post.id, nextVisibility);
+      toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+      return;
+    }
+    const res = await changeServerAudience(post.id, nextVisibility);
+    if (res.ok) {
+      toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+    } else if (res.error) {
+      toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+    }
+  }, 450);
+
+  const handleRetryMedia = useCallback(
+    (postId: string, meetupId: string, mediaId: string) => {
+      if (isServerMode) {
+        void resolveAttachmentUrl(mediaId, true);
+        return;
+      }
+      void store().retryPostMedia(meetupId, postId, mediaId);
+    },
+    [isServerMode, resolveAttachmentUrl, store]
+  );
+
+  const serverFeedErrorText = useMemo(
+    () => (serverFeedError ? getApiErrorText(t, serverFeedError) : null),
+    [serverFeedError, t]
+  );
+  const serverLoadMoreErrorText = useMemo(
+    () => (serverFeedLoadMoreError ? getApiErrorText(t, serverFeedLoadMoreError) : null),
+    [serverFeedLoadMoreError, t]
+  );
 
   const contextLabel = (post: MomentPost) => {
-    if (isForeignMeetup(post.meetupId)) return t('moments.newsfeed.context_friend', { name: post.authorName });
+    if (isServerMode || isForeignMeetup(post.meetupId)) {
+      return t('moments.newsfeed.context_friend', { name: post.authorName });
+    }
     const title = titleById.get(post.meetupId);
     return title ? t('moments.newsfeed.context_meetup', { title }) : undefined;
   };
 
-  if (feedStatus === 'error') {
+  const isErrorState = isServerMode
+    ? serverFeedStatus === 'error' && serverFeedPosts.length === 0
+    : mockFeedStatus === 'error';
+
+  if (isErrorState) {
     return (
       <Screen edges={['left', 'right']}>
-        <ErrorState title={t('moments.newsfeed.load_failed_title')} message={t('moments.newsfeed.load_failed_message')} onRetry={load} />
+        <ErrorState
+          error={isServerMode ? serverFeedError ?? undefined : undefined}
+          title={
+            isServerMode
+              ? serverFeedErrorText?.title
+              : t('moments.newsfeed.load_failed_title')
+          }
+          message={
+            isServerMode
+              ? serverFeedErrorText?.description
+              : t('moments.newsfeed.load_failed_message')
+          }
+          onRetry={onRefresh}
+        />
         <FeedTester />
       </Screen>
     );
   }
 
-  if ((feedStatus === 'idle' || feedStatus === 'loading') && posts.length === 0) {
+  const isInitialLoading = isServerMode
+    ? (serverFeedStatus === 'idle' || serverFeedStatus === 'loading') && serverFeedPosts.length === 0
+    : (mockFeedStatus === 'idle' || mockFeedStatus === 'loading') && mockPosts.length === 0;
+
+  if (isInitialLoading) {
     return (
       <Screen edges={['left', 'right']}>
         <LoadingState
@@ -101,59 +258,115 @@ export default function FeedTab() {
   return (
     <Screen edges={['left', 'right']} padded={false}>
       <FlatList
-        data={visibleItems}
+        data={filteredItems}
         keyExtractor={(p) => p.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+            progressBackgroundColor={colors.surface}
+          />
+        }
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={[styles.hint, { color: colors.subtext }]}>{t('moments.newsfeed.privacy_hint')}</Text>
+            <MomentAuthorFilterBar
+              authors={filterAuthors}
+              selectedIds={selectedAuthorIds}
+              buttonLabel={t('moments.filter.btn_friends')}
+              onOpenModal={() => setFilterModalOpen(true)}
+              onRemoveAuthor={(id) =>
+                setSelectedAuthorIds((prev) =>
+                  prev.filter((x) => x.toLowerCase() !== id.toLowerCase())
+                )
+              }
+              onClear={() => setSelectedAuthorIds([])}
+            />
             <FeedTester />
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            icon={Newspaper}
-            title={t('moments.newsfeed.empty_title')}
-            description={t('moments.newsfeed.empty_description')}
-            actionLabel={t('history.go_meetups')}
-            onAction={() => router.navigate(routes.tabMeetups)}
-          />
+          selectedAuthorIds.length > 0 ? (
+            <EmptyState
+              icon={Users}
+              title={t('moments.filter.empty_title')}
+              description={t('moments.filter.empty_desc')}
+              actionLabel={t('moments.filter.clear_btn')}
+              onAction={() => setSelectedAuthorIds([])}
+            />
+          ) : (
+            <EmptyState
+              icon={Newspaper}
+              title={t('moments.newsfeed.empty_title')}
+              description={t('moments.newsfeed.empty_description')}
+              actionLabel={t('history.go_meetups')}
+              onAction={goMeetups}
+            />
+          )
         }
-        renderItem={({ item }) => (
-          <MomentPostCard
-            post={item}
-            contextLabel={contextLabel(item)}
-            onToggleLike={(postId) => store().toggleLike(item.meetupId, postId)}
-            onRetryMedia={(postId, mediaId) => void store().retryPostMedia(item.meetupId, postId, mediaId)}
-            onOpenMedia={(post) => router.push(routes.momentPost(post.id))}
-            onPressComments={(post) => router.push(routes.momentPost(post.id))}
-            onShare={item.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
-            onDelete={item.authorId === myId ? setPendingDelete : undefined}
-          />
-        )}
+        renderItem={({ item }) => {
+          const isMine = Boolean(
+            myId && item.authorId && item.authorId.toLowerCase() === myId.toLowerCase()
+          );
+          return (
+            <MomentPostCard
+              post={item}
+              contextLabel={contextLabel(item)}
+              onToggleLike={(postId) => handleToggleLike(postId, item.meetupId)}
+              onRetryMedia={(postId, mediaId) => handleRetryMedia(postId, item.meetupId, mediaId)}
+              onOpenMedia={(post) => openPost(post)}
+              onPressComments={openPost}
+              onShare={item.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
+              onDelete={isMine ? setPendingDelete : undefined}
+              onToggleAudience={isMine ? handleToggleAudience : undefined}
+              onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
+            />
+          );
+        }}
         ListFooterComponent={
           posts.length > 0 ? (
-            <PaginationFooter hasMore={hasMore} isLoadingMore={isLoadingMore} onLoadMore={loadMore} itemCount={visibleItems.length} totalCount={posts.length} />
+            <PaginationFooter
+              mode="infinite"
+              hasMore={hasMore}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={handleLoadMore}
+              itemCount={filteredItems.length}
+              totalCount={isServerMode || selectedAuthorIds.length > 0 ? undefined : posts.length}
+              errorMessage={isServerMode ? serverLoadMoreErrorText?.description ?? null : null}
+            />
           ) : null
         }
-        onEndReached={hasMore ? loadMore : undefined}
+        onEndReached={hasMore ? handleLoadMore : undefined}
         onEndReachedThreshold={0.4}
       />
       <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
+      <MomentAuthorFilterModal
+        visible={filterModalOpen}
+        title={t('moments.filter.modal_title_friends')}
+        authors={filterAuthors}
+        selectedIds={selectedAuthorIds}
+        onApply={(nextIds) => {
+          setSelectedAuthorIds(nextIds);
+          setFilterModalOpen(false);
+        }}
+        onClose={() => setFilterModalOpen(false)}
+      />
     </Screen>
   );
 }
 
 /**
- * Công cụ kiểm thử (bản dev): mô phỏng phía tác giả bạn bè đổi đối tượng xem / xóa bài,
+ * Công cụ kiểm thử (chỉ bản dev + mock): mô phỏng phía tác giả bạn bè đổi đối tượng xem / xóa bài,
  * rồi mở link đã chia sẻ để xem trạng thái người nhận thiếu quyền hoặc bài đã xóa.
  */
 function FeedTester() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const simulateLoadError = useMomentsMediaStore((s) => s.simulateLoadError);
-  if (!__DEV__) return null;
+  if (!__DEV__ || !USE_MOCK_API) return null;
   const store = useMomentsMediaStore.getState;
   return (
     <Card style={[styles.tester, { borderColor: colors.border }]}>

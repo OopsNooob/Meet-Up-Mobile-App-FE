@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +14,14 @@ import {
   type MomentCapabilities,
   type MomentMediaItem,
 } from '@/types/moments';
+import {
+  durationMsToSeconds,
+  formatMomentDuration,
+  getDefaultExtensionForMime,
+  inferMomentKind,
+  inferMomentMimeType,
+  resolveLocalFileSizeBytes,
+} from '@/utils/momentMedia';
 
 export interface MixedMediaPickerProps {
   items: MomentMediaItem[];
@@ -26,10 +35,40 @@ export interface MixedMediaPickerProps {
   onClearValidationError: () => void;
 }
 
-function formatDuration(sec?: number): string {
-  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec <= 0) return '0:15';
-  const total = Math.round(sec);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+async function mapPickedAssetsToMomentItems(
+  assets: ImagePicker.ImagePickerAsset[]
+): Promise<MomentMediaItem[]> {
+  const stamp = Date.now();
+  return Promise.all(
+    assets.map(async (asset, idx) => {
+      const mimeType = inferMomentMimeType(
+        asset.mimeType,
+        asset.fileName,
+        asset.uri,
+        asset.type === 'video' ? 'video' : 'image'
+      );
+      const kind = inferMomentKind(asset.type, mimeType);
+      const durationSec = kind === 'video' ? durationMsToSeconds(asset.duration) : undefined;
+      const sizeBytes = await resolveLocalFileSizeBytes(asset.uri, asset.fileSize, kind);
+      const ext = getDefaultExtensionForMime(mimeType, kind);
+      const fileName =
+        asset.fileName?.trim() ||
+        `${kind === 'video' ? 'video' : 'photo'}_${stamp}_${idx}${ext}`;
+
+      return {
+        id: `picked_${stamp}_${idx}`,
+        kind,
+        uri: asset.uri,
+        thumbnailUri: asset.uri,
+        fileName,
+        mimeType,
+        sizeBytes,
+        durationSec,
+        uploadStatus: 'queued',
+        uploadProgress: 0,
+      };
+    })
+  );
 }
 
 export function MixedMediaPicker({
@@ -46,6 +85,7 @@ export function MixedMediaPicker({
   const { t } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();
+  const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
 
   const caps = capabilities ?? DEFAULT_MOMENT_CAPABILITIES;
   const videoEnabled = capabilities ? capabilities.videoEnabled : USE_MOCK_API;
@@ -77,43 +117,24 @@ export function MixedMediaPicker({
       return;
     }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: videoEnabled ? ['images', 'videos'] : ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: remainingSlots,
-      quality: 0.85,
-      ...(videoEnabled ? { videoMaxDuration: maxVideoSec } : {}),
-    });
+    let result: ImagePicker.ImagePickerResult;
+    try {
+      result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: videoEnabled ? ['images', 'videos'] : ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: remainingSlots,
+        quality: 0.85,
+        ...(Platform.OS === 'android' ? { legacy: true } : {}),
+        ...(videoEnabled ? { videoMaxDuration: maxVideoSec } : {}),
+      });
+    } catch {
+      toast.show(t('moments.picker.pick_error'), { tone: 'warning' });
+      return;
+    }
 
     if (result.canceled || !result.assets?.length) return;
 
-    const mapped: MomentMediaItem[] = result.assets.map((asset, idx) => {
-      const isVideo = asset.type === 'video';
-      const durationSec =
-        isVideo && typeof asset.duration === 'number'
-          ? Math.round(asset.duration > 1000 ? asset.duration / 1000 : asset.duration)
-          : undefined;
-      const rawMime = asset.mimeType?.trim().toLowerCase();
-      const mimeType =
-        rawMime === 'image/jpg'
-          ? 'image/jpeg'
-          : rawMime ?? (isVideo ? 'video/mp4' : 'image/jpeg');
-
-      return {
-        id: `picked_${Date.now()}_${idx}`,
-        kind: isVideo ? 'video' : 'image',
-        uri: asset.uri,
-        thumbnailUri: asset.uri,
-        fileName:
-          asset.fileName ??
-          `${isVideo ? 'video' : 'photo'}_${Date.now()}_${idx}.${isVideo ? 'mp4' : 'jpg'}`,
-        mimeType,
-        sizeBytes: asset.fileSize ?? (isVideo ? 5_000_000 : 1_500_000),
-        durationSec,
-        uploadStatus: 'queued',
-        uploadProgress: 0,
-      };
-    });
+    const mapped = await mapPickedAssetsToMomentItems(result.assets);
 
     const outcome = onAddAssets(mapped);
     if (outcome.rejectedKey) {
@@ -191,17 +212,33 @@ export function MixedMediaPicker({
                 { borderColor: colors.border, backgroundColor: colors.surfaceAlt },
               ]}
             >
-              <Image
-                source={{ uri: item.thumbnailUri ?? item.uri }}
-                style={styles.thumbImg}
-                contentFit="cover"
-              />
+              {item.kind === 'video' && (
+                <View style={[StyleSheet.absoluteFill, styles.videoThumbFallback]}>
+                  <Film size={22} color={colors.subtext} />
+                </View>
+              )}
+
+              {!failedThumbIds[item.id] && (
+                <Image
+                  source={{ uri: item.thumbnailUri ?? item.uri }}
+                  style={styles.thumbImg}
+                  contentFit="cover"
+                  onError={
+                    item.kind === 'video'
+                      ? () =>
+                          setFailedThumbIds((prev) =>
+                            prev[item.id] ? prev : { ...prev, [item.id]: true }
+                          )
+                      : undefined
+                  }
+                />
+              )}
 
               {item.kind === 'video' && (
                 <View style={styles.videoBadge}>
                   <Film size={11} color="#ffffff" />
                   <Text style={styles.videoBadgeText}>
-                    {formatDuration(item.durationSec)}
+                    {formatMomentDuration(item.durationSec) ?? t('moments.picker.video_badge_short')}
                   </Text>
                 </View>
               )}
@@ -279,6 +316,10 @@ const styles = StyleSheet.create({
   thumbImg: {
     width: '100%',
     height: '100%',
+  },
+  videoThumbFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   videoBadge: {
     position: 'absolute',

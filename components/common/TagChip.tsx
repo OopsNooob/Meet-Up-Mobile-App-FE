@@ -16,8 +16,9 @@ export const PREFERENCE_LEVEL_STYLE: Record<PreferenceLevel, { tone: Tone; icon:
 export interface TagChipProps {
   label: string;
   level: PreferenceLevel | null;
-  /** Có thì chip bấm được và nhận mức kế tiếp: chưa chọn → high → normal → avoid → chưa chọn. Không có = chỉ hiển thị. */
+  /** Có thì chip bấm được và nhận mức kế tiếp; mặc định xoay đủ 3 mức high/normal/avoid. */
   onChange?: (next: PreferenceLevel | null) => void;
+  availableLevels?: readonly PreferenceLevel[];
   disabled?: boolean;
   /** Hiện thêm tên mức bằng chữ trên chip (vd. "Cà phê · Tránh") — không chỉ dựa vào màu/icon */
   showLevelLabel?: boolean;
@@ -26,7 +27,7 @@ export interface TagChipProps {
 }
 
 /** Tag sở thích 3 mức high/normal/avoid — dùng chung cho hồ sơ (FE-02) và meetup (FE-09). */
-export function TagChip({ label, level, onChange, disabled = false, showLevelLabel = false, style, testID }: TagChipProps) {
+export function TagChip({ label, level, onChange, availableLevels, disabled = false, showLevelLabel = false, style, testID }: TagChipProps) {
   const { colors } = useTheme();
   const { t } = useTranslation();
 
@@ -61,7 +62,7 @@ export function TagChip({ label, level, onChange, disabled = false, showLevelLab
   return (
     <Pressable
       testID={testID}
-      onPress={() => onChange(nextPreferenceLevel(level))}
+      onPress={() => onChange(nextPreferenceLevel(level, availableLevels))}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${levelLabel}`}
