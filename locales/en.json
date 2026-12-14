@@ -672,7 +672,17 @@
       "weather_unavailable_banner": "Weather data is unavailable for this schedule. Results are still shown normally.",
       "possible_rain_badge": "Possible rain around meetup time",
       "estimated_travel_time_label": "Estimated travel time",
-      "map_no_coordinates_notice": "Map coordinates are unavailable for this recommendation run."
+      "map_no_coordinates_notice": "Map coordinates are unavailable for this recommendation run.",
+      "weather_pill_off": "Weather: Off",
+      "weather_pill_warn": "Weather: Warnings",
+      "weather_pill_filter": "Weather: Filter outdoor",
+      "weather_pill_relaxed": "Weather: Relaxed outdoor filter",
+      "weather_pending_title": "Weather policy updated",
+      "weather_pending_desc": "Current results still reflect the previous run. Tap Update recommendations to apply the new policy on the server.",
+      "weather_pending_cta": "Update recommendations",
+      "weather_pending_modal_hint": "This selection takes effect when you tap Update recommendations on the list screen.",
+      "weather_applied_label": "Applied weather policy for this run",
+      "weather_readonly_note": "Only the organizer can change the weather policy for the next recommendation run."
     },
     "recommendation_data": {
       "p1_hours_1": "Mon–Fri: 07:00 AM – 10:30 PM",
@@ -1110,6 +1120,7 @@
     "keep_editing": "Keep editing",
     "preferences_title": "Default preferences",
     "preferences_prefill_hint": "These preferences pre-fill the form when you join a new meetup. Changing them does not affect existing meetups.",
+    "preferences_default_normal_hint": "Unselected tags default to Normal. Tap a tag to toggle between Priority, Avoid, and default.",
     "preferences_empty_title": "No preferences yet",
     "preferences_empty_description": "Pick activities you like or want to avoid to join meetups faster next time.",
     "preferences_choose": "Choose preferences"
@@ -2146,7 +2157,10 @@
       "no_permission_title": "You do not have access to this post",
       "no_permission_description": "The author shares this post with meetup members only, or just changed who can see it.",
       "comments_label": "{{count}} comments",
-      "share": "Share post link"
+      "share": "Share post link",
+      "switch_to_friends": "Switch to Friends and Meetup",
+      "switch_to_members": "Switch to Meetup members only",
+      "audience_updated_toast": "Post visibility updated"
     },
     "share": {
       "message": "See this moment on MeetUp: {{link}}"
@@ -2157,7 +2171,12 @@
       "placeholder": "Write a comment…",
       "send": "Send comment",
       "sending": "Sending…",
-      "failed": "Failed to send — check your connection"
+      "failed": "Failed to send — check your connection",
+      "delete": "Delete comment",
+      "delete_confirm_title": "Delete this comment?",
+      "delete_confirm_message": "This comment will be permanently removed from the post.",
+      "deleted_toast": "Comment deleted",
+      "load_more": "Load more comments"
     },
     "newsfeed": {
       "privacy_hint": "Posts from your meetups and posts your friends share with friends.",
@@ -2168,6 +2187,21 @@
       "context_meetup": "In meetup: {{title}}",
       "context_friend": "From one of {{name}}'s meetups",
       "go_feed": "Back to Feed"
+    },
+    "filter": {
+      "btn_friends": "Filter by friends",
+      "btn_members": "Filter by members",
+      "btn_active": "Filtered ({{count}})",
+      "modal_title_friends": "Select friends to view",
+      "modal_title_members": "Select members to view",
+      "search_placeholder": "Search by name...",
+      "clear_btn": "Clear filter",
+      "apply_btn": "Apply",
+      "apply_count_btn": "Apply ({{count}})",
+      "no_people": "No people available to filter.",
+      "no_search_match": "No matching people found.",
+      "empty_title": "No posts from selected people",
+      "empty_desc": "Try clearing the filter or loading older posts."
     }
   },
   "pagination": {

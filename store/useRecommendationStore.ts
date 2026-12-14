@@ -1427,6 +1427,8 @@ interface RecommendationState {
 
   // Weather Policy (FE-25)
   weatherPolicy: WeatherPolicy;
+  weatherPolicyRequested: WeatherPolicy;
+  weatherPolicyEffective: WeatherPolicy;
   simulateWeatherFilterRelaxed: boolean;
 
   // Viewer-aware Projection (FE-27)
@@ -1627,6 +1629,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   effectiveRoutingPreference: 'TRAFFIC_AWARE',
 
   weatherPolicy: 'WARN_ONLY',
+  weatherPolicyRequested: 'WARN_ONLY',
+  weatherPolicyEffective: 'WARN_ONLY',
   simulateWeatherFilterRelaxed: false,
 
   currentViewerId: 'u1',
@@ -1917,6 +1921,11 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             scheduledAtSnapshot: '',
             currentMeetupScheduledAt: '',
             contextStatus: 'CURRENT_CONTEXT',
+            openingFilter: 'OPEN_AT_SCHEDULED_TIME',
+            sortBy: 'rank',
+            weatherPolicy: 'WARN_ONLY',
+            weatherPolicyRequested: 'WARN_ONLY',
+            weatherPolicyEffective: 'WARN_ONLY',
             myTravelMode: null,
             travelModeError: null,
             basePlaces: [],
@@ -2019,6 +2028,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           runWarningsFromServer: [],
           scheduledAtSnapshot: meetup.scheduledAt ?? '',
           currentMeetupScheduledAt: meetup.scheduledAt ?? '',
+          weatherPolicyRequested: 'WARN_ONLY',
+          weatherPolicyEffective: 'WARN_ONLY',
           contextStatus: 'CURRENT_CONTEXT',
           myTravelMode: idleTravelMode,
           currentViewerId: idleViewerId,
@@ -2145,7 +2156,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         openingFilter: run.openingFilter,
         requestedRoutingPreference: run.routingPreferenceRequested,
         effectiveRoutingPreference: run.routingPreferenceEffective,
-        weatherPolicy: run.weatherPolicyEffective,
+        weatherPolicy: run.weatherPolicyRequested ?? 'WARN_ONLY',
+        weatherPolicyRequested: run.weatherPolicyRequested ?? 'WARN_ONLY',
+        weatherPolicyEffective: run.weatherPolicyEffective ?? 'WARN_ONLY',
         myTravelMode: callerTravelModeFromMeetup,
         currentViewerId: viewerParticipantId,
         basePlaces: mappedPlaces,
@@ -2375,6 +2388,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
+          weatherPolicy: run.weatherPolicyRequested ?? curr.weatherPolicy,
+          weatherPolicyRequested: run.weatherPolicyRequested ?? curr.weatherPolicyRequested,
+          weatherPolicyEffective: run.weatherPolicyEffective ?? curr.weatherPolicyEffective,
         });
         return 'RUNNING';
       }
@@ -2386,6 +2402,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           runCollectionCycleSnapshot: run.collectionCycleSnapshot ?? null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
+          weatherPolicy: run.weatherPolicyRequested ?? curr.weatherPolicy,
+          weatherPolicyRequested: run.weatherPolicyRequested ?? curr.weatherPolicyRequested,
+          weatherPolicyEffective: run.weatherPolicyEffective ?? curr.weatherPolicyEffective,
           pendingRunIdempotency: null,
         });
         return 'FAILED';
@@ -2441,6 +2460,12 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               expectedCollectionCycle: collectionCycle,
               expectedPreferenceRound: round,
             };
+      const requestedWeatherPolicy: WeatherPolicy =
+        state.weatherPolicy === 'OFF' ||
+        state.weatherPolicy === 'WARN_ONLY' ||
+        state.weatherPolicy === 'FILTER_OUTDOOR'
+          ? state.weatherPolicy
+          : 'WARN_ONLY';
       const payload: CreateRecommendationRunRequest =
         state.categoryMode === 'group_preferences'
           ? {
@@ -2449,6 +2474,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               categoryMode: 'group_preferences',
               filters: {
                 openingFilter: state.openingFilter,
+                weatherPolicy: requestedWeatherPolicy,
                 radiusMeters,
               },
             }
@@ -2461,6 +2487,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
                   meetup.placeType
                 ),
                 openingFilter: state.openingFilter,
+                weatherPolicy: requestedWeatherPolicy,
                 radiusMeters,
               },
             };
@@ -2505,6 +2532,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           runFailureCode: null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
+          weatherPolicy: run.weatherPolicyRequested ?? requestedWeatherPolicy,
+          weatherPolicyRequested: run.weatherPolicyRequested ?? requestedWeatherPolicy,
+          weatherPolicyEffective: run.weatherPolicyEffective ?? requestedWeatherPolicy,
           basePlaces: [],
           isApiLoading: false,
           hasServerData: true,
@@ -2525,6 +2555,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           runFailureCode: run.failureCode ?? null,
           runSearchRadius: run.searchRadius ?? null,
           runWarningsFromServer: run.warnings ?? [],
+          weatherPolicy: run.weatherPolicyRequested ?? requestedWeatherPolicy,
+          weatherPolicyRequested: run.weatherPolicyRequested ?? requestedWeatherPolicy,
+          weatherPolicyEffective: run.weatherPolicyEffective ?? requestedWeatherPolicy,
           pendingRunIdempotency: null,
           isApiLoading: false,
           hasServerData: true,
@@ -2617,7 +2650,9 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         openingFilter: run.openingFilter,
         requestedRoutingPreference: run.routingPreferenceRequested,
         effectiveRoutingPreference: run.routingPreferenceEffective,
-        weatherPolicy: run.weatherPolicyEffective,
+        weatherPolicy: run.weatherPolicyRequested ?? requestedWeatherPolicy,
+        weatherPolicyRequested: run.weatherPolicyRequested ?? requestedWeatherPolicy,
+        weatherPolicyEffective: run.weatherPolicyEffective ?? 'WARN_ONLY',
         currentViewerId: viewerParticipantId,
         basePlaces: mappedPlaces,
         votedCandidateKey: myVotedKey,
@@ -3076,32 +3111,44 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     }),
 
   resetAllFiltersAndScenarios: () =>
-    set({
-      openingFilter: 'OPEN_AT_SCHEDULED_TIME',
-      sortBy: 'rank',
-      weatherPolicy: 'WARN_ONLY',
-      simulateWeatherFilterRelaxed: false,
-      contextStatus: 'CURRENT_CONTEXT',
-      currentMeetupScheduledAt: '2026-11-05T19:00:00+07:00',
-      scheduledAtSnapshot: '2026-11-05T19:00:00+07:00',
-      effectiveRoutingPreference: 'TRAFFIC_AWARE',
-      votedCandidateKey: null,
-      finalizedCandidateKey: null,
-      aiExplanationsByCandidateKey: {},
-      aiExplanationsRunId: null,
-      aiExplanationsLanguage: null,
-      isAiExplanationLoading: false,
-      aiExplanationError: null,
-      placeDetailsByCandidateKey: {},
-      placeDetailsRunId: null,
-      isPlaceDetailsLoading: false,
-      placeDetailsError: null,
-      basePlaces: INITIAL_PLACES,
-      memberTravelModes: {
-        u1: 'TWO_WHEELER',
-        u2: 'TWO_WHEELER',
-        u3: 'TWO_WHEELER',
-      },
+    set((state) => {
+      if (state.hasServerData) {
+        return {
+          openingFilter: 'OPEN_AT_SCHEDULED_TIME',
+          sortBy: 'rank',
+          weatherPolicy: 'WARN_ONLY',
+          simulateWeatherFilterRelaxed: false,
+        };
+      }
+      return {
+        openingFilter: 'OPEN_AT_SCHEDULED_TIME',
+        sortBy: 'rank',
+        weatherPolicy: 'WARN_ONLY',
+        weatherPolicyRequested: 'WARN_ONLY',
+        weatherPolicyEffective: 'WARN_ONLY',
+        simulateWeatherFilterRelaxed: false,
+        contextStatus: 'CURRENT_CONTEXT',
+        currentMeetupScheduledAt: '2026-11-05T19:00:00+07:00',
+        scheduledAtSnapshot: '2026-11-05T19:00:00+07:00',
+        effectiveRoutingPreference: 'TRAFFIC_AWARE',
+        votedCandidateKey: null,
+        finalizedCandidateKey: null,
+        aiExplanationsByCandidateKey: {},
+        aiExplanationsRunId: null,
+        aiExplanationsLanguage: null,
+        isAiExplanationLoading: false,
+        aiExplanationError: null,
+        placeDetailsByCandidateKey: {},
+        placeDetailsRunId: null,
+        isPlaceDetailsLoading: false,
+        placeDetailsError: null,
+        basePlaces: INITIAL_PLACES,
+        memberTravelModes: {
+          u1: 'TWO_WHEELER',
+          u2: 'TWO_WHEELER',
+          u3: 'TWO_WHEELER',
+        },
+      };
     }),
 
   recordImpressionIfNeeded: (visiblePlaces) => {
@@ -3258,6 +3305,7 @@ export function selectComputedRecommendations(state: RecommendationState): {
     hasServerData,
     runWarningsFromServer,
     memberTravelModes,
+    requestedRoutingPreference,
     effectiveRoutingPreference,
     openingFilter,
     weatherPolicy,
@@ -3274,13 +3322,18 @@ export function selectComputedRecommendations(state: RecommendationState): {
     const code = w as RecommendationWarningCode;
     if (!runWarnings.includes(code)) runWarnings.push(code);
   }
+  const shouldSynthesizeTrafficFallback = hasServerData
+    ? requestedRoutingPreference === 'TRAFFIC_AWARE' &&
+      effectiveRoutingPreference === 'TRAFFIC_UNAWARE'
+    : effectiveRoutingPreference === 'TRAFFIC_UNAWARE';
   if (
-    effectiveRoutingPreference === 'TRAFFIC_UNAWARE' &&
+    shouldSynthesizeTrafficFallback &&
     !runWarnings.includes('TRAFFIC_DATA_UNAVAILABLE')
   ) {
     runWarnings.push('TRAFFIC_DATA_UNAVAILABLE');
   }
   if (
+    !hasServerData &&
     weatherPolicy === 'FILTER_OUTDOOR' &&
     simulateWeatherFilterRelaxed &&
     !runWarnings.includes('WEATHER_FILTER_RELAXED')
@@ -3434,8 +3487,8 @@ export function selectComputedRecommendations(state: RecommendationState): {
     return true; // 'ANY'
   });
 
-  // Bước 3: Áp dụng chính sách Thời tiết (FE-25)
-  if (weatherPolicy === 'FILTER_OUTDOOR' && !simulateWeatherFilterRelaxed) {
+  // Bước 3: Áp dụng chính sách Thời tiết (FE-25) — chỉ lọc client khi ở Mock Mode; Server Mode giữ nguyên results từ Backend
+  if (!hasServerData && weatherPolicy === 'FILTER_OUTDOOR' && !simulateWeatherFilterRelaxed) {
     const withoutBadOutdoor = filtered.filter(
       (p) => !(p.weather.outdoorExposure === 'OUTDOOR' && p.weather.hasWeatherWarning)
     );

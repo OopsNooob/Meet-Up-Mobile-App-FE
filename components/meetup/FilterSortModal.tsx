@@ -12,6 +12,7 @@ import { SlidersHorizontal, X, Check } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { Button } from '@/components/common/Button';
+import { InlineAlert } from '@/components/common/InlineAlert';
 import { radius, spacing } from '@/theme';
 import type {
   OpeningFilterMode,
@@ -40,6 +41,10 @@ interface FilterSortModalProps {
   onSelectOpeningFilter: (mode: OpeningFilterMode) => void;
   weatherPolicy: WeatherPolicy;
   onSelectWeatherPolicy: (policy: WeatherPolicy) => void;
+  canEditWeatherPolicy?: boolean;
+  weatherPolicyRequested?: WeatherPolicy;
+  weatherPolicyEffective?: WeatherPolicy;
+  showPendingWeatherHint?: boolean;
   showCategoryMode?: boolean;
   categoryMode?: RecommendationCategoryMode;
   onSelectCategoryMode?: (mode: RecommendationCategoryMode) => void;
@@ -57,6 +62,10 @@ export function FilterSortModal({
   onSelectOpeningFilter,
   weatherPolicy,
   onSelectWeatherPolicy,
+  canEditWeatherPolicy = true,
+  weatherPolicyRequested,
+  weatherPolicyEffective,
+  showPendingWeatherHint = false,
   showCategoryMode = false,
   categoryMode = 'group_preferences',
   onSelectCategoryMode,
@@ -201,6 +210,22 @@ export function FilterSortModal({
           fontSize: 12,
           color: colors.subtext,
           lineHeight: 17,
+        },
+        readOnlyCard: {
+          padding: 12,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surfaceAlt,
+          gap: 6,
+        },
+        readOnlyHint: {
+          fontSize: 12,
+          color: colors.subtext,
+          lineHeight: 17,
+        },
+        weatherHintWrap: {
+          marginTop: 8,
         },
         radio: {
           width: 20,
@@ -397,33 +422,71 @@ export function FilterSortModal({
               <Text style={styles.sectionTitle}>
                 {t('fe2.recommendation.weather_policy_title')}
               </Text>
-              <View style={styles.group}>
-                {WEATHER_OPTIONS.map((opt) => {
-                  const isSelected = weatherPolicy === opt.id;
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      style={[styles.optionItem, isSelected && styles.optionItemSelected]}
-                      onPress={() => onSelectWeatherPolicy(opt.id)}
-                    >
-                      <View style={styles.optionTextWrap}>
-                        <Text
-                          style={[
-                            styles.optionTitle,
-                            isSelected && styles.optionTitleSelected,
-                          ]}
+              {canEditWeatherPolicy ? (
+                <>
+                  <View style={styles.group}>
+                    {WEATHER_OPTIONS.map((opt) => {
+                      const isSelected = weatherPolicy === opt.id;
+                      return (
+                        <TouchableOpacity
+                          key={opt.id}
+                          style={[styles.optionItem, isSelected && styles.optionItemSelected]}
+                          onPress={() => onSelectWeatherPolicy(opt.id)}
                         >
-                          {t(opt.titleKey as any)}
+                          <View style={styles.optionTextWrap}>
+                            <Text
+                              style={[
+                                styles.optionTitle,
+                                isSelected && styles.optionTitleSelected,
+                              ]}
+                            >
+                              {t(opt.titleKey as any)}
+                            </Text>
+                            <Text style={styles.optionSub}>{t(opt.subKey as any)}</Text>
+                          </View>
+                          <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                            {isSelected && <Check size={12} color="#fff" strokeWidth={3} />}
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {showPendingWeatherHint && (
+                    <View style={styles.weatherHintWrap}>
+                      <InlineAlert
+                        tone="info"
+                        title={t('fe2.recommendation.weather_pending_modal_hint')}
+                      />
+                    </View>
+                  )}
+                </>
+              ) : (
+                (() => {
+                  const displayPolicy = weatherPolicyEffective ?? weatherPolicy;
+                  const matchedOpt =
+                    WEATHER_OPTIONS.find((opt) => opt.id === displayPolicy) ?? WEATHER_OPTIONS[0];
+                  const wasRelaxed =
+                    weatherPolicyRequested === 'FILTER_OUTDOOR' &&
+                    weatherPolicyEffective === 'WARN_ONLY';
+                  return (
+                    <View style={styles.readOnlyCard}>
+                      <Text style={styles.readOnlyHint}>
+                        {t('fe2.recommendation.weather_applied_label')}
+                      </Text>
+                      <Text style={styles.optionTitle}>{t(matchedOpt.titleKey as any)}</Text>
+                      <Text style={styles.optionSub}>{t(matchedOpt.subKey as any)}</Text>
+                      {wasRelaxed && (
+                        <Text style={[styles.readOnlyHint, { color: colors.info }]}>
+                          {t('fe2.recommendation.weather_pill_relaxed')}
                         </Text>
-                        <Text style={styles.optionSub}>{t(opt.subKey as any)}</Text>
-                      </View>
-                      <View style={[styles.radio, isSelected && styles.radioSelected]}>
-                        {isSelected && <Check size={12} color="#fff" strokeWidth={3} />}
-                      </View>
-                    </TouchableOpacity>
+                      )}
+                      <Text style={styles.readOnlyHint}>
+                        {t('fe2.recommendation.weather_readonly_note')}
+                      </Text>
+                    </View>
                   );
-                })}
-              </View>
+                })()
+              )}
             </View>
 
             {/* Sort Section */}

@@ -26,6 +26,7 @@ import {
   RefreshCw,
   Send,
   Sliders,
+  Users,
   X,
 } from 'lucide-react-native';
 import {
@@ -40,14 +41,24 @@ import {
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MediaUploadProgressList } from '@/components/moments/MediaUploadProgressList';
 import { MixedMediaPicker } from '@/components/moments/MixedMediaPicker';
+import {
+  MomentAuthorFilterBar,
+  MomentAuthorFilterModal,
+  buildMomentFilterAuthors,
+  filterPostsByAuthorIds,
+  type MomentFilterAuthor,
+} from '@/components/moments/MomentAuthorFilterModal';
+import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
-import { type MeetupRouteParams } from '@/constants/routes';
+import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useClientPagination } from '@/hooks/useClientPagination';
+import { useFriends } from '@/hooks/useFriends';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { USE_MOCK_API } from '@/services/apiClient';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
 import type { MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
@@ -65,6 +76,8 @@ export default function MeetupMomentsMediaScreen() {
   const isServerMode = !USE_MOCK_API && UUID_REGEX.test(meetupId);
 
   const user = useAuthStore((s) => s.user);
+  const { friends } = useFriends();
+  const meetupMembers = useMeetupStore((s) => s.details[meetupId]?.members);
   const mockPosts = useMomentsMediaStore(
     (s) => s.postsByMeetupId[meetupId] ?? EMPTY_POSTS
   );
@@ -105,6 +118,8 @@ export default function MeetupMomentsMediaScreen() {
   const resolveAttachmentUrl = useMomentsMediaStore((s) => s.resolveAttachmentUrl);
   const publishServerDraft = useMomentsMediaStore((s) => s.publishServerDraft);
   const toggleServerLike = useMomentsMediaStore((s) => s.toggleServerLike);
+  const changeServerAudience = useMomentsMediaStore((s) => s.changeServerAudience);
+  const setPostVisibility = useMomentsMediaStore((s) => s.setPostVisibility);
   const addDraftAssets = useMomentsMediaStore((s) => s.addDraftAssets);
   const addSampleMixedDraft = useMomentsMediaStore((s) => s.addSampleMixedDraft);
   const removeDraftAsset = useMomentsMediaStore((s) => s.removeDraftAsset);
@@ -124,6 +139,9 @@ export default function MeetupMomentsMediaScreen() {
   const [mockInitialLoading, setMockInitialLoading] = useState(!isServerMode);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [simOpen, setSimOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
+  const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [viewerTarget, setViewerTarget] = useState<{
     postId: string;
     media: MomentMediaItem;
@@ -264,6 +282,27 @@ export default function MeetupMomentsMediaScreen() {
     setViewerTarget({ postId: post.id, media });
   }, 350);
 
+  const openComments = useSinglePress(
+    (post: MomentPost) => router.push(routes.momentPost(post.id)),
+    500
+  );
+
+  const handleToggleAudience = useSinglePress(async (post: MomentPost) => {
+    const nextVisibility: MomentVisibility =
+      post.visibility === 'meetup_and_friends' ? 'meetup_only' : 'meetup_and_friends';
+    if (!isServerMode) {
+      setPostVisibility(meetupId, post.id, nextVisibility);
+      toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+      return;
+    }
+    const res = await changeServerAudience(post.id, nextVisibility);
+    if (res.ok) {
+      toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+    } else if (res.error) {
+      toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+    }
+  }, 450);
+
   const handleCloseViewer = useCallback(() => {
     setViewerPhotoError(false);
     setViewerTarget(null);
@@ -324,7 +363,34 @@ export default function MeetupMomentsMediaScreen() {
     { key: 'meetup_and_friends', label: t('moments.visibility.meetup_and_friends'), icon: Globe2 },
   ];
 
-  const renderHeader = () => (
+  const filterAuthors = useMemo(() => {
+    const memberIds = new Set(
+      (meetupMembers ?? [])
+        .filter((m) => m.status === 'accepted')
+        .map((m) => m.userId.toLowerCase())
+    );
+    const extras: MomentFilterAuthor[] = [];
+    if (user?.id && (memberIds.size === 0 || memberIds.has(user.id.toLowerCase()))) {
+      extras.push({ id: user.id, name: user.name, avatarUrl: user.avatarUrl });
+    }
+    for (const friend of friends) {
+      if (memberIds.has(friend.user.id.toLowerCase())) {
+        extras.push({
+          id: friend.user.id,
+          name: friend.user.name,
+          avatarUrl: friend.user.avatarUrl,
+        });
+      }
+    }
+    return buildMomentFilterAuthors(posts, extras);
+  }, [posts, meetupMembers, user, friends]);
+
+  const filteredPosts = useMemo(
+    () => filterPostsByAuthorIds(visiblePosts, selectedAuthorIds),
+    [visiblePosts, selectedAuthorIds]
+  );
+
+  const headerElement = (
     <View style={styles.headerContainer}>
       <InlineAlert
         tone="info"
@@ -447,8 +513,8 @@ export default function MeetupMomentsMediaScreen() {
           testID="moments-publish-btn"
         />
 
-        {/* Prototype State Simulation Toggles (only in mock mode) */}
-        {!isServerMode && (
+        {/* Prototype State Simulation Toggles (only in dev + mock mode) */}
+        {!isServerMode && __DEV__ && USE_MOCK_API && (
           <>
             <TouchableOpacity
               style={[styles.simToggle, { borderTopColor: colors.divider }]}
@@ -514,8 +580,19 @@ export default function MeetupMomentsMediaScreen() {
       )}
 
       <Text style={[styles.feedHeading, { color: colors.text }]} accessibilityRole="header">
-        {t('moments.feed.title', { count: posts.length })}
+        {t('moments.feed.title', { count: selectedAuthorIds.length > 0 ? filteredPosts.length : posts.length })}
       </Text>
+
+      <MomentAuthorFilterBar
+        authors={filterAuthors}
+        selectedIds={selectedAuthorIds}
+        buttonLabel={t('moments.filter.btn_members')}
+        onOpenModal={() => setFilterModalOpen(true)}
+        onRemoveAuthor={(id) =>
+          setSelectedAuthorIds((prev) => prev.filter((x) => x.toLowerCase() !== id.toLowerCase()))
+        }
+        onClear={() => setSelectedAuthorIds([])}
+      />
     </View>
   );
 
@@ -556,20 +633,34 @@ export default function MeetupMomentsMediaScreen() {
         )
       ) : (
         <FlatList
-          data={visiblePosts}
+          data={filteredPosts}
           keyExtractor={(item) => item.id}
-          ListHeaderComponent={renderHeader}
-          renderItem={({ item }) => (
-            <MomentPostCard
-              post={item}
-              onToggleLike={handleToggleLike}
-              onRetryMedia={handleRetryPostMedia}
-              onMarkReadyMedia={!isServerMode ? handleMarkReadyMedia : undefined}
-              onTogglePlaybackError={!isServerMode ? handleTogglePlaybackError : undefined}
-              onOpenMedia={handleOpenMedia}
-              onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
-            />
-          )}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={headerElement}
+          renderItem={({ item }) => {
+            const isMine = Boolean(
+              user?.id && item.authorId && item.authorId.toLowerCase() === user.id.toLowerCase()
+            );
+            return (
+              <MomentPostCard
+                post={item}
+                onToggleLike={handleToggleLike}
+                onRetryMedia={handleRetryPostMedia}
+                onMarkReadyMedia={!isServerMode ? handleMarkReadyMedia : undefined}
+                onTogglePlaybackError={!isServerMode ? handleTogglePlaybackError : undefined}
+                onOpenMedia={handleOpenMedia}
+                onPressComments={openComments}
+                onShare={
+                  item.visibility === 'meetup_and_friends'
+                    ? (p) => shareMomentPost(t, p)
+                    : undefined
+                }
+                onDelete={isMine ? setPendingDelete : undefined}
+                onToggleAudience={isMine ? handleToggleAudience : undefined}
+                onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
+              />
+            );
+          }}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.35}
           ListFooterComponent={
@@ -578,8 +669,10 @@ export default function MeetupMomentsMediaScreen() {
               hasMore={hasMorePosts}
               isLoadingMore={isLoadingMorePosts}
               onLoadMore={handleLoadMore}
-              itemCount={visiblePosts.length}
-              totalCount={isServerMode ? undefined : posts.length}
+              itemCount={filteredPosts.length}
+              totalCount={
+                isServerMode || selectedAuthorIds.length > 0 ? undefined : posts.length
+              }
               errorMessage={serverLoadMoreErrorText?.description ?? null}
               loadingLabel={t('moments.feed.loading_more')}
               endLabel={t('moments.feed.all_loaded', { count: posts.length })}
@@ -592,11 +685,21 @@ export default function MeetupMomentsMediaScreen() {
             />
           }
           ListEmptyComponent={
-            <EmptyState
-              icon={Clapperboard}
-              title={t('moments.feed.empty_title')}
-              description={t('moments.feed.empty_desc')}
-            />
+            selectedAuthorIds.length > 0 ? (
+              <EmptyState
+                icon={Users}
+                title={t('moments.filter.empty_title')}
+                description={t('moments.filter.empty_desc')}
+                actionLabel={t('moments.filter.clear_btn')}
+                onAction={() => setSelectedAuthorIds([])}
+              />
+            ) : (
+              <EmptyState
+                icon={Clapperboard}
+                title={t('moments.feed.empty_title')}
+                description={t('moments.feed.empty_desc')}
+              />
+            )
           }
           contentContainerStyle={[
             styles.listContent,
@@ -690,6 +793,20 @@ export default function MeetupMomentsMediaScreen() {
           </View>
         </View>
       </Modal>
+
+      <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
+
+      <MomentAuthorFilterModal
+        visible={filterModalOpen}
+        title={t('moments.filter.modal_title_members')}
+        authors={filterAuthors}
+        selectedIds={selectedAuthorIds}
+        onApply={(nextIds) => {
+          setSelectedAuthorIds(nextIds);
+          setFilterModalOpen(false);
+        }}
+        onClose={() => setFilterModalOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

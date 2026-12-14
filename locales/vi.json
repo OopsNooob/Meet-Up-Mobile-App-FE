@@ -672,7 +672,17 @@
       "weather_unavailable_banner": "Chưa lấy được dữ liệu thời tiết cho giờ hẹn này. Kết quả vẫn hiển thị bình thường.",
       "possible_rain_badge": "Có khả năng mưa quanh giờ hẹn",
       "estimated_travel_time_label": "Thời gian di chuyển ước tính",
-      "map_no_coordinates_notice": "Tọa độ bản đồ chưa khả dụng cho lượt gợi ý này."
+      "map_no_coordinates_notice": "Tọa độ bản đồ chưa khả dụng cho lượt gợi ý này.",
+      "weather_pill_off": "Thời tiết: Tắt",
+      "weather_pill_warn": "Thời tiết: Cảnh báo",
+      "weather_pill_filter": "Thời tiết: Lọc ngoài trời",
+      "weather_pill_relaxed": "Thời tiết: Nới lỏng lọc ngoài trời",
+      "weather_pending_title": "Đã thay đổi chính sách thời tiết",
+      "weather_pending_desc": "Danh sách hiện tại vẫn theo lượt gợi ý trước. Bấm Cập nhật gợi ý để áp dụng chính sách mới từ máy chủ.",
+      "weather_pending_cta": "Cập nhật gợi ý",
+      "weather_pending_modal_hint": "Lựa chọn mới sẽ được áp dụng khi bạn bấm Cập nhật gợi ý ở màn hình danh sách.",
+      "weather_applied_label": "Chính sách thời tiết của lượt gợi ý hiện tại",
+      "weather_readonly_note": "Chỉ trưởng nhóm mới có thể thay đổi chính sách thời tiết cho lượt tìm kiếm tiếp theo."
     },
     "recommendation_data": {
       "p1_hours_1": "Thứ 2–6: 07:00 – 22:30",
@@ -1110,6 +1120,7 @@
     "keep_editing": "Tiếp tục sửa",
     "preferences_title": "Sở thích mặc định",
     "preferences_prefill_hint": "Sở thích này dùng để điền sẵn khi bạn tham gia meetup mới. Thay đổi ở đây không ảnh hưởng các meetup đã có.",
+    "preferences_default_normal_hint": "Các loại không chọn mặc định ở mức Bình thường. Bấm tag để đổi giữa Ưu tiên, Tránh và mặc định.",
     "preferences_empty_title": "Chưa chọn sở thích nào",
     "preferences_empty_description": "Chọn vài hoạt động bạn thích hoặc muốn tránh để lần sau tham gia meetup nhanh hơn.",
     "preferences_choose": "Chọn sở thích"
@@ -2146,7 +2157,10 @@
       "no_permission_title": "Bạn không có quyền xem bài này",
       "no_permission_description": "Tác giả chỉ chia sẻ bài với thành viên meetup, hoặc vừa đổi đối tượng xem.",
       "comments_label": "{{count}} bình luận",
-      "share": "Chia sẻ link bài"
+      "share": "Chia sẻ link bài",
+      "switch_to_friends": "Đổi sang Bạn bè và Meetup",
+      "switch_to_members": "Đổi sang Chỉ thành viên Meetup",
+      "audience_updated_toast": "Đã cập nhật quyền xem bài viết"
     },
     "share": {
       "message": "Xem khoảnh khắc này trên MeetUp: {{link}}"
@@ -2157,7 +2171,12 @@
       "placeholder": "Viết bình luận…",
       "send": "Gửi bình luận",
       "sending": "Đang gửi…",
-      "failed": "Gửi lỗi — kiểm tra kết nối"
+      "failed": "Gửi lỗi — kiểm tra kết nối",
+      "delete": "Xóa bình luận",
+      "delete_confirm_title": "Xóa bình luận này?",
+      "delete_confirm_message": "Bình luận sẽ bị xóa vĩnh viễn khỏi bài viết.",
+      "deleted_toast": "Đã xóa bình luận",
+      "load_more": "Xem thêm bình luận"
     },
     "newsfeed": {
       "privacy_hint": "Bài từ các meetup của bạn và bài bạn bè mở cho bạn bè xem.",
@@ -2168,6 +2187,21 @@
       "context_meetup": "Trong meetup: {{title}}",
       "context_friend": "Từ một buổi gặp của {{name}}",
       "go_feed": "Về Bảng tin"
+    },
+    "filter": {
+      "btn_friends": "Lọc theo bạn bè",
+      "btn_members": "Lọc theo thành viên",
+      "btn_active": "Đang lọc ({{count}})",
+      "modal_title_friends": "Chọn bạn bè muốn xem",
+      "modal_title_members": "Chọn thành viên muốn xem",
+      "search_placeholder": "Tìm theo tên...",
+      "clear_btn": "Xóa bộ lọc",
+      "apply_btn": "Áp dụng",
+      "apply_count_btn": "Áp dụng ({{count}})",
+      "no_people": "Chưa có ai để chọn lọc.",
+      "no_search_match": "Không tìm thấy ai khớp từ khóa này.",
+      "empty_title": "Chưa có bài viết từ người đã chọn",
+      "empty_desc": "Thử xóa bộ lọc hoặc tải thêm bài viết cũ hơn."
     }
   },
   "pagination": {

@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import type { ApiError } from '@/services/apiClient';
 import {
+  audienceToVisibility,
   mapMomentPostResponseToUi,
   momentsService,
   toMomentUploadFiles,
   visibilityToAudience,
 } from '@/services/momentsService';
+import type { MomentCommentResponse } from '@/types/api';
 import { onLogout } from '@/store/useAuthStore';
 import {
   DEFAULT_MOMENT_CAPABILITIES,
@@ -34,18 +36,146 @@ function dedupeMomentPosts(list: MomentPost[]): MomentPost[] {
   return out;
 }
 
-function patchPostById(
-  map: Record<string, MomentPost[]>,
-  meetupId: string,
+function dedupeMomentComments(list: MomentComment[]): MomentComment[] {
+  const seen = new Set<string>();
+  const out: MomentComment[] = [];
+  for (const item of list) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+function applyCachedAttachmentUrls(
+  post: MomentPost,
+  cache: Record<string, { url: string; expiresAtMs: number }>
+): MomentPost {
+  const now = Date.now();
+  let changed = false;
+  const nextMedia = post.media.map((m) => {
+    const attId = m.attachmentId ?? m.id;
+    const cached = cache[attId];
+    if (!m.uri && cached && cached.expiresAtMs - 30_000 > now) {
+      changed = true;
+      return {
+        ...m,
+        uri: cached.url,
+        urlExpiresAt: new Date(cached.expiresAtMs).toISOString(),
+        playbackError: false,
+      };
+    }
+    return m;
+  });
+  return changed ? { ...post, media: nextMedia } : post;
+}
+
+function mapMomentCommentResponseToUi(dto: MomentCommentResponse): MomentComment {
+  return {
+    id: dto.id,
+    postId: dto.postId,
+    authorId: dto.author?.id ?? dto.authorId,
+    authorName: dto.author?.displayName ?? 'MeetUp',
+    authorAvatarUrl: dto.author?.avatarUrl ?? undefined,
+    text: dto.content,
+    createdAt: dto.createdAt,
+  };
+}
+
+function patchPostArray(
+  posts: MomentPost[],
   postId: string,
   updater: (post: MomentPost) => MomentPost
-): Record<string, MomentPost[]> {
-  const existing = map[meetupId];
-  if (!existing) return map;
+): { posts: MomentPost[]; changed: boolean } {
+  let changed = false;
+  const next = posts.map((post) => {
+    if (post.id !== postId) return post;
+    changed = true;
+    return updater(post);
+  });
+  return { posts: changed ? next : posts, changed };
+}
+
+function patchServerPostCollections(
+  state: Pick<
+    MomentsMediaStoreState,
+    'serverPostsByMeetupId' | 'serverFeedPosts' | 'serverPostById'
+  >,
+  postId: string,
+  updater: (post: MomentPost) => MomentPost
+): Partial<
+  Pick<MomentsMediaStoreState, 'serverPostsByMeetupId' | 'serverFeedPosts' | 'serverPostById'>
+> {
+  let meetupsChanged = false;
+  const nextMeetups: Record<string, MomentPost[]> = {};
+  for (const [mId, list] of Object.entries(state.serverPostsByMeetupId)) {
+    const res = patchPostArray(list, postId, updater);
+    if (res.changed) meetupsChanged = true;
+    nextMeetups[mId] = res.posts;
+  }
+
+  const feedRes = patchPostArray(state.serverFeedPosts, postId, updater);
+  const cachedPost = state.serverPostById[postId];
+  const nextPostById = cachedPost
+    ? { ...state.serverPostById, [postId]: updater(cachedPost) }
+    : state.serverPostById;
+
   return {
-    ...map,
-    [meetupId]: existing.map((post) => (post.id === postId ? updater(post) : post)),
+    ...(meetupsChanged ? { serverPostsByMeetupId: nextMeetups } : {}),
+    ...(feedRes.changed ? { serverFeedPosts: feedRes.posts } : {}),
+    ...(cachedPost ? { serverPostById: nextPostById } : {}),
   };
+}
+
+function removeServerPostFromCollections(
+  state: Pick<
+    MomentsMediaStoreState,
+    'serverPostsByMeetupId' | 'serverFeedPosts' | 'serverPostById'
+  >,
+  postId: string
+): Partial<
+  Pick<MomentsMediaStoreState, 'serverPostsByMeetupId' | 'serverFeedPosts' | 'serverPostById'>
+> {
+  let meetupsChanged = false;
+  const nextMeetups: Record<string, MomentPost[]> = {};
+  for (const [mId, list] of Object.entries(state.serverPostsByMeetupId)) {
+    const filtered = list.filter((p) => p.id !== postId);
+    if (filtered.length !== list.length) meetupsChanged = true;
+    nextMeetups[mId] = filtered;
+  }
+  const filteredFeed = state.serverFeedPosts.filter((p) => p.id !== postId);
+  const nextById = { ...state.serverPostById };
+  const hadCached = postId in nextById;
+  if (hadCached) delete nextById[postId];
+
+  return {
+    ...(meetupsChanged ? { serverPostsByMeetupId: nextMeetups } : {}),
+    ...(filteredFeed.length !== state.serverFeedPosts.length
+      ? { serverFeedPosts: filteredFeed }
+      : {}),
+    ...(hadCached ? { serverPostById: nextById } : {}),
+  };
+}
+
+function patchAttachmentInList(
+  posts: MomentPost[],
+  attachmentId: string,
+  updater: (att: MomentMediaItem) => MomentMediaItem
+): { posts: MomentPost[]; changed: boolean } {
+  let changed = false;
+  const next = posts.map((post) => {
+    if (!post.media.some((m) => m.attachmentId === attachmentId || m.id === attachmentId)) {
+      return post;
+    }
+    changed = true;
+    return {
+      ...post,
+      media: post.media.map((m) =>
+        m.attachmentId === attachmentId || m.id === attachmentId ? updater(m) : m
+      ),
+    };
+  });
+  return { posts: changed ? next : posts, changed };
 }
 
 function patchAttachmentAcrossMeetups(
@@ -56,21 +186,32 @@ function patchAttachmentAcrossMeetups(
   let changed = false;
   const next: Record<string, MomentPost[]> = {};
   for (const [meetupId, posts] of Object.entries(map)) {
-    let postsChanged = false;
-    const updatedPosts = posts.map((post) => {
-      if (!post.media.some((m) => m.attachmentId === attachmentId || m.id === attachmentId)) {
-        return post;
-      }
-      postsChanged = true;
-      changed = true;
-      return {
-        ...post,
-        media: post.media.map((m) =>
-          m.attachmentId === attachmentId || m.id === attachmentId ? updater(m) : m
-        ),
-      };
-    });
-    next[meetupId] = postsChanged ? updatedPosts : posts;
+    const res = patchAttachmentInList(posts, attachmentId, updater);
+    if (res.changed) changed = true;
+    next[meetupId] = res.posts;
+  }
+  return changed ? next : map;
+}
+
+function patchAttachmentAcrossPostMap(
+  map: Record<string, MomentPost>,
+  attachmentId: string,
+  updater: (att: MomentMediaItem) => MomentMediaItem
+): Record<string, MomentPost> {
+  let changed = false;
+  const next: Record<string, MomentPost> = {};
+  for (const [postId, post] of Object.entries(map)) {
+    if (!post.media.some((m) => m.attachmentId === attachmentId || m.id === attachmentId)) {
+      next[postId] = post;
+      continue;
+    }
+    changed = true;
+    next[postId] = {
+      ...post,
+      media: post.media.map((m) =>
+        m.attachmentId === attachmentId || m.id === attachmentId ? updater(m) : m
+      ),
+    };
   }
   return changed ? next : map;
 }
@@ -393,6 +534,23 @@ interface MomentsMediaStoreState {
   serverAlbumErrorByMeetupId: Record<string, ApiError | null>;
   serverLoadingMoreByMeetupId: Record<string, boolean>;
   serverLoadMoreErrorByMeetupId: Record<string, ApiError | null>;
+  serverFeedPosts: MomentPost[];
+  serverFeedCursor: string | null;
+  serverFeedHasMore: boolean;
+  serverFeedStatus: 'idle' | 'loading' | 'ready' | 'error';
+  serverFeedError: ApiError | null;
+  serverFeedLoadingMore: boolean;
+  serverFeedLoadMoreError: ApiError | null;
+  serverPostById: Record<string, MomentPost>;
+  serverPostStatusById: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  serverPostErrorById: Record<string, ApiError | null>;
+  serverCommentsByPostId: Record<string, MomentComment[]>;
+  serverCommentsCursorByPostId: Record<string, string | null>;
+  serverCommentsHasMoreByPostId: Record<string, boolean>;
+  serverCommentsStatusByPostId: Record<string, 'idle' | 'loading' | 'ready' | 'error'>;
+  serverCommentsErrorByPostId: Record<string, ApiError | null>;
+  serverCommentsLoadingMoreByPostId: Record<string, boolean>;
+  serverCommentsLoadMoreErrorByPostId: Record<string, ApiError | null>;
   attachmentUrlCache: Record<string, { url: string; expiresAtMs: number }>;
   draftClientRequestId: string | null;
   serverUploadProgress: number;
@@ -401,6 +559,24 @@ interface MomentsMediaStoreState {
   loadCapabilities: (force?: boolean) => Promise<MomentCapabilities>;
   loadServerAlbum: (meetupId: string) => Promise<void>;
   loadMoreServerAlbum: (meetupId: string) => Promise<void>;
+  loadServerFeed: () => Promise<void>;
+  loadMoreServerFeed: () => Promise<void>;
+  loadServerPost: (postId: string) => Promise<void>;
+  deleteServerPost: (postId: string) => Promise<{ ok: boolean; error?: ApiError }>;
+  changeServerAudience: (
+    postId: string,
+    visibility: MomentVisibility
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
+  loadServerComments: (postId: string) => Promise<void>;
+  loadMoreServerComments: (postId: string) => Promise<void>;
+  addServerComment: (
+    postId: string,
+    content: string
+  ) => Promise<{ ok: boolean; comment?: MomentComment; error?: ApiError }>;
+  deleteServerComment: (
+    postId: string,
+    commentId: string
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
   resolveAttachmentUrl: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
   publishServerDraft: (meetupId: string) => Promise<{ ok: boolean; error?: ApiError }>;
   toggleServerLike: (meetupId: string, postId: string) => Promise<void>;
@@ -458,6 +634,23 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
   serverAlbumErrorByMeetupId: {},
   serverLoadingMoreByMeetupId: {},
   serverLoadMoreErrorByMeetupId: {},
+  serverFeedPosts: [],
+  serverFeedCursor: null,
+  serverFeedHasMore: false,
+  serverFeedStatus: 'idle',
+  serverFeedError: null,
+  serverFeedLoadingMore: false,
+  serverFeedLoadMoreError: null,
+  serverPostById: {},
+  serverPostStatusById: {},
+  serverPostErrorById: {},
+  serverCommentsByPostId: {},
+  serverCommentsCursorByPostId: {},
+  serverCommentsHasMoreByPostId: {},
+  serverCommentsStatusByPostId: {},
+  serverCommentsErrorByPostId: {},
+  serverCommentsLoadingMoreByPostId: {},
+  serverCommentsLoadMoreErrorByPostId: {},
   attachmentUrlCache: {},
   draftClientRequestId: null,
   serverUploadProgress: 0,
@@ -951,7 +1144,12 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }));
     try {
       const page = await momentsService.listAlbum(meetupId, { limit: 20 });
-      const mapped = dedupeMomentPosts(page.items.map((item) => mapMomentPostResponseToUi(item, meetupId)));
+      const urlCache = get().attachmentUrlCache;
+      const mapped = dedupeMomentPosts(
+        page.items.map((item) =>
+          applyCachedAttachmentUrls(mapMomentPostResponseToUi(item, meetupId), urlCache)
+        )
+      );
       set((s) => ({
         serverPostsByMeetupId: { ...s.serverPostsByMeetupId, [meetupId]: mapped },
         serverCursorByMeetupId: { ...s.serverCursorByMeetupId, [meetupId]: page.nextCursor },
@@ -986,7 +1184,10 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }));
     try {
       const page = await momentsService.listAlbum(meetupId, { cursor, limit: 20 });
-      const incoming = page.items.map((item) => mapMomentPostResponseToUi(item, meetupId));
+      const urlCache = get().attachmentUrlCache;
+      const incoming = page.items.map((item) =>
+        applyCachedAttachmentUrls(mapMomentPostResponseToUi(item, meetupId), urlCache)
+      );
       set((s) => {
         const merged = dedupeMomentPosts([...(s.serverPostsByMeetupId[meetupId] ?? []), ...incoming]);
         return {
@@ -1008,6 +1209,268 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }
   },
 
+  loadServerFeed: async () => {
+    set({
+      serverFeedStatus: 'loading',
+      serverFeedError: null,
+      serverFeedLoadMoreError: null,
+    });
+    try {
+      const page = await momentsService.listFeed({ limit: 20 });
+      const urlCache = get().attachmentUrlCache;
+      const mapped = dedupeMomentPosts(
+        page.items.map((item) =>
+          applyCachedAttachmentUrls(mapMomentPostResponseToUi(item, ''), urlCache)
+        )
+      );
+      set({
+        serverFeedPosts: mapped,
+        serverFeedCursor: page.nextCursor,
+        serverFeedHasMore: Boolean(page.nextCursor),
+        serverFeedStatus: 'ready',
+      });
+    } catch (err) {
+      set({
+        serverFeedStatus: 'error',
+        serverFeedError: normalizeApiError(err),
+      });
+    }
+  },
+
+  loadMoreServerFeed: async () => {
+    const state = get();
+    const cursor = state.serverFeedCursor;
+    if (state.serverFeedLoadingMore || !state.serverFeedHasMore || !cursor) {
+      return;
+    }
+    set({ serverFeedLoadingMore: true, serverFeedLoadMoreError: null });
+    try {
+      const page = await momentsService.listFeed({ cursor, limit: 20 });
+      const urlCache = get().attachmentUrlCache;
+      const incoming = page.items.map((item) =>
+        applyCachedAttachmentUrls(mapMomentPostResponseToUi(item, ''), urlCache)
+      );
+      set((s) => ({
+        serverFeedPosts: dedupeMomentPosts([...s.serverFeedPosts, ...incoming]),
+        serverFeedCursor: page.nextCursor,
+        serverFeedHasMore: Boolean(page.nextCursor),
+        serverFeedLoadingMore: false,
+      }));
+    } catch (err) {
+      set({
+        serverFeedLoadingMore: false,
+        serverFeedLoadMoreError: normalizeApiError(err),
+      });
+    }
+  },
+
+  loadServerPost: async (postId) => {
+    set((s) => ({
+      serverPostStatusById: { ...s.serverPostStatusById, [postId]: 'loading' },
+      serverPostErrorById: { ...s.serverPostErrorById, [postId]: null },
+    }));
+    try {
+      const dto = await momentsService.getPost(postId);
+      const curr = get();
+      let knownMeetupId = curr.serverPostById[postId]?.meetupId ?? '';
+      if (!knownMeetupId) {
+        for (const [mId, list] of Object.entries(curr.serverPostsByMeetupId)) {
+          if (list.some((p) => p.id === postId)) {
+            knownMeetupId = mId;
+            break;
+          }
+        }
+      }
+      const mapped = applyCachedAttachmentUrls(
+        mapMomentPostResponseToUi(dto, knownMeetupId),
+        curr.attachmentUrlCache
+      );
+      set((s) => ({
+        ...patchServerPostCollections(s, postId, (existing) => ({
+          ...mapped,
+          meetupId: existing.meetupId || mapped.meetupId,
+        })),
+        serverPostById: { ...s.serverPostById, [postId]: mapped },
+        serverPostStatusById: { ...s.serverPostStatusById, [postId]: 'ready' },
+      }));
+    } catch (err) {
+      const apiErr = normalizeApiError(err);
+      set((s) => {
+        const nextPostById = { ...s.serverPostById };
+        if (apiErr.status === 404 || apiErr.status === 403) {
+          delete nextPostById[postId];
+        }
+        return {
+          ...(apiErr.status === 404 ? removeServerPostFromCollections(s, postId) : {}),
+          serverPostById: nextPostById,
+          serverPostStatusById: { ...s.serverPostStatusById, [postId]: 'error' },
+          serverPostErrorById: { ...s.serverPostErrorById, [postId]: apiErr },
+        };
+      });
+    }
+  },
+
+  deleteServerPost: async (postId) => {
+    try {
+      await momentsService.deletePost(postId);
+      set((s) => removeServerPostFromCollections(s, postId));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  changeServerAudience: async (postId, visibility) => {
+    try {
+      const updated = await momentsService.changeAudience(postId, visibilityToAudience(visibility));
+      const mappedVisibility = audienceToVisibility(updated.audience);
+      set((s) =>
+        patchServerPostCollections(s, postId, (post) => ({
+          ...post,
+          visibility: mappedVisibility,
+          likeCount: updated.likeCount,
+          commentCount: updated.commentCount,
+          likedByMe: updated.likedByMe ?? post.likedByMe,
+        }))
+      );
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  loadServerComments: async (postId) => {
+    set((s) => ({
+      serverCommentsStatusByPostId: { ...s.serverCommentsStatusByPostId, [postId]: 'loading' },
+      serverCommentsErrorByPostId: { ...s.serverCommentsErrorByPostId, [postId]: null },
+      serverCommentsLoadMoreErrorByPostId: {
+        ...s.serverCommentsLoadMoreErrorByPostId,
+        [postId]: null,
+      },
+    }));
+    try {
+      const page = await momentsService.listComments(postId, { limit: 20 });
+      const mapped = dedupeMomentComments(page.items.map(mapMomentCommentResponseToUi));
+      set((s) => ({
+        serverCommentsByPostId: { ...s.serverCommentsByPostId, [postId]: mapped },
+        serverCommentsCursorByPostId: {
+          ...s.serverCommentsCursorByPostId,
+          [postId]: page.nextCursor,
+        },
+        serverCommentsHasMoreByPostId: {
+          ...s.serverCommentsHasMoreByPostId,
+          [postId]: Boolean(page.nextCursor),
+        },
+        serverCommentsStatusByPostId: { ...s.serverCommentsStatusByPostId, [postId]: 'ready' },
+      }));
+    } catch (err) {
+      const apiErr = normalizeApiError(err);
+      set((s) => ({
+        serverCommentsStatusByPostId: { ...s.serverCommentsStatusByPostId, [postId]: 'error' },
+        serverCommentsErrorByPostId: { ...s.serverCommentsErrorByPostId, [postId]: apiErr },
+      }));
+    }
+  },
+
+  loadMoreServerComments: async (postId) => {
+    const state = get();
+    const cursor = state.serverCommentsCursorByPostId[postId];
+    if (
+      state.serverCommentsLoadingMoreByPostId[postId] ||
+      !state.serverCommentsHasMoreByPostId[postId] ||
+      !cursor
+    ) {
+      return;
+    }
+    set((s) => ({
+      serverCommentsLoadingMoreByPostId: {
+        ...s.serverCommentsLoadingMoreByPostId,
+        [postId]: true,
+      },
+      serverCommentsLoadMoreErrorByPostId: {
+        ...s.serverCommentsLoadMoreErrorByPostId,
+        [postId]: null,
+      },
+    }));
+    try {
+      const page = await momentsService.listComments(postId, { cursor, limit: 20 });
+      const incoming = page.items.map(mapMomentCommentResponseToUi);
+      set((s) => ({
+        serverCommentsByPostId: {
+          ...s.serverCommentsByPostId,
+          [postId]: dedupeMomentComments([...(s.serverCommentsByPostId[postId] ?? []), ...incoming]),
+        },
+        serverCommentsCursorByPostId: {
+          ...s.serverCommentsCursorByPostId,
+          [postId]: page.nextCursor,
+        },
+        serverCommentsHasMoreByPostId: {
+          ...s.serverCommentsHasMoreByPostId,
+          [postId]: Boolean(page.nextCursor),
+        },
+        serverCommentsLoadingMoreByPostId: {
+          ...s.serverCommentsLoadingMoreByPostId,
+          [postId]: false,
+        },
+      }));
+    } catch (err) {
+      const apiErr = normalizeApiError(err);
+      set((s) => ({
+        serverCommentsLoadingMoreByPostId: {
+          ...s.serverCommentsLoadingMoreByPostId,
+          [postId]: false,
+        },
+        serverCommentsLoadMoreErrorByPostId: {
+          ...s.serverCommentsLoadMoreErrorByPostId,
+          [postId]: apiErr,
+        },
+      }));
+    }
+  },
+
+  addServerComment: async (postId, content) => {
+    const trimmed = content.trim();
+    if (!trimmed) {
+      return { ok: false };
+    }
+    try {
+      const dto = await momentsService.addComment(postId, trimmed);
+      const comment = mapMomentCommentResponseToUi(dto);
+      set((s) => ({
+        serverCommentsByPostId: {
+          ...s.serverCommentsByPostId,
+          [postId]: dedupeMomentComments([comment, ...(s.serverCommentsByPostId[postId] ?? [])]),
+        },
+        ...patchServerPostCollections(s, postId, (post) => ({
+          ...post,
+          commentCount: post.commentCount + 1,
+        })),
+      }));
+      return { ok: true, comment };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  deleteServerComment: async (postId, commentId) => {
+    try {
+      await momentsService.deleteComment(commentId);
+      set((s) => ({
+        serverCommentsByPostId: {
+          ...s.serverCommentsByPostId,
+          [postId]: (s.serverCommentsByPostId[postId] ?? []).filter((c) => c.id !== commentId),
+        },
+        ...patchServerPostCollections(s, postId, (post) => ({
+          ...post,
+          commentCount: Math.max(0, post.commentCount - 1),
+        })),
+      }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
   resolveAttachmentUrl: async (attachmentId, forceRefresh = false) => {
     const cached = get().attachmentUrlCache[attachmentId];
     if (!forceRefresh && cached && cached.expiresAtMs - 30_000 > Date.now()) {
@@ -1021,22 +1484,32 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
         const res = await momentsService.getAttachmentUrl(attachmentId);
         const parsedExp = new Date(res.expiresAt).getTime();
         const expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : Date.now() + 240_000;
-        set((s) => ({
-          attachmentUrlCache: {
-            ...s.attachmentUrlCache,
-            [attachmentId]: { url: res.url, expiresAtMs },
-          },
-          serverPostsByMeetupId: patchAttachmentAcrossMeetups(
-            s.serverPostsByMeetupId,
-            attachmentId,
-            (att) => ({
-              ...att,
-              uri: res.url,
-              urlExpiresAt: res.expiresAt,
-              playbackError: false,
-            })
-          ),
-        }));
+        const patchAtt = (att: MomentMediaItem): MomentMediaItem => ({
+          ...att,
+          uri: res.url,
+          urlExpiresAt: res.expiresAt,
+          playbackError: false,
+        });
+        set((s) => {
+          const feedPatch = patchAttachmentInList(s.serverFeedPosts, attachmentId, patchAtt);
+          return {
+            attachmentUrlCache: {
+              ...s.attachmentUrlCache,
+              [attachmentId]: { url: res.url, expiresAtMs },
+            },
+            serverPostsByMeetupId: patchAttachmentAcrossMeetups(
+              s.serverPostsByMeetupId,
+              attachmentId,
+              patchAtt
+            ),
+            ...(feedPatch.changed ? { serverFeedPosts: feedPatch.posts } : {}),
+            serverPostById: patchAttachmentAcrossPostMap(
+              s.serverPostById,
+              attachmentId,
+              patchAtt
+            ),
+          };
+        });
         return res.url;
       } catch {
         return null;
@@ -1128,40 +1601,53 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
   },
 
   toggleServerLike: async (meetupId, postId) => {
-    const existing = (get().serverPostsByMeetupId[meetupId] ?? []).find((p) => p.id === postId);
+    const s = get();
+    let existing =
+      (meetupId ? (s.serverPostsByMeetupId[meetupId] ?? []).find((p) => p.id === postId) : undefined) ??
+      s.serverFeedPosts.find((p) => p.id === postId) ??
+      s.serverPostById[postId];
+    if (!existing) {
+      for (const list of Object.values(s.serverPostsByMeetupId)) {
+        const found = list.find((p) => p.id === postId);
+        if (found) {
+          existing = found;
+          break;
+        }
+      }
+    }
     if (!existing) return;
     const prevLiked = existing.likedByMe;
     const prevCount = existing.likeCount;
     const nextLiked = !prevLiked;
 
-    set((s) => ({
-      serverPostsByMeetupId: patchPostById(s.serverPostsByMeetupId, meetupId, postId, (post) => ({
+    set((curr) =>
+      patchServerPostCollections(curr, postId, (post) => ({
         ...post,
         likedByMe: nextLiked,
         likeCount: Math.max(0, post.likeCount + (nextLiked ? 1 : -1)),
-      })),
-    }));
+      }))
+    );
 
     try {
       const updated = nextLiked
         ? await momentsService.likePost(postId)
         : await momentsService.unlikePost(postId);
-      set((s) => ({
-        serverPostsByMeetupId: patchPostById(s.serverPostsByMeetupId, meetupId, postId, (post) => ({
+      set((curr) =>
+        patchServerPostCollections(curr, postId, (post) => ({
           ...post,
           likedByMe: updated.likedByMe ?? nextLiked,
           likeCount: updated.likeCount,
           commentCount: updated.commentCount,
-        })),
-      }));
+        }))
+      );
     } catch {
-      set((s) => ({
-        serverPostsByMeetupId: patchPostById(s.serverPostsByMeetupId, meetupId, postId, (post) => ({
+      set((curr) =>
+        patchServerPostCollections(curr, postId, (post) => ({
           ...post,
           likedByMe: prevLiked,
           likeCount: prevCount,
-        })),
-      }));
+        }))
+      );
     }
   },
 
@@ -1188,6 +1674,23 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
       serverAlbumErrorByMeetupId: {},
       serverLoadingMoreByMeetupId: {},
       serverLoadMoreErrorByMeetupId: {},
+      serverFeedPosts: [],
+      serverFeedCursor: null,
+      serverFeedHasMore: false,
+      serverFeedStatus: 'idle',
+      serverFeedError: null,
+      serverFeedLoadingMore: false,
+      serverFeedLoadMoreError: null,
+      serverPostById: {},
+      serverPostStatusById: {},
+      serverPostErrorById: {},
+      serverCommentsByPostId: {},
+      serverCommentsCursorByPostId: {},
+      serverCommentsHasMoreByPostId: {},
+      serverCommentsStatusByPostId: {},
+      serverCommentsErrorByPostId: {},
+      serverCommentsLoadingMoreByPostId: {},
+      serverCommentsLoadMoreErrorByPostId: {},
       attachmentUrlCache: {},
       draftClientRequestId: null,
       serverUploadProgress: 0,

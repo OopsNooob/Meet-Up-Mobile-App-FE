@@ -23,9 +23,12 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useProfileStore } from '@/store/useProfileStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
 import type { User } from '@/types/auth';
+import type { PreferenceLevel } from '@/types/domain';
 import type { ActivityTag, PreferenceSelection, ProfilePreference } from '@/types/preference';
 import { fromSelection, isSameSelection, toSelection } from '@/utils/preferences';
 import { DISPLAY_NAME_MAX_LENGTH, validateDisplayName } from '@/utils/validation';
+
+const PROFILE_PREFERENCE_LEVELS: readonly PreferenceLevel[] = ['high', 'avoid'];
 
 export default function ProfileEditScreen() {
   const user = useAuthStore((s) => s.user);
@@ -236,7 +239,14 @@ function ProfileEditForm({
       <Text style={[styles.section, { color: colors.subtext }]}>{t('profile.preferences_title')}</Text>
       <Card style={styles.card}>
         <Text style={[styles.prefillHint, { color: colors.subtext }]}>{t('profile.preferences_prefill_hint')}</Text>
-        <TagLevelPicker tags={tags} value={selection} onChange={setSelection} disabled={saving} />
+        <TagLevelPicker
+          tags={tags}
+          value={selection}
+          onChange={setSelection}
+          availableLevels={PROFILE_PREFERENCE_LEVELS}
+          legendHint={t('profile.preferences_default_normal_hint')}
+          disabled={saving}
+        />
       </Card>
 
       {submitError && (

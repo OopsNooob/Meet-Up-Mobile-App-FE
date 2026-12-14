@@ -156,12 +156,15 @@ export default function RecommendationScreen() {
     contextStatus,
     openingFilter,
     weatherPolicy,
+    weatherPolicyRequested,
+    weatherPolicyEffective,
     sortBy,
     myTravelMode,
     isLoadingMyTravelMode,
     isSavingTravelMode,
     travelModeError,
     memberTravelModes,
+    requestedRoutingPreference,
     effectiveRoutingPreference,
     currentViewerId,
     votedCandidateKey,
@@ -484,9 +487,11 @@ export default function RecommendationScreen() {
   const handleSelectWeatherPolicy = useCallback(
     (nextPolicy: WeatherPolicy) => {
       setWeatherPolicy(nextPolicy);
-      triggerFilterSkeleton();
+      if (!hasServerData) {
+        triggerFilterSkeleton();
+      }
     },
-    [setWeatherPolicy, triggerFilterSkeleton]
+    [setWeatherPolicy, hasServerData, triggerFilterSkeleton]
   );
 
   const handleSelectMyTravelMode = useCallback(
@@ -1064,6 +1069,48 @@ export default function RecommendationScreen() {
 
   const isMeetupClosed =
     activeMeetupDetail?.status === 'cancelled' || activeMeetupDetail?.status === 'finished';
+  const effectiveWeatherPolicy: WeatherPolicy = hasServerData
+    ? weatherPolicyEffective
+    : weatherPolicy;
+  const hasPendingWeatherPolicyChange =
+    hasServerData &&
+    effectiveIsOrganizer &&
+    !isMeetupClosed &&
+    runStatus === 'COMPLETED' &&
+    finalizedCandidateKey === null &&
+    weatherPolicy !== weatherPolicyRequested;
+  const weatherPolicyPillInfo = useMemo(() => {
+    if (
+      hasServerData &&
+      weatherPolicyRequested === 'FILTER_OUTDOOR' &&
+      weatherPolicyEffective === 'WARN_ONLY'
+    ) {
+      return {
+        label: t('fe2.recommendation.weather_pill_relaxed'),
+        bg: colors.infoLight,
+        fg: colors.info,
+      };
+    }
+    if (effectiveWeatherPolicy === 'OFF') {
+      return {
+        label: t('fe2.recommendation.weather_pill_off'),
+        bg: colors.surfaceAlt,
+        fg: colors.subtext,
+      };
+    }
+    if (effectiveWeatherPolicy === 'FILTER_OUTDOOR') {
+      return {
+        label: t('fe2.recommendation.weather_pill_filter'),
+        bg: colors.infoLight,
+        fg: colors.info,
+      };
+    }
+    return {
+      label: t('fe2.recommendation.weather_pill_warn'),
+      bg: colors.warningLight,
+      fg: colors.warning,
+    };
+  }, [hasServerData, weatherPolicyRequested, weatherPolicyEffective, effectiveWeatherPolicy, colors, t]);
   const showPreferenceRoundBar =
     hasServerData && !isMeetupClosed && finalizedCandidateKey === null;
 
@@ -1262,11 +1309,39 @@ export default function RecommendationScreen() {
               </Text>
             </View>
           )}
+          <View style={[styles.activePill, { backgroundColor: weatherPolicyPillInfo.bg }]}>
+            <Text style={[styles.activePillText, { color: weatherPolicyPillInfo.fg }]}>
+              {weatherPolicyPillInfo.label}
+            </Text>
+          </View>
         </View>
         <Text style={styles.resultCount}>
           {t('fe2.recommendation.result_count', { count: processedPlaces.length })}
         </Text>
       </View>
+
+      {hasPendingWeatherPolicyChange && (
+        <View style={styles.pendingPolicyBanner}>
+          <InlineAlert
+            tone="info"
+            title={t('fe2.recommendation.weather_pending_title')}
+            message={t('fe2.recommendation.weather_pending_desc')}
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            icon={RefreshCw}
+            label={t('fe2.recommendation.weather_pending_cta')}
+            loading={currentSchedule.isUpdatingRecommendations}
+            disabled={currentSchedule.isUpdatingRecommendations || isScheduleOverdue}
+            onPress={() =>
+              void handleUpdateRecommendations(
+                preferenceCollectionStatus === 'LOCKED' ? 'refresh' : 'find'
+              )
+            }
+          />
+        </View>
+      )}
     </>
   );
 
@@ -1712,7 +1787,7 @@ export default function RecommendationScreen() {
               <PlaceCard
                 place={item}
                 scheduledTimeText={scheduledTimeLabel}
-                weatherPolicy={weatherPolicy}
+                weatherPolicy={effectiveWeatherPolicy}
                 routingPreference={effectiveRoutingPreference}
                 currentViewerName={currentViewerMember?.name ?? t('fe2.common.you')}
                 isVoted={votedCandidateKey === item.canonicalCandidateKey}
@@ -1939,6 +2014,10 @@ export default function RecommendationScreen() {
         onSelectOpeningFilter={handleSelectOpeningFilter}
         weatherPolicy={weatherPolicy}
         onSelectWeatherPolicy={handleSelectWeatherPolicy}
+        canEditWeatherPolicy={!hasServerData || effectiveIsOrganizer}
+        weatherPolicyRequested={hasServerData ? weatherPolicyRequested : undefined}
+        weatherPolicyEffective={hasServerData ? weatherPolicyEffective : undefined}
+        showPendingWeatherHint={hasPendingWeatherPolicyChange}
         showCategoryMode={effectiveIsOrganizer}
         categoryMode={categoryMode}
         onSelectCategoryMode={setCategoryMode}
@@ -1959,6 +2038,7 @@ export default function RecommendationScreen() {
         error={travelModeError}
         onSelectMode={handleSelectMyTravelMode}
         routingPreference={effectiveRoutingPreference}
+        requestedRoutingPreference={requestedRoutingPreference}
       />
 
       {/* Reschedule Time Modal Sheet */}
@@ -2204,6 +2284,11 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       color: c.primary,
     },
     resultCount: { fontSize: 12, color: c.placeholder },
+    pendingPolicyBanner: {
+      paddingHorizontal: 16,
+      paddingBottom: 10,
+      gap: 8,
+    },
     listContent: { paddingBottom: 24 },
     listItemWrap: { paddingHorizontal: 16 },
     paddedSection: { paddingHorizontal: 16, gap: 12 },

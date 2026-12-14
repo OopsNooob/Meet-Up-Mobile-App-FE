@@ -3,9 +3,13 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog, useToast } from '@/components/common';
 import { deepLinks } from '@/constants/routes';
+import { USE_MOCK_API } from '@/services/apiClient';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import type { MomentPost } from '@/types/moments';
+import { getApiErrorText } from '@/utils/apiError';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface MomentDeleteDialogProps {
   /** Bài đang chờ xác nhận xóa; null = đóng */
@@ -22,10 +26,20 @@ export function MomentDeleteDialog({ post, onClose, onDeleted }: MomentDeleteDia
 
   const handleConfirm = async () => {
     if (!post || !myId) return;
-    try {
-      await useMomentsMediaStore.getState().deletePost(post.meetupId, post.id, myId);
-    } catch {
-      throw { code: 'unknown', message: t('moments.post.delete_failed') };
+    if (!USE_MOCK_API && UUID_REGEX.test(post.id)) {
+      const res = await useMomentsMediaStore.getState().deleteServerPost(post.id);
+      if (!res.ok) {
+        const message = res.error
+          ? getApiErrorText(t, res.error).description
+          : t('moments.post.delete_failed');
+        throw { code: 'unknown', message };
+      }
+    } else {
+      try {
+        await useMomentsMediaStore.getState().deletePost(post.meetupId, post.id, myId);
+      } catch {
+        throw { code: 'unknown', message: t('moments.post.delete_failed') };
+      }
     }
     toast.show(t('moments.post.deleted_toast'), { tone: 'success' });
     onClose();
