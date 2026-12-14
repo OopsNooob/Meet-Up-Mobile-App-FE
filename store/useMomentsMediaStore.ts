@@ -1122,16 +1122,21 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
   devClearAlbum: (meetupId) => set((s) => ({ postsByMeetupId: { ...s.postsByMeetupId, [meetupId]: [] } })),
 
   loadCapabilities: async (force = false) => {
-    if (!force && get().capabilitiesStatus === 'ready') {
+    const currentStatus = get().capabilitiesStatus;
+    if (!force && currentStatus === 'ready') {
       return get().capabilities;
     }
-    set({ capabilitiesStatus: 'loading' });
+    if (currentStatus !== 'ready') {
+      set({ capabilitiesStatus: 'loading' });
+    }
     try {
       const caps = await momentsService.getCapabilities();
       set({ capabilities: caps, capabilitiesStatus: 'ready' });
       return caps;
     } catch {
-      set({ capabilitiesStatus: 'error' });
+      if (currentStatus !== 'ready') {
+        set({ capabilitiesStatus: 'error' });
+      }
       return get().capabilities;
     }
   },

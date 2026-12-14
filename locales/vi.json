@@ -1599,6 +1599,46 @@
     "INTERNAL_SERVER_ERROR": {
       "title": "Lỗi hệ thống máy chủ",
       "description": "Máy chủ gặp sự cố bất ngờ. Vui lòng thử lại sau."
+    },
+    "MOMENT_VIDEO_TOO_LONG": {
+      "title": "Video quá dài",
+      "description": "Video không được dài quá 60 giây."
+    },
+    "MOMENT_VIDEO_DISABLED": {
+      "title": "Chưa bật tải video",
+      "description": "Máy chủ hiện chưa bật tải video cho Khoảnh khắc."
+    },
+    "MOMENT_UNSUPPORTED_FORMAT": {
+      "title": "Định dạng tệp không hợp lệ",
+      "description": "Tệp không khớp định dạng hỗ trợ. Hãy chọn ảnh JPG/PNG/WebP hoặc video MP4/WebM."
+    },
+    "MOMENT_TOTAL_SIZE_EXCEEDED": {
+      "title": "Tổng dung lượng quá lớn",
+      "description": "Tổng dung lượng tệp vượt quá giới hạn 50 MB của một bài đăng."
+    },
+    "MOMENT_VIDEO_TOO_LARGE": {
+      "title": "Video quá nặng",
+      "description": "Mỗi video không được vượt quá 20 MB."
+    },
+    "MOMENT_PHOTO_TOO_LARGE": {
+      "title": "Ảnh quá nặng",
+      "description": "Mỗi ảnh không được vượt quá 10 MB."
+    },
+    "MOMENT_FILE_TOO_LARGE": {
+      "title": "Tệp vượt quá dung lượng",
+      "description": "Mỗi tệp tải lên không được vượt quá 20 MB."
+    },
+    "MOMENT_TOO_MANY_FILES": {
+      "title": "Quá số lượng tệp",
+      "description": "Mỗi bài khoảnh khắc chỉ đính kèm tối đa 5 tệp."
+    },
+    "MOMENT_THUMBNAIL_FAILED": {
+      "title": "Không tạo được ảnh bìa video",
+      "description": "Máy chủ chưa xử lý được ảnh xem trước cho video này. Vui lòng thử lại hoặc chọn video khác."
+    },
+    "MOMENT_UPLOAD_FAILED": {
+      "title": "Tải tệp lên thất bại",
+      "description": "Không thể tải ảnh/video lên máy chủ lúc này. Bạn có thể bấm Thử đăng lại."
     }
   },
   "place_details": {
@@ -2042,6 +2082,8 @@
       "permission_denied": "Cần quyền truy cập thư viện ảnh/video để chọn tệp.",
       "remove_file": "Bỏ tệp",
       "add_more": "Thêm tệp",
+      "video_badge_short": "Video",
+      "pick_error": "Không thể mở trình chọn ảnh/video lúc này. Vui lòng thử lại.",
       "video_disabled_notice": "Máy chủ hiện chỉ bật tải ảnh cho Khoảnh khắc (video đang tắt).",
       "server_limits_note": "Giới hạn máy chủ: tối đa {{maxFiles}} tệp, ảnh tối đa {{maxPhotoMb}} MB, video tối đa {{maxVideoMb}} MB ({{maxVideoSec}} giây), tổng tối đa {{maxTotalMb}} MB.",
       "server_limits_photos_only_note": "Giới hạn máy chủ: tối đa {{maxFiles}} ảnh, mỗi ảnh tối đa {{maxPhotoMb}} MB, tổng tối đa {{maxTotalMb}} MB.",

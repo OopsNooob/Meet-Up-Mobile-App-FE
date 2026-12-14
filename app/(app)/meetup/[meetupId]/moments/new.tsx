@@ -47,7 +47,7 @@ export default function MomentCreateScreen() {
 
   useEffect(() => {
     if (isServerMode) {
-      void loadCapabilities();
+      void loadCapabilities(true);
     }
   }, [isServerMode, loadCapabilities]);
 

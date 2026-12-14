@@ -169,7 +169,7 @@ export default function MeetupMomentsMediaScreen() {
 
   useEffect(() => {
     if (isServerMode) {
-      void loadCapabilities();
+      void loadCapabilities(true);
       void loadServerAlbum(meetupId);
       return;
     }

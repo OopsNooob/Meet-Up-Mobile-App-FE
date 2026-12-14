@@ -1599,6 +1599,46 @@
     "INTERNAL_SERVER_ERROR": {
       "title": "Internal server error",
       "description": "An unexpected server error occurred. Please try again later."
+    },
+    "MOMENT_VIDEO_TOO_LONG": {
+      "title": "Video too long",
+      "description": "Videos must be 60 seconds or shorter."
+    },
+    "MOMENT_VIDEO_DISABLED": {
+      "title": "Video uploads disabled",
+      "description": "Video moments are currently disabled on the server."
+    },
+    "MOMENT_UNSUPPORTED_FORMAT": {
+      "title": "Unsupported file format",
+      "description": "File does not match supported formats. Choose JPG/PNG/WebP photos or MP4/WebM videos."
+    },
+    "MOMENT_TOTAL_SIZE_EXCEEDED": {
+      "title": "Total size exceeded",
+      "description": "Combined attachment size exceeds the 50 MB post limit."
+    },
+    "MOMENT_VIDEO_TOO_LARGE": {
+      "title": "Video too large",
+      "description": "Each video must be 20 MB or smaller."
+    },
+    "MOMENT_PHOTO_TOO_LARGE": {
+      "title": "Photo too large",
+      "description": "Each photo must be 10 MB or smaller."
+    },
+    "MOMENT_FILE_TOO_LARGE": {
+      "title": "File too large",
+      "description": "Each uploaded file must be 20 MB or smaller."
+    },
+    "MOMENT_TOO_MANY_FILES": {
+      "title": "Too many files",
+      "description": "You can attach up to 5 files per moment."
+    },
+    "MOMENT_THUMBNAIL_FAILED": {
+      "title": "Video thumbnail failed",
+      "description": "The server could not generate a poster thumbnail for this video. Please retry or choose another clip."
+    },
+    "MOMENT_UPLOAD_FAILED": {
+      "title": "Media upload failed",
+      "description": "Could not upload your media right now. Please tap Retry publish."
     }
   },
   "place_details": {
@@ -2042,6 +2082,8 @@
       "permission_denied": "Media library access is required to choose photos and videos.",
       "remove_file": "Remove file",
       "add_more": "Add media",
+      "video_badge_short": "Video",
+      "pick_error": "Could not open the media picker right now. Please try again.",
       "video_disabled_notice": "Video uploads are currently disabled on the server (photos only).",
       "server_limits_note": "Server limits: up to {{maxFiles}} files, photos up to {{maxPhotoMb}} MB, videos up to {{maxVideoMb}} MB ({{maxVideoSec}}s), total up to {{maxTotalMb}} MB.",
       "server_limits_photos_only_note": "Server limits: up to {{maxFiles}} photos, {{maxPhotoMb}} MB per photo, {{maxTotalMb}} MB total.",
