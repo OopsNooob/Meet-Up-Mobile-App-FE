@@ -23,6 +23,7 @@ import {
   type MomentFilterAuthor,
 } from '@/components/moments/MomentAuthorFilterModal';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
+import { MomentMediaViewerModal } from '@/components/moments/MomentMediaViewerModal';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { getMyMember, isMeetupOrganizer } from '@/constants/meetup';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
@@ -37,7 +38,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { MeetupDetail } from '@/types/meetup';
-import type { MomentPost, MomentVisibility } from '@/types/moments';
+import type { MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
 import { getApiErrorText } from '@/utils/apiError';
 
 const EMPTY_POSTS: MomentPost[] = [];
@@ -170,6 +171,7 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
 
   const [refreshing, setRefreshing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
+  const [viewerTarget, setViewerTarget] = useState<{ postId: string; media: MomentMediaItem } | null>(null);
   const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
 
@@ -246,6 +248,9 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
 
   const openCompose = useSinglePress(() => router.push(routes.meetupMomentCreate(meetup.id)), 500);
   const openPost = useSinglePress((post: MomentPost) => router.push(routes.momentPost(post.id)), 500);
+  const handleOpenMedia = useSinglePress((post: MomentPost, media: MomentMediaItem) => {
+    setViewerTarget({ postId: post.id, media });
+  }, 350);
 
   const handleToggleLike = useSinglePress(
     (postId: string) => {
@@ -293,6 +298,16 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
     () => (serverLoadMoreError ? getApiErrorText(t, serverLoadMoreError) : null),
     [serverLoadMoreError, t]
   );
+
+  const viewerLiveMedia = viewerTarget
+    ? (() => {
+        const found = posts
+          .find((p) => p.id === viewerTarget.postId)
+          ?.media.find((m) => m.id === viewerTarget.media.id);
+        if (!found) return viewerTarget.media;
+        return { ...found, uri: found.uri || viewerTarget.media.uri };
+      })()
+    : null;
 
   const composeButton = (
     <Button label={t('moments.album.compose')} icon={Plus} fullWidth onPress={openCompose} testID="moments-compose" />
@@ -414,7 +429,7 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
               post={item}
               onToggleLike={handleToggleLike}
               onRetryMedia={handleRetryPostMedia}
-              onOpenMedia={(post) => openPost(post)}
+              onOpenMedia={handleOpenMedia}
               onPressComments={openPost}
               onShare={item.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
               onDelete={isMine ? setPendingDelete : undefined}
@@ -440,6 +455,15 @@ function Album({ meetup }: { meetup: MeetupDetail }) {
         onEndReachedThreshold={0.4}
       />
       <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
+      <MomentMediaViewerModal
+        media={viewerLiveMedia}
+        isServerMode={isServerMode}
+        onClose={() => setViewerTarget(null)}
+        onResolveUrl={isServerMode ? resolveAttachmentUrl : undefined}
+        onRetryMedia={(media) =>
+          viewerTarget ? handleRetryPostMedia(viewerTarget.postId, media.id) : undefined
+        }
+      />
       <MomentAuthorFilterModal
         visible={filterModalOpen}
         title={t('moments.filter.modal_title_members')}

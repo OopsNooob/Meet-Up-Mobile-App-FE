@@ -478,6 +478,7 @@ export interface MeetupHistoryItemResponse {
   meetupId: UUID;
   title: string;
   description: string | null;
+  placeType?: string;
   scheduledAt: ISODateTime;
   finishedAt: ISODateTime;
   selectedPlace: SelectedPlaceHistoryResponse;

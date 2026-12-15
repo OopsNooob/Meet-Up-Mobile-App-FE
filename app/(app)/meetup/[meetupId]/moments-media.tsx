@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   RefreshControl,
   StyleSheet,
@@ -13,7 +11,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +24,6 @@ import {
   Send,
   Sliders,
   Users,
-  X,
 } from 'lucide-react-native';
 import {
   Button,
@@ -49,8 +45,8 @@ import {
   type MomentFilterAuthor,
 } from '@/components/moments/MomentAuthorFilterModal';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
+import { MomentMediaViewerModal } from '@/components/moments/MomentMediaViewerModal';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
-import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { useFriends } from '@/hooks/useFriends';
@@ -146,7 +142,6 @@ export default function MeetupMomentsMediaScreen() {
     postId: string;
     media: MomentMediaItem;
   } | null>(null);
-  const [viewerPhotoError, setViewerPhotoError] = useState(false);
 
   const posts = isServerMode ? serverPosts : mockPosts;
 
@@ -278,7 +273,6 @@ export default function MeetupMomentsMediaScreen() {
   );
 
   const handleOpenMedia = useSinglePress((post: MomentPost, media: MomentMediaItem) => {
-    setViewerPhotoError(false);
     setViewerTarget({ postId: post.id, media });
   }, 350);
 
@@ -304,41 +298,21 @@ export default function MeetupMomentsMediaScreen() {
   }, 450);
 
   const handleCloseViewer = useCallback(() => {
-    setViewerPhotoError(false);
     setViewerTarget(null);
   }, []);
 
   const viewerLiveMedia = viewerTarget
     ? (() => {
-        const found = posts
-          .find((p) => p.id === viewerTarget.postId)
-          ?.media.find((m) => m.id === viewerTarget.media.id);
-        if (!found) return viewerTarget.media;
-        return {
-          ...found,
-          uri: found.uri || viewerTarget.media.uri,
-        };
-      })()
+      const found = posts
+        .find((p) => p.id === viewerTarget.postId)
+        ?.media.find((m) => m.id === viewerTarget.media.id);
+      if (!found) return viewerTarget.media;
+      return {
+        ...found,
+        uri: found.uri || viewerTarget.media.uri,
+      };
+    })()
     : null;
-
-  useEffect(() => {
-    if (
-      !isServerMode ||
-      !viewerLiveMedia ||
-      viewerLiveMedia.kind !== 'image' ||
-      viewerLiveMedia.uri ||
-      !viewerLiveMedia.attachmentId
-    ) {
-      return;
-    }
-    let active = true;
-    void resolveAttachmentUrl(viewerLiveMedia.attachmentId, false).then((url) => {
-      if (active && !url) setViewerPhotoError(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [isServerMode, viewerLiveMedia, resolveAttachmentUrl]);
 
   const isInitialLoading = isServerMode
     ? (serverAlbumStatus === 'idle' || serverAlbumStatus === 'loading') && serverPosts.length === 0
@@ -718,81 +692,15 @@ export default function MeetupMomentsMediaScreen() {
         />
       )}
 
-      {/* Fullscreen Media Viewer Modal */}
-      <Modal
-        visible={viewerTarget !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={handleCloseViewer}
-        statusBarTranslucent
-      >
-        <View style={styles.viewerBackdrop}>
-          <View style={[styles.viewerHeader, { paddingTop: insets.top + spacing.sm }]}>
-            <Text style={styles.viewerTitle} numberOfLines={1}>
-              {viewerLiveMedia?.fileName ?? ''}
-            </Text>
-            <TouchableOpacity
-              style={styles.viewerCloseBtn}
-              onPress={handleCloseViewer}
-              accessibilityLabel={t('common.close')}
-            >
-              <X size={22} color="#ffffff" />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.viewerBody}>
-            {viewerTarget && viewerLiveMedia ? (
-              viewerLiveMedia.kind === 'video' ? (
-                <MomentVideoPlayer
-                  media={viewerLiveMedia}
-                  autoPlay
-                  isActive
-                  aspectRatio={1}
-                  borderRadius={radius.xl}
-                  onResolveUrl={isServerMode ? resolveAttachmentUrl : undefined}
-                  onRetry={() =>
-                    handleRetryPostMedia(viewerTarget.postId, viewerLiveMedia.id)
-                  }
-                />
-              ) : viewerLiveMedia.uri && !viewerPhotoError ? (
-                <Image
-                  source={{ uri: viewerLiveMedia.uri }}
-                  style={styles.viewerImage}
-                  contentFit="contain"
-                  onError={() => setViewerPhotoError(true)}
-                />
-              ) : viewerPhotoError ? (
-                <View style={styles.viewerFallback}>
-                  <Text style={styles.viewerFallbackText}>
-                    {t('moments.card.photo_load_error')}
-                  </Text>
-                  {isServerMode && viewerLiveMedia.attachmentId && (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={RefreshCw}
-                      label={t('common.retry')}
-                      onPress={async () => {
-                        if (!viewerLiveMedia.attachmentId) return;
-                        setViewerPhotoError(false);
-                        const url = await resolveAttachmentUrl(
-                          viewerLiveMedia.attachmentId,
-                          true
-                        );
-                        if (!url) setViewerPhotoError(true);
-                      }}
-                    />
-                  )}
-                </View>
-              ) : (
-                <View style={styles.viewerFallback}>
-                  <ActivityIndicator size="large" color="#ffffff" />
-                </View>
-              )
-            ) : null}
-          </View>
-        </View>
-      </Modal>
+      <MomentMediaViewerModal
+        media={viewerLiveMedia}
+        isServerMode={isServerMode}
+        onClose={handleCloseViewer}
+        onResolveUrl={isServerMode ? resolveAttachmentUrl : undefined}
+        onRetryMedia={(media) =>
+          viewerTarget ? handleRetryPostMedia(viewerTarget.postId, media.id) : undefined
+        }
+      />
 
       <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
 
@@ -909,54 +817,8 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     marginTop: spacing.xs,
   },
-  viewerBackdrop: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  viewerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  viewerTitle: {
-    color: '#ffffff',
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.semibold,
-    flex: 1,
-  },
-  viewerCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  viewerBody: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
-  },
-  viewerImage: {
-    width: '100%',
-    height: '80%',
-  },
   publishErrorBox: {
     gap: spacing.xs,
-  },
-  viewerFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    padding: spacing.lg,
-  },
-  viewerFallbackText: {
-    color: '#ffffff',
-    fontSize: fontSize.md,
-    textAlign: 'center',
   },
 });
 

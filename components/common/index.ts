@@ -20,3 +20,4 @@ export * from './Toast';
 export * from './InAppNotificationBanner';
 export * from './PaginationFooter';
 export * from './PaginationHeader';
+export * from './SearchInput';

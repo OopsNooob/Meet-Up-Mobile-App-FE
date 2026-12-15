@@ -156,10 +156,6 @@ export function handleFriendRequest(
   // Người demo đã có tài khoản đăng nhập được (vd. Lan) → chỉ giữ 1 bản để tìm kiếm không bị trùng
   const directory = [...authAccounts, ...demoPeople.filter((p) => !authAccounts.some((a) => a.user.id === p.user.id))];
   const entryOf = (userId: string) => directory.find((e) => e.user.id === userId);
-  const userDto = (userId: string): FriendUserDto => {
-    const entry = entryOf(userId);
-    return entry ? toUserDto(entry.user) : { id: userId, displayName: '?', avatarUrl: null };
-  };
   const toFriendshipDto = (row: Row): FriendshipDto => ({
     id: row.id,
     userAId: row.userA,
@@ -270,6 +266,21 @@ export function handleFriendRequest(
     const matches = directory
       .filter((e) => e.user.id !== me.id && !e.locked)
       .filter((e) => q.length > 0 && (normalize(e.user.displayName).includes(q) || e.user.email.toLowerCase().includes(q)))
+      .map((e): FriendSearchItemDto => {
+        const row = findRow(me.id, e.user.id);
+        return { ...toUserDto(e.user), friendship: row ? toFriendshipDto(row) : null };
+      });
+    return { status: 200, data: page(matches) };
+  }
+
+  if (method === 'get' && path === '/friends/discover') {
+    const matches = directory
+      .filter((e) => e.user.id !== me.id && !e.locked)
+      .filter((e) => {
+        const row = findRow(me.id, e.user.id);
+        return !row || row.status !== 'accepted';
+      })
+      .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName))
       .map((e): FriendSearchItemDto => {
         const row = findRow(me.id, e.user.id);
         return { ...toUserDto(e.user), friendship: row ? toFriendshipDto(row) : null };

@@ -1,9 +1,9 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Camera, CalendarCheck, MapPin, Navigation } from 'lucide-react-native';
+import { Camera, CalendarCheck, MapPin, Navigation, Tag } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { routes } from '@/constants/routes';
-import { Button, Card, StatusLabel, useToast } from '@/components/common';
+import { Badge, Button, Card, StatusLabel, useToast } from '@/components/common';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { MeetupHistoryItemResponse } from '@/types/api';
@@ -25,6 +25,7 @@ export function HistoryCard({ item, onPress }: HistoryCardProps) {
   const { colors } = useTheme();
   const toast = useToast();
   const place = item.selectedPlace;
+  const placeType = item.placeType?.trim();
 
   return (
     <Card onPress={onPress} style={styles.card} testID={`history-card-${item.meetupId}`}>
@@ -34,9 +35,18 @@ export function HistoryCard({ item, onPress }: HistoryCardProps) {
         </Text>
         <StatusLabel kind="meetup_finished" />
       </View>
+      {Boolean(placeType) && (
+        <Badge
+          icon={Tag}
+          tone="neutral"
+          label={t(`meetup.place_types.${placeType}`, { defaultValue: placeType })}
+        />
+      )}
       <View style={styles.row}>
         <CalendarCheck size={iconSize.sm} color={colors.subtext} />
-        <Text style={[styles.meta, { color: colors.subtext }]}>{formatMeetupDateTime(item.scheduledAt, i18n.language)}</Text>
+        <Text style={[styles.meta, { color: colors.subtext }]}>
+          {formatMeetupDateTime(item.scheduledAt, i18n.language)}
+        </Text>
       </View>
       <View style={styles.row}>
         <MapPin size={iconSize.sm} color={colors.success} />
@@ -52,7 +62,11 @@ export function HistoryCard({ item, onPress }: HistoryCardProps) {
           variant="secondary"
           style={styles.flex}
           onPress={async () => {
-            const ok = await openDirections({ name: place.name, provider: place.provider, providerPlaceId: place.providerPlaceId });
+            const ok = await openDirections({
+              name: place.name,
+              provider: place.provider,
+              providerPlaceId: place.providerPlaceId,
+            });
             if (!ok) toast.show(t('history.maps_open_failed'), { tone: 'danger' });
           }}
         />
@@ -72,6 +86,7 @@ export function HistoryCard({ item, onPress }: HistoryCardProps) {
         icon={Camera}
         size="sm"
         variant="ghost"
+        fullWidth
         onPress={() => router.push(routes.meetupMoments(item.meetupId))}
         testID={`history-moments-${item.meetupId}`}
       />
