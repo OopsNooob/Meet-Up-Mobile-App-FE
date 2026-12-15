@@ -62,9 +62,22 @@
   "meetup": {
     "create": "Tạo Meetup",
     "list_empty": "Chưa có meetup nào.",
+    "search_placeholder": "Tìm theo tên meetup",
+    "search_empty_title": "Không tìm thấy meetup phù hợp",
+    "search_empty_description": "Thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc loại meetup.",
     "member_unknown": "Thành viên",
     "back_to_list": "Về danh sách",
     "edit_choosing_warning": "Nhóm đang chọn địa điểm. Đổi giờ, loại hoặc bán kính có thể làm kết quả gợi ý hiện tại không còn đúng.",
+    "place_type_filter": {
+      "btn_label": "Lọc theo loại meetup",
+      "btn_active": "Loại meetup ({{count}})",
+      "modal_title": "Chọn loại meetup muốn xem",
+      "search_placeholder": "Tìm loại meetup...",
+      "clear_btn": "Xóa bộ lọc",
+      "apply_btn": "Áp dụng",
+      "apply_count_btn": "Áp dụng ({{count}})",
+      "no_search_match": "Không tìm thấy loại meetup phù hợp."
+    },
     "place_types": {
       "cafe": "Quán cà phê",
       "restaurant": "Nhà hàng",
@@ -199,6 +212,9 @@
       "member_count": "{{count}} thành viên · {{accepted}} đã tham gia",
       "empty_title": "Không có lời mời nào",
       "empty_description": "Khi bạn bè mời bạn tham gia meetup, lời mời sẽ hiện ở đây.",
+      "search_placeholder": "Tìm lời mời theo tên meetup",
+      "search_empty_title": "Không tìm thấy lời mời phù hợp",
+      "search_empty_description": "Thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc loại meetup.",
       "go_to_meetups": "Xem meetup của tôi",
       "button_with_count": "Lời mời ({{count}})",
       "detail_title": "Bạn được mời tham gia",
@@ -981,7 +997,10 @@
     "go_home": "Về trang chủ",
     "load_more": "Tải thêm",
     "back": "Quay lại",
-    "close": "Đóng"
+    "close": "Đóng",
+    "clear_search": "Xóa tìm kiếm",
+    "clear_filters": "Xóa bộ lọc",
+    "all": "Tất cả"
   },
   "status": {
     "live": "Trực tiếp",
@@ -1206,6 +1225,12 @@
     "outgoing_tab": "Đã gửi ({{count}})",
     "incoming_empty_title": "Không có lời mời nào đang chờ",
     "outgoing_empty_title": "Bạn chưa gửi lời mời nào",
+    "requests_search_placeholder": "Tìm lời mời theo tên",
+    "requests_search_empty_title": "Không tìm thấy lời mời phù hợp",
+    "requests_search_empty_description": "Thử tìm bằng tên khác hoặc xóa từ khóa tìm kiếm.",
+    "discover_section_title": "Có thể kết bạn",
+    "discover_empty_title": "Chưa có gợi ý kết bạn",
+    "discover_empty_description": "Hiện chưa có người dùng mới nào để hiển thị.",
     "chat": "Nhắn tin",
     "unfriend": "Hủy kết bạn",
     "unfriend_confirm_title": "Hủy kết bạn với {{name}}?",
@@ -1712,7 +1737,11 @@
     "go_meetups": "Xem meetup của tôi",
     "chosen_place_title": "Địa điểm đã chốt",
     "directions": "Chỉ đường",
-    "maps_open_failed": "Không mở được Google Maps trên máy này."
+    "maps_open_failed": "Không mở được Google Maps trên máy này.",
+    "search_placeholder": "Tìm theo tên meetup",
+    "filter_all": "Tất cả",
+    "search_empty_title": "Không tìm thấy meetup phù hợp",
+    "search_empty_description": "Thử đổi tên tìm kiếm hoặc xóa bộ lọc loại meetup."
   },
   "favorite": {
     "add": "Lưu",
@@ -1723,7 +1752,10 @@
     "empty_description": "Bấm \"Lưu\" ở địa điểm đã chốt hoặc trong lịch sử meetup để xem lại nhanh.",
     "saved_on": "Đã lưu ngày {{date}}",
     "remove_confirm_title": "Bỏ lưu địa điểm?",
-    "remove_confirm_message": "\"{{name}}\" sẽ bị xóa khỏi danh sách yêu thích."
+    "remove_confirm_message": "\"{{name}}\" sẽ bị xóa khỏi danh sách yêu thích.",
+    "search_placeholder": "Tìm theo tên địa điểm",
+    "search_empty_title": "Không tìm thấy địa điểm",
+    "search_empty_description": "Thử tìm với tên khác hoặc xóa từ khóa."
   },
   "invite": {
     "section_title": "Link mời tham gia",
@@ -2251,6 +2283,15 @@
       "no_search_match": "Không tìm thấy ai khớp từ khóa này.",
       "empty_title": "Chưa có bài viết từ người đã chọn",
       "empty_desc": "Thử xóa bộ lọc hoặc tải thêm bài viết cũ hơn."
+    },
+    "viewer": {
+      "download": "Tải về máy",
+      "downloading": "Đang tải về…",
+      "download_success": "Đã lưu {{name}} vào thư viện thiết bị.",
+      "download_saved_folder": "Đã lưu {{name}} vào thư mục đã chọn.",
+      "download_error": "Không thể tải tệp này về máy. Vui lòng thử lại.",
+      "permission_denied": "Cần cấp quyền truy cập thư viện ảnh/video để lưu tệp về máy.",
+      "open_settings": "Mở cài đặt"
     }
   },
   "pagination": {

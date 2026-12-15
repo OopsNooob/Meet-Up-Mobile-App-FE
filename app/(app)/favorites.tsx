@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Heart, HeartOff, MapPin, Navigation } from 'lucide-react-native';
+import { Heart, HeartOff, MapPin, Navigation, SearchX } from 'lucide-react-native';
 import {
   Button,
   Card,
@@ -12,6 +12,7 @@ import {
   LoadingState,
   PaginationFooter,
   Screen,
+  SearchInput,
   useToast,
 } from '@/components/common';
 import { routes } from '@/constants/routes';
@@ -23,8 +24,9 @@ import type { FavoritePlaceResponse } from '@/types/api';
 import { getApiErrorText } from '@/utils/apiError';
 import { openDirections } from '@/utils/maps';
 import { formatMeetupDate } from '@/utils/meetup';
+import { matchesSearchQuery, normalizeSearchText } from '@/utils/search';
 
-/** FE-14 — địa điểm yêu thích: xem, dẫn đường, bỏ lưu (có xác nhận). */
+/** FE-14 — địa điểm yêu thích: xem, tìm theo tên, dẫn đường, bỏ lưu (có xác nhận). */
 export default function FavoritesScreen() {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
@@ -32,13 +34,27 @@ export default function FavoritesScreen() {
   const items = useFavoriteStore((s) => s.items);
   const meta = useFavoriteStore((s) => s.meta);
   const pendingKeys = useFavoriteStore((s) => s.pendingKeys);
+  const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<FavoritePlaceResponse | null>(null);
 
-  const { visibleItems, hasMore, isLoadingMore, loadMore, reset } = useClientPagination(items, {
-    initialCount: 12,
-    pageSize: 12,
-  });
+  const normalizedQuery = normalizeSearchText(searchQuery);
+  const filteredItems = useMemo(
+    () =>
+      normalizedQuery
+        ? items.filter((place) => matchesSearchQuery(place.placeName, normalizedQuery))
+        : items,
+    [items, normalizedQuery],
+  );
+
+  const { visibleItems, hasMore, isLoadingMore, loadMore, reset } = useClientPagination(
+    filteredItems,
+    {
+      initialCount: 12,
+      pageSize: 12,
+      resetKey: normalizedQuery,
+    },
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -82,22 +98,42 @@ export default function FavoritesScreen() {
   }
 
   return (
-    <Screen padded={false}>
+    <Screen padded={false} keyboardAvoiding>
+      <View style={styles.searchBar}>
+        <SearchInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder={t('favorite.search_placeholder')}
+          testID="favorites-search"
+        />
+      </View>
+
       <FlatList
         data={visibleItems}
         keyExtractor={(place) => place.canonicalCandidateKey}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
         }
         ListEmptyComponent={
-          <EmptyState
-            icon={Heart}
-            title={t('favorite.empty_title')}
-            description={t('favorite.empty_description')}
-            actionLabel={t('screens.history')}
-            onAction={() => router.push(routes.history)}
-          />
+          normalizedQuery.length > 0 && items.length > 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title={t('favorite.search_empty_title')}
+              description={t('favorite.search_empty_description')}
+              actionLabel={t('common.clear_search')}
+              onAction={() => setSearchQuery('')}
+            />
+          ) : (
+            <EmptyState
+              icon={Heart}
+              title={t('favorite.empty_title')}
+              description={t('favorite.empty_description')}
+              actionLabel={t('screens.history')}
+              onAction={() => router.push(routes.history)}
+            />
+          )
         }
         renderItem={({ item: place }) => (
           <Card style={styles.card} testID={`favorite-${place.canonicalCandidateKey}`}>
@@ -108,7 +144,9 @@ export default function FavoritesScreen() {
                   {place.placeName}
                 </Text>
                 <Text style={[styles.meta, { color: colors.subtext }]}>
-                  {t('favorite.saved_on', { date: formatMeetupDate(new Date(place.createdAt), i18n.language) })}
+                  {t('favorite.saved_on', {
+                    date: formatMeetupDate(new Date(place.createdAt), i18n.language),
+                  })}
                 </Text>
               </View>
             </View>
@@ -141,13 +179,13 @@ export default function FavoritesScreen() {
           </Card>
         )}
         ListFooterComponent={
-          items.length > 0 ? (
+          filteredItems.length > 0 ? (
             <PaginationFooter
               hasMore={hasMore}
               isLoadingMore={isLoadingMore}
               onLoadMore={loadMore}
               itemCount={visibleItems.length}
-              totalCount={items.length}
+              totalCount={filteredItems.length}
             />
           ) : null
         }
@@ -169,6 +207,7 @@ export default function FavoritesScreen() {
 }
 
 const styles = StyleSheet.create({
+  searchBar: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.xs },
   listContent: { padding: spacing.lg, gap: spacing.md, flexGrow: 1 },
   card: { gap: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

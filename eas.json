@@ -6,9 +6,27 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "environment": "development",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_USE_MOCK_API": "false"
+      }
     },
     "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_USE_MOCK_API": "false",
+        "EXPO_PUBLIC_API_URL": "https://mobile-meetup-prod.eastasia.cloudapp.azure.com/api/v1"
+      }
+    },
+    "preview-mock": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
@@ -19,8 +37,13 @@
     },
     "production": {
       "autoIncrement": true,
+      "environment": "production",
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_USE_MOCK_API": "false",
+        "EXPO_PUBLIC_API_URL": "https://mobile-meetup-prod.eastasia.cloudapp.azure.com/api/v1"
       }
     }
   },

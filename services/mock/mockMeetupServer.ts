@@ -26,6 +26,7 @@ import type {
   MeetupInvitePreviewResponse,
 } from '@/types/api';
 import { generateUuidV4 } from '@/utils/uuid';
+import { matchesSearchQuery } from '@/utils/search';
 import { PREFERENCE_LEVELS } from '@/types/domain';
 import { getMockActivityTags, getMockProfilePreferenceTags } from './mockProfileServer';
 import { peekCachedTimePoll } from '@/services/meetupTimePollService';
@@ -676,6 +677,17 @@ function handleRecommendationRequest(
 
 const toSummary = ({ participants: _p, ...row }: Row) => row;
 
+function parseMockPlaceTypes(params: { placeType?: string; placeTypes?: string | string[] }): string[] {
+  const fromSingle = typeof params.placeType === 'string' && params.placeType.trim() ? [params.placeType.trim()] : [];
+  const rawList = Array.isArray(params.placeTypes)
+    ? params.placeTypes
+    : typeof params.placeTypes === 'string'
+      ? params.placeTypes.split(',')
+      : [];
+  const fromMulti = rawList.map((item) => item.trim()).filter(Boolean);
+  return [...new Set([...fromSingle, ...fromMulti])];
+}
+
 export function handleMeetupRequest(
   method: string,
   path: string,
@@ -692,16 +704,20 @@ export function handleMeetupRequest(
 
   if (path === '/meetups/history') {
     if (method !== 'get') return null;
-    const params = (config.params ?? {}) as { offset?: number; limit?: number };
+    const params = (config.params ?? {}) as { offset?: number; limit?: number; q?: string; placeType?: string; placeTypes?: string | string[] };
     const offset = Number(params.offset ?? 0);
     const limit = Number(params.limit ?? 20);
+    const q = typeof params.q === 'string' ? params.q.trim() : '';
+    const placeTypes = parseMockPlaceTypes(params);
     const finished = rows
       .filter(
         (r): r is Row & { scheduledAt: string } =>
           r.status === 'finished' &&
           Boolean(r.chosenRunId) &&
           Boolean(r.scheduledAt) &&
-          r.participants.some((p) => p.userId === me.id && p.status === 'accepted'),
+          r.participants.some((p) => p.userId === me.id && p.status === 'accepted') &&
+          (!q || matchesSearchQuery(r.title, q)) &&
+          (placeTypes.length === 0 || placeTypes.includes(r.placeType)),
       )
       .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
     const items: MeetupHistoryItemResponse[] = finished.map((r) => {
@@ -712,6 +728,7 @@ export function handleMeetupRequest(
         meetupId: r.id,
         title: r.title,
         description: r.description ?? null,
+        placeType: r.placeType,
         scheduledAt: r.scheduledAt,
         finishedAt: r.finishedAt ?? r.scheduledAt,
         selectedPlace: {
@@ -729,8 +746,15 @@ export function handleMeetupRequest(
 
   if (path === '/meetups') {
     if (method === 'get') {
-      const params = (config.params ?? {}) as { offset?: number; limit?: number };
-      const mine = rows.filter((r) => r.organizerId === me.id || isMember(r));
+      const params = (config.params ?? {}) as { offset?: number; limit?: number; q?: string; placeType?: string; placeTypes?: string | string[] };
+      const q = typeof params.q === 'string' ? params.q.trim() : '';
+      const placeTypes = parseMockPlaceTypes(params);
+      const mine = rows.filter(
+        (r) =>
+          (r.organizerId === me.id || isMember(r)) &&
+          (!q || matchesSearchQuery(r.title, q)) &&
+          (placeTypes.length === 0 || placeTypes.includes(r.placeType)),
+      );
       const offset = Number(params.offset ?? 0);
       const limit = Number(params.limit ?? 20);
       const data: MeetupListResponse = { items: mine.slice(offset, offset + limit).map(toSummary), total: mine.length, offset, limit };
