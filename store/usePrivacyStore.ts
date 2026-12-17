@@ -76,6 +76,11 @@ function buildSavePayload(
     }
   }
 
+  // BE chỉ chấp nhận selectedFriendIds khi mode là selected_friends (BUG-007)
+  if (sharingMode !== 'selected_friends') {
+    selectedFriendIds = [];
+  }
+
   return {
     sharingMode,
     sharingExpiresAt,

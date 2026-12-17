@@ -11,6 +11,7 @@ import { normalizeApiError } from '@/utils/apiError';
 import { locationService } from '@/services/locationService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 
 export type LocationState = {
   lat: number;
@@ -69,6 +70,14 @@ function toPermissionStatus(res: Location.LocationPermissionResponse): Permissio
   if (!res.canAskAgain) return 'blocked';
   if (res.status === 'denied') return 'denied';
   return 'undetermined';
+}
+
+/**
+ * GPS (Location services) của máy đang tắt thì không gọi watch/getCurrentPosition: trên Android các API này bật hộp thoại
+ * "Location Accuracy"; bấm No thanks làm AppState về active → lại gọi → lặp vô hạn (BUG-005).
+ */
+async function locationServicesEnabled(): Promise<boolean> {
+  return Location.hasServicesEnabledAsync().catch(() => true);
 }
 
 function haversineMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -217,13 +226,26 @@ async function postSampleToServer(sample: LocationState, force = false): Promise
     return;
   }
 
+  // meetup_only: BE chỉ nhận vị trí kèm meetupId; gửi chung sẽ bị 403 LOCATION_ACCESS_DENIED (BUG-006)
+  const sharingMode = usePrivacyStore.getState().settings.sharingMode;
+  const targetMeetupIds: (string | undefined)[] =
+    sharingMode === 'meetup_only'
+      ? useMeetupMembershipStore.getState().activeMeetupSharingIds
+      : [undefined];
+  if (targetMeetupIds.length === 0) return;
+
   try {
-    await locationService.publishLocation({
+    const base = {
       latitude: sample.lat,
       longitude: sample.lng,
       accuracy: sample.accuracy,
       recordedAt: sample.updatedAt.toISOString(),
-    });
+    };
+    await Promise.all(
+      targetMeetupIds.map((meetupId) =>
+        locationService.publishLocation(meetupId ? { ...base, meetupId } : base)
+      )
+    );
     lastPublishedAtMs = Date.now();
     lastPublishedCoords = { lat: sample.lat, lng: sample.lng };
     if (useLocationStore.getState().syncError !== null) {
@@ -307,8 +329,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
         };
       }
 
-      const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
-      if (!servicesEnabled) {
+      if (!(await locationServicesEnabled())) {
         set({ gpsUnavailable: true });
         return { location: null, reason: 'services_off' };
       }
@@ -410,6 +431,10 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
 
     const promise = (async (): Promise<LocationState | null> => {
       ensureStaleTimer();
+      if (!(await locationServicesEnabled())) {
+        set({ gpsUnavailable: true });
+        return null;
+      }
       const useApprox = usePrivacyStore.getState().settings.useApproximateLocation;
 
       let converted: SampleConversion | null = null;
@@ -486,6 +511,12 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
       !usePrivacyStore.getState().isEffectiveSharingActive() ||
       AppState.currentState !== 'active'
     ) {
+      return;
+    }
+
+    if (!(await locationServicesEnabled())) {
+      // Không mở watcher khi GPS tắt; lần AppState active tiếp theo sẽ kiểm lại
+      set({ gpsUnavailable: true });
       return;
     }
 

@@ -25,6 +25,8 @@ export interface RescheduleSheetProps {
   visible: boolean;
   currentScheduledAt: string | null;
   currentVoteDeadlineAt?: string | null;
+  /** Hạn phản hồi lời mời hiện tại — giờ mới sớm hơn hạn này thì phải dời hạn mời theo (BUG-029) */
+  currentInvitationDeadlineAt?: string | null;
   hasExistingOrRunningRun: boolean;
   showSimulationTools?: boolean;
   deadlineConflict?: boolean;
@@ -33,6 +35,7 @@ export interface RescheduleSheetProps {
   onClose: () => void;
   onConfirmSave: (params: {
     newScheduledAtIso: string;
+    invitationDeadlineAt?: string;
     voteDeadlineAt?: string | null;
     simulateSaveError: boolean;
     simulateVoteDeadlineConflict: boolean;
@@ -79,6 +82,7 @@ function buildInitialVoteDeadline(
 function RescheduleSheetBody({
   currentScheduledAt,
   currentVoteDeadlineAt,
+  currentInvitationDeadlineAt,
   hasExistingOrRunningRun,
   showSimulationTools = true,
   deadlineConflict = false,
@@ -103,15 +107,35 @@ function RescheduleSheetBody({
   const [simulateSaveError, setSimulateSaveError] = useState(false);
   const [simulateDeadlineConflict, setSimulateDeadlineConflict] = useState(false);
 
-  const serverErrorText = useMemo(
-    () => (serverError ? getApiErrorText(t, serverError) : null),
-    [serverError, t]
-  );
+  const serverErrorText = useMemo(() => {
+    if (!serverError) return null;
+    // BUG-032: lỗi mạng khi lưu giờ phải nói rõ là chưa lưu được (khác lỗi chung "Bạn đang offline" của màn gợi ý).
+    // Nút Lưu giờ vẫn bấm được để thử lại khi có mạng.
+    if (
+      serverError.code === 'offline' ||
+      serverError.code === 'network' ||
+      serverError.code === 'timeout'
+    ) {
+      return {
+        title: t('scheduling.errors.save_time_failed'),
+        description: t('scheduling.errors.save_time_network'),
+      };
+    }
+    return getApiErrorText(t, serverError);
+  }, [serverError, t]);
 
   const formattedCandidate = useMemo(
     () => formatMeetupDateTime(selectedDate, i18n.language),
     [selectedDate, i18n.language]
   );
+
+  // BUG-029: BE yêu cầu hạn mời ≤ giờ hẹn. Giờ mới sớm hơn hạn mời → dời hạn mời về đúng giờ hẹn mới
+  // (luôn ở tương lai vì giờ hẹn mới ≥ earliestScheduleTime), báo rõ cho người dùng thay vì để BE từ chối.
+  const invitationDeadlineMs = currentInvitationDeadlineAt
+    ? new Date(currentInvitationDeadlineAt).getTime()
+    : NaN;
+  const invitationDeadlineConflict =
+    Number.isFinite(invitationDeadlineMs) && invitationDeadlineMs > selectedDate.getTime();
 
   const presets = useMemo(() => {
     const evening21 = new Date(openedAt);
@@ -173,6 +197,7 @@ function RescheduleSheetBody({
           : undefined;
     await onConfirmSave({
       newScheduledAtIso: selectedDate.toISOString(),
+      ...(invitationDeadlineConflict ? { invitationDeadlineAt: selectedDate.toISOString() } : {}),
       ...(resolvedVoteDeadlineAt !== undefined ? { voteDeadlineAt: resolvedVoteDeadlineAt } : {}),
       simulateSaveError,
       simulateVoteDeadlineConflict: simulateDeadlineConflict,
@@ -272,6 +297,17 @@ function RescheduleSheetBody({
               tone="danger"
               title={serverErrorText.title}
               message={serverErrorText.description}
+            />
+          )}
+
+          {invitationDeadlineConflict && currentInvitationDeadlineAt && (
+            <InlineAlert
+              tone="warning"
+              title={t('scheduling.reschedule.invitation_deadline_conflict_title')}
+              message={t('scheduling.reschedule.invitation_deadline_conflict_message', {
+                deadline: formatMeetupDateTime(currentInvitationDeadlineAt, i18n.language),
+                time: formattedCandidate,
+              })}
             />
           )}
 

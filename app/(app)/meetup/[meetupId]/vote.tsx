@@ -207,7 +207,15 @@ function VoteContent({
       </Card>
 
       {board.options.length === 0 ? (
-        <EmptyState icon={MapPinned} title={t('meetup.vote.empty_title')} description={t('meetup.vote.empty_description')} />
+        board.missingVoteIds ? (
+          <EmptyState
+            icon={MapPinned}
+            title={t('meetup.vote.unavailable_title')}
+            description={t('meetup.vote.unavailable_description')}
+          />
+        ) : (
+          <EmptyState icon={MapPinned} title={t('meetup.vote.empty_title')} description={t('meetup.vote.empty_description')} />
+        )
       ) : (
         <View style={styles.list}>
           {board.options.map((option) => (

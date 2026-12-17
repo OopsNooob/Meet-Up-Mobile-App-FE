@@ -54,6 +54,7 @@ function toBoard(run: RecommendationRunResponse): VoteBoard {
     ...(run.myVoteRecommendationPlaceId !== undefined
       ? { myVoteRecommendationPlaceId: run.myVoteRecommendationPlaceId }
       : {}),
+    missingVoteIds: run.results.length > 0 && options.length === 0,
   };
 }
 

@@ -106,7 +106,11 @@ export function MemberPicker({ selectedIds, onChange, error, disabled }: MemberP
             variant="secondary"
             loading={friendsLoading}
             disabled={disabled}
-            onPress={() => setModalVisible(true)}
+            onPress={() => {
+              // BUG-013: bạn mới (chấp nhận từ thiết bị khác) chưa có trong store → tải lại khi mở danh sách
+              void refresh();
+              setModalVisible(true);
+            }}
             testID="meetup-pick-members"
           />
         )}

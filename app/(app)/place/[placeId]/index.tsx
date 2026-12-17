@@ -294,6 +294,8 @@ export default function PlaceDetailScreen() {
   const voteDeadlinePassed = !!voteDeadline && new Date(voteDeadline).getTime() <= openedAt;
   const voteClosed =
     isStale || isAnyFinalized || voteDeadlinePassed || isLegacyOrInactiveRun || !hasValidVotePlaceId;
+  // Chưa có mã bình chọn hợp lệ (recommendationPlaceId) → ghi rõ trên nút thay vì chỉ khóa
+  const voteUnavailable = hasServerData && !hasValidVotePlaceId;
 
   /** Vote/chốt lỗi: báo lý do rõ ràng; meetup vừa đổi trạng thái (409) → tải lại để khóa đúng */
   const handleActionError = (kind: 'vote' | 'finalize') => {
@@ -306,7 +308,7 @@ export default function PlaceDetailScreen() {
 
   const handleVote = useSinglePress(async () => {
     // Backend không có API bỏ phiếu → đã vote nơi này thì không làm gì; vote nơi khác = đổi phiếu
-    if (!place || voteClosed || votedCandidateKey === place.canonicalCandidateKey) return;
+    if (!place || voteClosed || voteUnavailable || votedCandidateKey === place.canonicalCandidateKey) return;
     if (hasServerData && activeMeetupId) {
       const ok = await castVoteOnServer(activeMeetupId, place.canonicalCandidateKey, place.rank);
       if (!ok) handleActionError('vote');
@@ -658,7 +660,11 @@ export default function PlaceDetailScreen() {
                   icon={Clock}
                   title={t('fe2.place_detail.closing_soon_alert_title')}
                   message={t('fe2.place_detail.closing_soon_alert_body', {
-                    closeTime: place.opening.nextClosingAt,
+                    closeTime: formatMeetupTime(
+                      new Date(place.opening.nextClosingAt),
+                      i18n.language,
+                      place.opening.nextClosingAt
+                    ),
                     mins: closingMins ?? 45,
                     scheduledTime: scheduledTimeLabel,
                   })}
@@ -1088,18 +1094,18 @@ export default function PlaceDetailScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              disabled={voteClosed || isVoted}
-              accessibilityState={{ disabled: voteClosed || isVoted, selected: isVoted }}
+              disabled={voteClosed || voteUnavailable || isVoted}
+              accessibilityState={{ disabled: voteClosed || voteUnavailable || isVoted, selected: isVoted }}
               style={[
                 styles.actionBtn,
                 isVoted
                   ? { backgroundColor: colors.successLight, borderColor: colors.success }
                   : { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-                voteClosed && !isVoted && { opacity: 0.55 },
+                (voteClosed || voteUnavailable) && !isVoted && { opacity: 0.55 },
               ]}
               onPress={handleVote}
             >
-              {voteClosed && !isVoted ? (
+              {(voteClosed || voteUnavailable) && !isVoted ? (
                 <Lock size={18} color={colors.subtext} />
               ) : isVoted ? (
                 <CheckCircle2 size={18} color={colors.success} />
@@ -1114,7 +1120,9 @@ export default function PlaceDetailScreen() {
               >
                 {isVoted
                   ? t('fe2.place_detail.voted_this_place')
-                  : votedCandidateKey
+                  : voteUnavailable
+                    ? t('fe2.place_detail.vote_unavailable')
+                    : votedCandidateKey
                     ? t('meetup.vote.action_change')
                     : t('fe2.place_detail.vote_this_place')}{' '}
                 • {t('fe2.recommendation.vote_count_badge', { count: place.voteCount })}

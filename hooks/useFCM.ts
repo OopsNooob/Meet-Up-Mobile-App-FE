@@ -431,6 +431,8 @@ export function openSimulatedNotificationPayload(data: Record<string, unknown>) 
 }
 
 let cachedDevicePushToken: string | null = null;
+// Chỉ hiện hộp thoại xin quyền thông báo 1 lần mỗi phiên app (BUG-023)
+let notificationPermissionPrompted = false;
 let cachedDeviceTokenId: string | null = null;
 
 onLogout(() => {
@@ -550,10 +552,12 @@ export function useFCM() {
 
     // 1. Xin quyền + lấy native FCM/APNs device push token
     (async () => {
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      const { status: existingStatus, canAskAgain } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
 
-      if (existingStatus !== 'granted') {
+      // Effect chạy lại khi token đổi (null → có giá trị lúc khởi động); không hỏi lại trong cùng phiên
+      if (existingStatus !== 'granted' && canAskAgain && !notificationPermissionPrompted) {
+        notificationPermissionPrompted = true;
         const { status } = await Notifications.requestPermissionsAsync();
         finalStatus = status;
       }

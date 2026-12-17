@@ -120,6 +120,8 @@ export interface VoteBoard {
   /** Một phiếu/người → tổng phiếu = số người đã vote */
   totalVotes: number;
   myVoteRecommendationPlaceId?: string | null;
+  /** Run có địa điểm nhưng BE không trả recommendationPlaceId → chưa vote được */
+  missingVoteIds: boolean;
 }
 
 export type VoteLockReason = 'selected' | 'cancelled' | 'finished' | 'not_open' | 'not_accepted' | 'deadline_passed';

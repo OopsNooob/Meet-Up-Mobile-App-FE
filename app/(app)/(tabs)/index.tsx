@@ -43,6 +43,9 @@ import { usePrivacyStore } from '@/store/usePrivacyStore';
 import { locationService } from '@/services/locationService';
 import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
+import { confirmLocationRationale } from '@/utils/locationRationale';
+import { formatMeetupTime } from '@/utils/meetup';
+import { useLocationStore } from '@/store/useLocationStore';
 import type {
   FriendLocationUnavailablePayload,
   FriendLocationUpdatedPayload,
@@ -161,7 +164,7 @@ const selfMarkerStyles = StyleSheet.create({
 });
 
 export default function FriendMapScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const mapRef = useRef<MapView>(null);
@@ -218,6 +221,8 @@ export default function FriendMapScreen() {
     sharingMode !== 'off' &&
     (!sharingExpiresAt ||
       new Date(sharingExpiresAt).getTime() > nowMs);
+  // BUG-009: hết thời hạn khác với người dùng tự tắt → báo rõ "đã hết hạn"
+  const sharingExpired = sharingMode !== 'off' && Boolean(sharingExpiresAt) && !isSharingEnabled;
 
   const friendMetaById = useMemo(() => {
     const map = new Map<string, string>();
@@ -558,6 +563,11 @@ export default function FriendMapScreen() {
 
   // FE-19: dùng locateSelf (timeout + fallback + local update), không tự bật mock tọa độ
   const handleCenterMyLocation = useSinglePress(async () => {
+    // BUG-004: chưa có quyền thì giải thích trước, rồi mới để locateSelf hiện hộp xin quyền của hệ thống
+    if (gpsPermission !== 'granted') {
+      const currentPermission = await useLocationStore.getState().refreshPermission();
+      if (!(await confirmLocationRationale(t, currentPermission))) return;
+    }
     const res = await locateSelf();
     if (!res.location) {
       if (res.reason === 'denied' || res.reason === 'blocked') {
@@ -649,6 +659,7 @@ export default function FriendMapScreen() {
       );
       return;
     }
+    if (!(await confirmLocationRationale(t, gpsPermission))) return;
     const granted = await requestGpsPermission();
     if (granted && isEffectiveSharingActive()) await startSharing();
   }, 500);
@@ -702,6 +713,7 @@ export default function FriendMapScreen() {
     : null;
 
   const myPrivacyStatus = useMemo((): { label: string; Icon: LucideIcon; color: string } => {
+    if (sharingExpired) return { label: t('fe2.map.my_status_expired'), Icon: Lock, color: colors.warning };
     if (!isSharingEnabled) return { label: t('fe2.map.my_status_off'), Icon: Lock, color: colors.subtext };
     // FE-19: bật chia sẻ nhưng không có GPS → không ghi "Chính xác" như thể đang chia sẻ
     if (gpsBlockedOrDenied || gpsUnavailable) {
@@ -713,6 +725,7 @@ export default function FriendMapScreen() {
   }, [
     colors,
     isSharingEnabled,
+    sharingExpired,
     useApproximateLocation,
     gpsBlockedOrDenied,
     gpsUnavailable,
@@ -826,6 +839,23 @@ export default function FriendMapScreen() {
       ) : gpsUnavailable && isSharingEnabled ? (
         <View style={styles.alertWrap}>
           <InlineAlert tone="warning" title={t('errors.gps_off.title')} message={t('fe2.map.gps_unavailable_message')} />
+        </View>
+      ) : sharingExpired && sharingExpiresAt ? (
+        <View style={styles.alertWrap}>
+          <InlineAlert
+            tone="warning"
+            title={t('fe2.map.sharing_expired_title')}
+            message={t('fe2.map.sharing_expired_message', {
+              time: formatMeetupTime(new Date(sharingExpiresAt), i18n.language, sharingExpiresAt),
+            })}
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            label={t('fe2.location.screen_title')}
+            onPress={handleGoPrivacy}
+            style={styles.alertAction}
+          />
         </View>
       ) : myLocationStaleAt !== null && isSharingEnabled ? (
         <View style={styles.alertWrap}>

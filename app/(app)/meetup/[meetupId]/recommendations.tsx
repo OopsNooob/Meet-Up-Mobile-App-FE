@@ -66,6 +66,7 @@ import { routes } from '@/constants/routes';
 import { radius } from '@/theme';
 import { getApiErrorText } from '@/utils/apiError';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import {
   deriveScheduleLifecycleState,
   useSchedulingStore,
@@ -102,6 +103,9 @@ export default function RecommendationScreen() {
     runId?: string;
   }>();
   const { status: socketStatus, on, off, joinMeetup } = useSocket();
+  const meetupInvitationDeadlineAt = useMeetupStore(
+    (s) => s.details[meetupId]?.invitationDeadlineAt ?? null
+  );
 
   const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
   const scheduleRecord = useSchedulingStore((s) => s.byMeetupId[meetupId]);
@@ -629,11 +633,13 @@ export default function RecommendationScreen() {
   const handleSaveReschedule = useCallback(
     async ({
       newScheduledAtIso,
+      invitationDeadlineAt,
       voteDeadlineAt,
       simulateSaveError,
       simulateVoteDeadlineConflict,
     }: {
       newScheduledAtIso: string;
+      invitationDeadlineAt?: string;
       voteDeadlineAt?: string | null;
       simulateSaveError: boolean;
       simulateVoteDeadlineConflict: boolean;
@@ -643,6 +649,7 @@ export default function RecommendationScreen() {
             meetupSchedulingService.changeSchedule(meetupId, {
               expectedScheduleRevision: currentSchedule.scheduleRevision ?? scheduleRevision,
               scheduledAt: newScheduledAtIso,
+              ...(invitationDeadlineAt ? { invitationDeadlineAt } : {}),
               ...(voteDeadlineAt !== undefined ? { voteDeadlineAt } : {}),
             })
         : undefined;
@@ -2039,6 +2046,7 @@ export default function RecommendationScreen() {
         onSelectMode={handleSelectMyTravelMode}
         routingPreference={effectiveRoutingPreference}
         requestedRoutingPreference={requestedRoutingPreference}
+        hasRunData={Boolean(runId)}
       />
 
       {/* Reschedule Time Modal Sheet */}
@@ -2046,6 +2054,7 @@ export default function RecommendationScreen() {
         visible={rescheduleSheetVisible}
         currentScheduledAt={currentSchedule.scheduledAt}
         currentVoteDeadlineAt={currentSchedule.voteDeadlineAt}
+        currentInvitationDeadlineAt={meetupInvitationDeadlineAt}
         hasExistingOrRunningRun={currentSchedule.hasRun || currentSchedule.isRunningPreviousRun}
         showSimulationTools={!isRealMeetup && !hasServerData}
         deadlineConflict={currentSchedule.voteDeadlineConflict}
