@@ -12,6 +12,7 @@ import { fontSize, fontWeight, spacing } from '@/theme';
 import {
   DISPLAY_NAME_MAX_LENGTH,
   hasErrors,
+  PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   validateRegister,
   type FieldErrors,
@@ -44,7 +45,9 @@ export default function RegisterScreen() {
 
   const errorText = (field: Field) => {
     const key = fieldErrors[field];
-    return key ? t(key, { min: PASSWORD_MIN_LENGTH, max: DISPLAY_NAME_MAX_LENGTH }) : undefined;
+    return key
+      ? t(key, { min: PASSWORD_MIN_LENGTH, max: DISPLAY_NAME_MAX_LENGTH, passwordMax: PASSWORD_MAX_LENGTH })
+      : undefined;
   };
 
   const handleSubmit = async () => {

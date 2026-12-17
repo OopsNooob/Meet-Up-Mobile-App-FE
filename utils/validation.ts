@@ -4,6 +4,8 @@
  */
 
 export const PASSWORD_MIN_LENGTH = 8;
+/** Khớp BE (@Length(8, 128)) — chặn ở form thay vì để BE trả lỗi chung (BUG-001) */
+export const PASSWORD_MAX_LENGTH = 128;
 export const DISPLAY_NAME_MAX_LENGTH = 100;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -43,7 +45,9 @@ export function validateRegister(input: Record<RegisterField, string>): FieldErr
       ? 'validation.password_required'
       : input.password.length < PASSWORD_MIN_LENGTH
         ? 'validation.password_too_short'
-        : undefined,
+        : input.password.length > PASSWORD_MAX_LENGTH
+          ? 'validation.password_too_long'
+          : undefined,
     confirmPassword: !input.confirmPassword
       ? 'validation.confirm_password_required'
       : input.confirmPassword !== input.password

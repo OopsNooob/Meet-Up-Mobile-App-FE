@@ -57,6 +57,19 @@ export function useForegroundLocationSync() {
     return () => sub.remove();
   }, [accessToken, refreshPermission, publishSingleSample, startSharing, stopSharing]);
 
+  // GPS tắt thì startSharing không mở watcher (BUG-005). Bật lại GPS từ thanh thông báo không đổi AppState,
+  // nên tự thử lại mỗi 30 giây (đúng câu "Sẽ tự thử lại sau 30 giây" trên Bản đồ). Kiểm GPS không bật hộp thoại.
+  const gpsUnavailable = useLocationStore((s) => s.gpsUnavailable);
+  useEffect(() => {
+    if (!accessToken || !gpsUnavailable || permission !== 'granted') return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      if (!usePrivacyStore.getState().isEffectiveSharingActive()) return;
+      void startSharing({ requestIfNeeded: false });
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [accessToken, gpsUnavailable, permission, startSharing]);
+
   useEffect(() => {
     if (!accessToken) {
       stopSharing();

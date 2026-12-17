@@ -38,6 +38,7 @@ import { LocationSettingsSkeleton } from '@/components/common/Skeleton';
 import { LanguageToggle } from '@/components/common/LanguageToggle';
 import { useClientPagination } from '@/hooks/useClientPagination';
 import { getApiErrorText } from '@/utils/apiError';
+import { confirmLocationRationale } from '@/utils/locationRationale';
 
 type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
 
@@ -142,6 +143,7 @@ export default function LocationSettingsScreen() {
   };
 
   const handleRetry = useSinglePress(async () => {
+    if (!(await confirmLocationRationale(t, permission))) return;
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.granted) {
@@ -296,6 +298,11 @@ export default function LocationSettingsScreen() {
   }, 800);
 
   const effectiveActive = isEffectiveSharingActive() && permission === 'granted';
+  // BUG-009: chế độ vẫn bật nhưng thời hạn đã qua → hết hạn, không phải người dùng tự tắt
+  const sharingExpired =
+    settings.sharingMode !== 'off' &&
+    Boolean(settings.sharingExpiresAt) &&
+    !isEffectiveSharingActive();
   const apiErrorText = useMemo(
     () => (apiError ? getApiErrorText(t, apiError) : null),
     [apiError, t]
@@ -367,8 +374,20 @@ export default function LocationSettingsScreen() {
                     ? `${t('fe2.location.screen_title')}: ${t(
                         `fe2.location.mode_${settings.sharingMode}` as any
                       )}`
-                    : t('fe2.location.mode_off')}
+                    : sharingExpired
+                      ? t('fe2.location.sharing_expired_title')
+                      : t('fe2.location.mode_off')}
                 </Text>
+                {sharingExpired && settings.sharingExpiresAt && (
+                  <Text style={styles.expiryDetail}>
+                    {t('fe2.location.sharing_expired_detail', {
+                      time: new Date(settings.sharingExpiresAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }),
+                    })}
+                  </Text>
+                )}
                 {settings.sharingExpiresAt && effectiveActive && (
                   <Text style={styles.expiryDetail}>
                     {t('fe2.location.expiry_active_until', {
@@ -567,6 +586,10 @@ export default function LocationSettingsScreen() {
                         <TouchableOpacity
                           style={styles.removeFriendBtn}
                           onPress={() => handleRemoveFriend(friend.id)}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('fe2.location.remove_friend_a11y', {
+                            name: friend.displayName,
+                          })}
                         >
                           <Trash2 size={16} color={colors.danger} />
                         </TouchableOpacity>

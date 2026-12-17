@@ -332,9 +332,11 @@ export default function MeetupDetailScreen() {
 
   const handleConfirmReschedule = async ({
     newScheduledAtIso,
+    invitationDeadlineAt,
     voteDeadlineAt,
   }: {
     newScheduledAtIso: string;
+    invitationDeadlineAt?: string;
     voteDeadlineAt?: string | null;
     simulateSaveError: boolean;
     simulateVoteDeadlineConflict: boolean;
@@ -347,6 +349,7 @@ export default function MeetupDetailScreen() {
       const dto = await meetupSchedulingService.changeSchedule(meetup.id, {
         expectedScheduleRevision: meetup.scheduleRevision ?? 0,
         scheduledAt: newScheduledAtIso,
+        ...(invitationDeadlineAt ? { invitationDeadlineAt } : {}),
         ...(voteDeadlineAt !== undefined ? { voteDeadlineAt } : {}),
       });
       const updatedDetail = await meetupService.get(dto.id).catch(() => null);
@@ -528,7 +531,10 @@ export default function MeetupDetailScreen() {
         />
       )}
 
-      {invitedPending && <InvitationPanel meetup={meetup} organizerName={organizerName} />}
+      {/* BUG-016: meetup đã hủy/kết thúc → banner trạng thái đã báo, không gợi ý "Chấp nhận để…" nữa */}
+      {invitedPending && meetup.status !== 'cancelled' && meetup.status !== 'finished' && (
+        <InvitationPanel meetup={meetup} organizerName={organizerName} />
+      )}
       {!isOrganizer && myStatus === 'declined' && (
         <InlineAlert tone="info" icon={XCircle} title={t('meetup.invitation.declined_title')} message={t('meetup.invitation.declined_message')} />
       )}
@@ -618,6 +624,7 @@ export default function MeetupDetailScreen() {
         visible={rescheduleVisible}
         currentScheduledAt={meetup.scheduledAt}
         currentVoteDeadlineAt={meetup.voteDeadlineAt}
+        currentInvitationDeadlineAt={meetup.invitationDeadlineAt}
         hasExistingOrRunningRun={Boolean(meetup.latestRunId)}
         showSimulationTools={false}
         deadlineConflict={rescheduleConflict}

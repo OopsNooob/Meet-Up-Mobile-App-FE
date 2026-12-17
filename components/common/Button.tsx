@@ -41,6 +41,9 @@ export function Button({
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      // Nhãn cố định: không có nhãn thì Android ghép content-desc từ con + state; lúc loading chỉ còn spinner nên thành
+      // "busy" và không tính lại khi xong (BUG-002, BUG-021)
+      accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={handlePress}

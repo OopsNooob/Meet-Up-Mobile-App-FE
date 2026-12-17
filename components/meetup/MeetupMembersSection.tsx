@@ -53,22 +53,27 @@ export function MeetupMembersSection({
 
   const grouped = useMemo(() => {
     const joined: MeetupMemberView[] = [];
-    const directInvitedOrDeclined: MeetupMemberView[] = [];
+    const directInvited: MeetupMemberView[] = [];
+    const directDeclined: MeetupMemberView[] = [];
     const leftOrRemoved: MeetupMemberView[] = [];
 
     for (const item of members) {
       if (item.member.status === 'accepted') {
         joined.push(item);
-      } else if (item.member.status === 'invited' || item.member.status === 'declined') {
-        directInvitedOrDeclined.push(item);
+      } else if (item.member.status === 'invited') {
+        directInvited.push(item);
+      } else if (item.member.status === 'declined') {
+        directDeclined.push(item);
       } else {
         leftOrRemoved.push(item);
       }
     }
 
+    // BUG-030: tách riêng Chưa phản hồi và Đã từ chối
     return {
       joined: sortGroup(joined),
-      directInvitedOrDeclined: sortGroup(directInvitedOrDeclined),
+      directInvited: sortGroup(directInvited),
+      directDeclined: sortGroup(directDeclined),
       leftOrRemoved: sortGroup(leftOrRemoved),
     };
   }, [members]);
@@ -80,11 +85,17 @@ export function MeetupMembersSection({
     pageSize: JOINED_PAGE_SIZE,
     delayMs: 0,
   });
-  const directPage = useClientPagination(grouped.directInvitedOrDeclined, {
+  const directPage = useClientPagination(grouped.directInvited, {
     initialCount: DIRECT_PAGE_SIZE,
     pageSize: DIRECT_PAGE_SIZE,
     delayMs: 0,
   });
+  const declinedPage = useClientPagination(grouped.directDeclined, {
+    initialCount: DIRECT_PAGE_SIZE,
+    pageSize: DIRECT_PAGE_SIZE,
+    delayMs: 0,
+  });
+  const hasDirectInvites = grouped.directInvited.length + grouped.directDeclined.length > 0;
   const leftPage = useClientPagination(grouped.leftOrRemoved, {
     initialCount: LEFT_PAGE_SIZE,
     pageSize: LEFT_PAGE_SIZE,
@@ -121,7 +132,8 @@ export function MeetupMembersSection({
       <Text style={[styles.summary, { color: colors.subtext }]}>
         {t('meetup.members_extended.summary_line', {
           accepted: grouped.joined.length,
-          pendingOrDeclined: grouped.directInvitedOrDeclined.length,
+          pending: grouped.directInvited.length,
+          declined: grouped.directDeclined.length,
           left: grouped.leftOrRemoved.length,
         })}
       </Text>
@@ -213,12 +225,12 @@ export function MeetupMembersSection({
             )}
           </View>
 
-          {/* Group 2: Unresponded / Declined — Explicitly applies ONLY to direct invitations */}
-          {grouped.directInvitedOrDeclined.length > 0 && (
+          {/* Group 2: Unresponded — Explicitly applies ONLY to direct invitations */}
+          {grouped.directInvited.length > 0 && (
             <View style={[styles.groupBlock, { borderTopColor: colors.divider, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm }]}>
               <Text style={[styles.groupTitle, { color: colors.text }]}>
                 {t('meetup.members_extended.direct_pending_heading', {
-                  count: grouped.directInvitedOrDeclined.length,
+                  count: grouped.directInvited.length,
                 })}
               </Text>
               <View style={styles.directHintRow}>
@@ -244,6 +256,35 @@ export function MeetupMembersSection({
                 onLoadMore={directPage.loadMore}
                 itemCount={directPage.visibleItems.length}
                 totalCount={directPage.totalCount}
+                showEndLabel={false}
+              />
+            </View>
+          )}
+
+          {/* Group 3: Declined direct invitations */}
+          {grouped.directDeclined.length > 0 && (
+            <View style={[styles.groupBlock, { borderTopColor: colors.divider, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm }]}>
+              <Text style={[styles.groupTitle, { color: colors.text }]}>
+                {t('meetup.members_extended.direct_declined_heading', {
+                  count: grouped.directDeclined.length,
+                })}
+              </Text>
+              {declinedPage.visibleItems.map(({ member, user, isMe }) => (
+                <FriendRow
+                  key={member.participantId}
+                  user={user}
+                  subtitle={isMe ? t('meetup.detail.role_me') : undefined}
+                  actions={<StatusLabel kind={`member_${member.status}`} />}
+                />
+              ))}
+              <PaginationFooter
+                mode="button"
+                compact
+                hasMore={declinedPage.hasMore}
+                isLoadingMore={false}
+                onLoadMore={declinedPage.loadMore}
+                itemCount={declinedPage.visibleItems.length}
+                totalCount={declinedPage.totalCount}
                 showEndLabel={false}
               />
             </View>
@@ -280,7 +321,7 @@ export function MeetupMembersSection({
         </>
       )}
 
-      {grouped.directInvitedOrDeclined.length === 0 && totalCount > 0 && (
+      {!hasDirectInvites && totalCount > 0 && (
         <InlineAlert
           tone="info"
           icon={Link2}

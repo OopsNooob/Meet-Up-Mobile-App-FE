@@ -22,6 +22,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const toDateInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const toTimeInput = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
+/**
+ * Lịch Material của Android hiển thị/đánh dấu ngày theo UTC. Giờ hẹn sáng sớm giờ VN (vd 01:00 = 18:00 UTC hôm trước)
+ * làm lịch mở lùi 1 ngày (BUG-012) → đưa cho lịch mốc 12:00 UTC cùng ngày/tháng/năm địa phương.
+ */
+const toPickerCalendarDate = (d: Date) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12));
+
 function combine(datePart: Date, timePart: Date): Date {
   const d = new Date(datePart);
   d.setHours(timePart.getHours(), timePart.getMinutes(), 0, 0);
@@ -120,11 +126,11 @@ export function MeetupDateTimeField({ label, value, onChange, minimumDate, error
       {Platform.OS === 'android' && openPicker && (
         <DateTimePicker
           key={openPicker}
-          value={value}
+          value={openPicker === 'date' ? toPickerCalendarDate(value) : value}
           mode={openPicker}
           presentation="dialog"
           is24Hour
-          minimumDate={openPicker === 'date' ? minimumDate : undefined}
+          minimumDate={openPicker === 'date' ? toPickerCalendarDate(minimumDate) : undefined}
           accentColor={colors.primary}
           positiveButton={{ label: t('common.confirm') }}
           negativeButton={{ label: t('common.cancel') }}

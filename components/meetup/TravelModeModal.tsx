@@ -32,6 +32,8 @@ interface TravelModeModalProps {
   onSelectMode: (mode: TravelMode) => void | Promise<void>;
   routingPreference: RoutingPreference;
   requestedRoutingPreference?: RoutingPreference;
+  /** Đã có lượt gợi ý từ BE chưa; chưa có thì không khẳng định chế độ kẹt xe (BUG-035) */
+  hasRunData?: boolean;
 }
 
 export function TravelModeModal({
@@ -46,6 +48,7 @@ export function TravelModeModal({
   onSelectMode,
   routingPreference,
   requestedRoutingPreference,
+  hasRunData = true,
 }: TravelModeModalProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -309,7 +312,9 @@ export function TravelModeModal({
               <Text style={styles.sectionTitle}>
                 {t('fe2.recommendation.routing_status_section')}
               </Text>
-              {routingPreference === 'TRAFFIC_AWARE' ? (
+              {!hasRunData ? (
+                <Badge label={t('fe2.recommendation.routing_unknown_badge')} tone="neutral" icon={Route} />
+              ) : routingPreference === 'TRAFFIC_AWARE' ? (
                 <Badge label={t('fe2.recommendation.traffic_aware_badge')} tone="success" icon={TrafficCone} />
               ) : (
                 <Badge
@@ -319,7 +324,11 @@ export function TravelModeModal({
                 />
               )}
               <Text style={styles.routingNote}>
-                {t('fe2.recommendation.routing_config_note')}
+                {!hasRunData
+                  ? t('fe2.recommendation.routing_unknown_note')
+                  : routingPreference === 'TRAFFIC_AWARE'
+                    ? t('fe2.recommendation.routing_config_note')
+                    : t('fe2.recommendation.routing_unaware_note')}
               </Text>
             </View>
           </ScrollView>

@@ -29,6 +29,7 @@ import { iconSize } from '@/theme';
 import { useProfileStore } from '@/store/useProfileStore';
 import { getBusinessStatusInfo, getPriceLevelLabel } from '@/utils/placeDetails';
 import { resolveActivityTagLabel } from '@/utils/preferences';
+import { formatMeetupTime } from '@/utils/meetup';
 import type {
   RecommendationPlaceItem,
   RoutingPreference,
@@ -69,7 +70,7 @@ export function PlaceCard({
   onPress,
   onWhyPress,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const catalogTags = useProfileStore((s) => s.tags);
@@ -204,7 +205,11 @@ export function PlaceCard({
           <Clock size={iconSize.sm - 4} color={colors.warning} />
           <Text style={[styles.closingSoonText, { color: colors.warning }]}>
             {t('fe2.recommendation.closing_soon_badge', {
-              closeTime: place.opening.nextClosingAt,
+              closeTime: formatMeetupTime(
+                new Date(place.opening.nextClosingAt),
+                i18n.language,
+                place.opening.nextClosingAt
+              ),
               mins: closingMins ?? 45,
             })}
           </Text>

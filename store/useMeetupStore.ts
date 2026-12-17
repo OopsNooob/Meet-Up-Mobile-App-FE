@@ -142,9 +142,13 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
       const page = await meetupService.listPage(nextOffset, MEETUP_LIST_PAGE_SIZE);
       if (seq !== requestSeq) return null;
       const current = get();
-      const byId = new Map(current.meetups.map((m) => [m.id, m]));
-      page.items.forEach((m) => byId.set(m.id, m));
-      const merged = sortMeetups([...byId.values()]);
+      // BUG-014: không sắp lại toàn bộ khi tải thêm — mục mới bị chèn lên trên chỗ đang xem.
+      // Giữ nguyên thứ tự các mục đã hiển thị (cập nhật tại chỗ), trang mới sắp riêng rồi nối xuống dưới.
+      const incomingById = new Map(page.items.map((m) => [m.id, m]));
+      const kept = current.meetups.map((m) => incomingById.get(m.id) ?? m);
+      const keptIds = new Set(kept.map((m) => m.id));
+      const appended = sortMeetups(page.items.filter((m) => !keptIds.has(m.id)));
+      const merged = [...kept, ...appended];
       const loaded = nextOffset + page.items.length;
       set({
         meetups: merged,
