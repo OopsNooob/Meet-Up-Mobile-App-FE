@@ -21,6 +21,7 @@ import {
   filterPostsByAuthorIds,
 } from '@/components/moments/MomentAuthorFilterModal';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
+import { MomentMediaViewerModal } from '@/components/moments/MomentMediaViewerModal';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { routes } from '@/constants/routes';
 import { useClientPagination } from '@/hooks/useClientPagination';
@@ -32,7 +33,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
 import { isForeignMeetup, useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import { fontSize, iconSize, spacing } from '@/theme';
-import type { MomentPost, MomentVisibility } from '@/types/moments';
+import type { MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
 import { getApiErrorText } from '@/utils/apiError';
 
 /**
@@ -66,6 +67,7 @@ export default function FeedTab() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
+  const [viewerTarget, setViewerTarget] = useState<{ postId: string; media: MomentMediaItem } | null>(null);
   const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const store = useMomentsMediaStore.getState;
@@ -153,6 +155,9 @@ export default function FeedTab() {
   }, [isServerMode, loadMoreServerFeed, mockLoadMore]);
 
   const openPost = useSinglePress((post: MomentPost) => router.push(routes.momentPost(post.id)), 500);
+  const handleOpenMedia = useSinglePress((post: MomentPost, media: MomentMediaItem) => {
+    setViewerTarget({ postId: post.id, media });
+  }, 350);
   const goMeetups = useSinglePress(() => router.navigate(routes.tabMeetups), 500);
 
   const handleToggleLike = useSinglePress(
@@ -209,6 +214,16 @@ export default function FeedTab() {
     const title = titleById.get(post.meetupId);
     return title ? t('moments.newsfeed.context_meetup', { title }) : undefined;
   };
+
+  const viewerLiveMedia = viewerTarget
+    ? (() => {
+        const found = posts
+          .find((p) => p.id === viewerTarget.postId)
+          ?.media.find((m) => m.id === viewerTarget.media.id);
+        if (!found) return viewerTarget.media;
+        return { ...found, uri: found.uri || viewerTarget.media.uri };
+      })()
+    : null;
 
   const isErrorState = isServerMode
     ? serverFeedStatus === 'error' && serverFeedPosts.length === 0
@@ -317,7 +332,7 @@ export default function FeedTab() {
               contextLabel={contextLabel(item)}
               onToggleLike={(postId) => handleToggleLike(postId, item.meetupId)}
               onRetryMedia={(postId, mediaId) => handleRetryMedia(postId, item.meetupId, mediaId)}
-              onOpenMedia={(post) => openPost(post)}
+              onOpenMedia={handleOpenMedia}
               onPressComments={openPost}
               onShare={item.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
               onDelete={isMine ? setPendingDelete : undefined}
@@ -343,6 +358,17 @@ export default function FeedTab() {
         onEndReachedThreshold={0.4}
       />
       <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
+      <MomentMediaViewerModal
+        media={viewerLiveMedia}
+        isServerMode={isServerMode}
+        onClose={() => setViewerTarget(null)}
+        onResolveUrl={isServerMode ? resolveAttachmentUrl : undefined}
+        onRetryMedia={(media) => {
+          if (!viewerTarget) return;
+          const post = posts.find((p) => p.id === viewerTarget.postId);
+          handleRetryMedia(viewerTarget.postId, post?.meetupId ?? '', media.id);
+        }}
+      />
       <MomentAuthorFilterModal
         visible={filterModalOpen}
         title={t('moments.filter.modal_title_friends')}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   RefreshControl,
   StyleSheet,
   Text,
@@ -9,11 +8,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { FileX2, Lock, RefreshCw, RotateCcw, Send, Trash2, X } from 'lucide-react-native';
+import { FileX2, Lock, RotateCcw, Send, Trash2 } from 'lucide-react-native';
 import {
   Avatar,
   Button,
@@ -26,8 +23,8 @@ import {
 } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
+import { MomentMediaViewerModal } from '@/components/moments/MomentMediaViewerModal';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
-import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
 import { routes, type MomentPostRouteParams } from '@/constants/routes';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
@@ -219,7 +216,6 @@ export default function MomentPostScreen() {
 function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: boolean }) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   const toast = useToast();
   const user = useAuthStore((s) => s.user);
   const myId = user?.id ?? null;
@@ -260,7 +256,6 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
   const [isSending, setIsSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [viewerTarget, setViewerTarget] = useState<MomentMediaItem | null>(null);
-  const [viewerPhotoError, setViewerPhotoError] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
   const [pendingDeleteComment, setPendingDeleteComment] = useState<MomentComment | null>(null);
   const store = useMomentsMediaStore.getState;
@@ -284,27 +279,12 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
   }, 600);
 
   const viewerLiveMedia = viewerTarget
-    ? post.media.find((m) => m.id === viewerTarget.id) ?? viewerTarget
+    ? (() => {
+        const found = post.media.find((m) => m.id === viewerTarget.id);
+        if (!found) return viewerTarget;
+        return { ...found, uri: found.uri || viewerTarget.uri };
+      })()
     : null;
-
-  useEffect(() => {
-    if (
-      !isServerMode ||
-      !viewerLiveMedia ||
-      viewerLiveMedia.kind !== 'image' ||
-      viewerLiveMedia.uri ||
-      !viewerLiveMedia.attachmentId
-    ) {
-      return;
-    }
-    let active = true;
-    void resolveAttachmentUrl(viewerLiveMedia.attachmentId, false).then((url) => {
-      if (active && !url) setViewerPhotoError(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [isServerMode, viewerLiveMedia, resolveAttachmentUrl]);
 
   const contextLabel = useMemo(() => {
     if (isServerMode && !post.meetupId) {
@@ -387,9 +367,7 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
     setPendingDeleteComment(null);
   };
 
-  const handleOpenMedia = useSinglePress((_, media: MomentMediaItem) => {
-    if (!isServerMode && media.kind !== 'image') return;
-    setViewerPhotoError(false);
+  const handleOpenMedia = useSinglePress((_: MomentPost, media: MomentMediaItem) => {
     setViewerTarget(media);
   }, 350);
 
@@ -588,83 +566,19 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
         </>
       )}
 
-      <Modal
-        visible={viewerTarget !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setViewerTarget(null)}
-        statusBarTranslucent
-      >
-        <View style={styles.viewerBackdrop}>
-          <View style={[styles.viewerHeader, { paddingTop: insets.top + spacing.sm }]}>
-            <Text style={styles.viewerModalTitle} numberOfLines={1}>
-              {viewerLiveMedia?.fileName ?? ''}
-            </Text>
-            <TouchableOpacity
-              onPress={() => setViewerTarget(null)}
-              style={styles.viewerCloseBtn}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.close')}
-            >
-              <X size={22} color="#ffffff" />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.viewerBody}>
-            {viewerLiveMedia ? (
-              viewerLiveMedia.kind === 'video' ? (
-                <MomentVideoPlayer
-                  media={viewerLiveMedia}
-                  autoPlay
-                  isActive
-                  aspectRatio={1}
-                  borderRadius={radius.xl}
-                  onResolveUrl={isServerMode ? resolveAttachmentUrl : undefined}
-                  onRetry={() => {
-                    if (viewerLiveMedia.attachmentId) {
-                      void resolveAttachmentUrl(viewerLiveMedia.attachmentId, true);
-                    }
-                  }}
-                />
-              ) : viewerLiveMedia.uri && !viewerPhotoError ? (
-                <Image
-                  source={{ uri: viewerLiveMedia.uri }}
-                  style={styles.viewerImage}
-                  contentFit="contain"
-                  accessibilityLabel={viewerLiveMedia.fileName}
-                  onError={() => setViewerPhotoError(true)}
-                />
-              ) : viewerPhotoError ? (
-                <View style={styles.viewerFallback}>
-                  <Text style={styles.viewerFallbackText}>
-                    {t('moments.card.photo_load_error')}
-                  </Text>
-                  {isServerMode && viewerLiveMedia.attachmentId && (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={RefreshCw}
-                      label={t('common.retry')}
-                      onPress={async () => {
-                        if (!viewerLiveMedia.attachmentId) return;
-                        setViewerPhotoError(false);
-                        const url = await resolveAttachmentUrl(
-                          viewerLiveMedia.attachmentId,
-                          true
-                        );
-                        if (!url) setViewerPhotoError(true);
-                      }}
-                    />
-                  )}
-                </View>
-              ) : (
-                <View style={styles.viewerFallback}>
-                  <ActivityIndicator size="large" color="#ffffff" />
-                </View>
-              )
-            ) : null}
-          </View>
-        </View>
-      </Modal>
+      <MomentMediaViewerModal
+        media={viewerLiveMedia}
+        isServerMode={isServerMode}
+        onClose={() => setViewerTarget(null)}
+        onResolveUrl={isServerMode ? resolveAttachmentUrl : undefined}
+        onRetryMedia={(media) =>
+          isServerMode
+            ? media.attachmentId
+              ? void resolveAttachmentUrl(media.attachmentId, true)
+              : undefined
+            : void store().retryPostMedia(post.meetupId, post.id, media.id)
+        }
+      />
 
       <MomentDeleteDialog
         post={pendingDelete}
@@ -702,25 +616,4 @@ const styles = StyleSheet.create({
   composer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.lg, fontSize: fontSize.md },
   sendBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  viewerBackdrop: { flex: 1, backgroundColor: '#000000' },
-  viewerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  viewerModalTitle: { flex: 1, color: '#ffffff', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
-  viewerCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  viewerBody: { flex: 1, justifyContent: 'center', padding: spacing.md },
-  viewerImage: { width: '100%', height: '80%' },
-  viewerFallback: { alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  viewerFallbackText: { color: '#ffffff', fontSize: fontSize.sm, textAlign: 'center' },
 });

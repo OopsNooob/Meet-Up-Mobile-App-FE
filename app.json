@@ -43,6 +43,14 @@
           "cameraPermission": "MeetUp dùng camera để quét mã QR kết bạn và link mời meetup. Ảnh không được chụp hay lưu lại.",
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "MeetUp cần truy cập thư viện ảnh và video để lưu khoảnh khắc về thiết bị.",
+          "savePhotosPermission": "MeetUp cần quyền lưu ảnh và video vào thư viện thiết bị.",
+          "granularPermissions": ["photo", "video"]
+        }
       ]
     ],
     "experiments": {

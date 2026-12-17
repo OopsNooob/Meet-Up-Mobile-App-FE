@@ -198,15 +198,35 @@ function buildUpdatePatch(original: Meetup, values: MeetupFormValues): UpdateMee
   return patch;
 }
 
+export interface MeetupListFilters {
+  q?: string;
+  placeTypes?: readonly string[];
+}
+
+function buildMeetupFilterParams(filters?: MeetupListFilters) {
+  const q = filters?.q?.trim();
+  const placeTypes = [
+    ...new Set((filters?.placeTypes ?? []).map((item) => item.trim()).filter(Boolean)),
+  ];
+  return {
+    ...(q ? { q } : {}),
+    ...(placeTypes.length > 0 ? { placeTypes: placeTypes.join(',') } : {}),
+  };
+}
+
 export const meetupService = {
   async getPlaceTypes(): Promise<string[]> {
     return [...DEFAULT_MEETUP_PLACE_TYPES];
   },
 
-  listPage(offset = 0, limit = MEETUP_LIST_PAGE_SIZE): Promise<OffsetPage<Meetup>> {
+  listPage(
+    offset = 0,
+    limit = MEETUP_LIST_PAGE_SIZE,
+    filters?: MeetupListFilters,
+  ): Promise<OffsetPage<Meetup>> {
     return call(async () => {
       const { data } = await apiClient.get<MeetupListResponse>(MEETUP_PATHS.list, {
-        params: { offset, limit },
+        params: { offset, limit, ...buildMeetupFilterParams(filters) },
       });
       return {
         items: data.items.map(toMeetup),
@@ -231,10 +251,16 @@ export const meetupService = {
     });
   },
 
-  /** FE-14 — GET /meetups/history (phân trang offset) */
-  listHistory(offset = 0, limit = MEETUP_HISTORY_PAGE_SIZE): Promise<MeetupHistoryListResponse> {
+  /** FE-14 — GET /meetups/history (phân trang offset, lọc tên + nhiều loại địa điểm) */
+  listHistory(
+    offset = 0,
+    limit = MEETUP_HISTORY_PAGE_SIZE,
+    filters?: MeetupListFilters,
+  ): Promise<MeetupHistoryListResponse> {
     return call(async () => {
-      const { data } = await apiClient.get<MeetupHistoryListResponse>(MEETUP_PATHS.history, { params: { offset, limit } });
+      const { data } = await apiClient.get<MeetupHistoryListResponse>(MEETUP_PATHS.history, {
+        params: { offset, limit, ...buildMeetupFilterParams(filters) },
+      });
       return data;
     });
   },

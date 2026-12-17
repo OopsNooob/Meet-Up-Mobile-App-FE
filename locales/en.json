@@ -63,9 +63,22 @@
   "meetup": {
     "create": "Create Meetup",
     "list_empty": "No active meetups.",
+    "search_placeholder": "Search by meetup name",
+    "search_empty_title": "No matching meetups",
+    "search_empty_description": "Try a different search term or clear the meetup type filter.",
     "member_unknown": "Member",
     "back_to_list": "Back to list",
     "edit_choosing_warning": "The group is choosing a place. Changing time, type or radius may make the current suggestions outdated.",
+    "place_type_filter": {
+      "btn_label": "Filter by type",
+      "btn_active": "Types ({{count}})",
+      "modal_title": "Choose meetup types",
+      "search_placeholder": "Search meetup types...",
+      "clear_btn": "Clear filter",
+      "apply_btn": "Apply",
+      "apply_count_btn": "Apply ({{count}})",
+      "no_search_match": "No meetup types match this search."
+    },
     "place_types": {
       "cafe": "Cafe",
       "restaurant": "Restaurant",
@@ -200,6 +213,9 @@
       "member_count": "{{count}} members · {{accepted}} joined",
       "empty_title": "No invitations",
       "empty_description": "When friends invite you to a meetup, the invitation shows up here.",
+      "search_placeholder": "Search invitations by meetup name",
+      "search_empty_title": "No matching invitations",
+      "search_empty_description": "Try a different search term or clear the meetup type filter.",
       "go_to_meetups": "View my meetups",
       "button_with_count": "Invitations ({{count}})",
       "detail_title": "You're invited",
@@ -996,7 +1012,10 @@
     "go_home": "Go home",
     "load_more": "Load more",
     "back": "Back",
-    "close": "Close"
+    "close": "Close",
+    "clear_search": "Clear search",
+    "clear_filters": "Clear filters",
+    "all": "All"
   },
   "status": {
     "live": "Live",
@@ -1221,6 +1240,12 @@
     "outgoing_tab": "Sent ({{count}})",
     "incoming_empty_title": "No pending requests",
     "outgoing_empty_title": "You haven't sent any requests",
+    "requests_search_placeholder": "Search requests by name",
+    "requests_search_empty_title": "No matching requests",
+    "requests_search_empty_description": "Try another name or clear the search.",
+    "discover_section_title": "People you may know",
+    "discover_empty_title": "No users to discover yet",
+    "discover_empty_description": "There are no new accounts to show right now.",
     "chat": "Chat",
     "unfriend": "Unfriend",
     "unfriend_confirm_title": "Unfriend {{name}}?",
@@ -1727,7 +1752,11 @@
     "go_meetups": "View my meetups",
     "chosen_place_title": "Chosen place",
     "directions": "Directions",
-    "maps_open_failed": "Couldn't open Google Maps on this device."
+    "maps_open_failed": "Couldn't open Google Maps on this device.",
+    "search_placeholder": "Search by meetup name",
+    "filter_all": "All",
+    "search_empty_title": "No matching meetups found",
+    "search_empty_description": "Try a different search term or clear the place type filter."
   },
   "favorite": {
     "add": "Save",
@@ -1738,7 +1767,10 @@
     "empty_description": "Tap \"Save\" on a chosen place or in your meetup history to find it again quickly.",
     "saved_on": "Saved on {{date}}",
     "remove_confirm_title": "Remove this place?",
-    "remove_confirm_message": "\"{{name}}\" will be removed from your favorites."
+    "remove_confirm_message": "\"{{name}}\" will be removed from your favorites.",
+    "search_placeholder": "Search by place name",
+    "search_empty_title": "No places match your search",
+    "search_empty_description": "Try a different name or clear the search."
   },
   "invite": {
     "section_title": "Invite link",
@@ -2268,6 +2300,15 @@
       "no_search_match": "No matching people found.",
       "empty_title": "No posts from selected people",
       "empty_desc": "Try clearing the filter or loading older posts."
+    },
+    "viewer": {
+      "download": "Download",
+      "downloading": "Downloading…",
+      "download_success": "Saved {{name}} to your device library.",
+      "download_saved_folder": "Saved {{name}} to the selected folder.",
+      "download_error": "Could not download this media file. Please try again.",
+      "permission_denied": "Photos and media permission is required to save files to your device.",
+      "open_settings": "Open settings"
     }
   },
   "pagination": {

@@ -37,6 +37,7 @@ import type {
 
 export const FRIEND_PATHS = {
   search: '/friends/search',
+  discover: '/friends/discover',
   friends: '/friends',
   friendship: (friendshipId: string) => `/friends/${encodeURIComponent(friendshipId)}`,
   requests: '/friends/requests',
@@ -155,6 +156,27 @@ export const friendshipService = {
     return call(async () => {
       const { data } = await apiClient.get<PageDto<FriendSearchItemDto>>(FRIEND_PATHS.search, {
         params: { q: query, offset, limit },
+      });
+      return {
+        items: data.items.map(({ friendship, ...user }) => ({
+          user: toFriendUser(user),
+          ...toRelationship(friendship, myUserId),
+        })),
+        total: data.total,
+        offset: data.offset,
+        limit: data.limit,
+      };
+    });
+  },
+
+  discoverPage(
+    myUserId: string | null,
+    offset = 0,
+    limit = SEARCH_LIMIT,
+  ): Promise<OffsetPage<UserSearchResult>> {
+    return call(async () => {
+      const { data } = await apiClient.get<PageDto<FriendSearchItemDto>>(FRIEND_PATHS.discover, {
+        params: { offset, limit },
       });
       return {
         items: data.items.map(({ friendship, ...user }) => ({
