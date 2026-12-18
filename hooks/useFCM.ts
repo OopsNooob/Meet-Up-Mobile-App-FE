@@ -15,7 +15,7 @@ import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { getActiveChatTarget } from '@/utils/chatForegroundTracker';
 import { notificationService } from '@/services/notificationService';
-import { onLogout, useAuthStore } from '@/store/useAuthStore';
+import { onBeforeLogout, onLogout, useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
@@ -460,17 +460,31 @@ let cachedDevicePushToken: string | null = null;
 // Chỉ hiện hộp thoại xin quyền thông báo 1 lần mỗi phiên app (BUG-023)
 let notificationPermissionPrompted = false;
 let cachedDeviceTokenId: string | null = null;
+const LOGOUT_REVOKE_TIMEOUT_MS = 5_000;
+
+async function revokeStoredDeviceTokenForLogout(): Promise<void> {
+  const targetId =
+    cachedDeviceTokenId ??
+    (await AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY).catch(() => null));
+  cachedDeviceTokenId = null;
+  await AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
+  if (!targetId || !useAuthStore.getState().accessToken) return;
+  await notificationService
+    .revokeDeviceToken(targetId, { timeout: LOGOUT_REVOKE_TIMEOUT_MS })
+    .catch(() => undefined);
+}
+
+onBeforeLogout(async (reason) => {
+  if (reason !== 'user') return;
+  await revokeStoredDeviceTokenForLogout();
+});
 
 onLogout(() => {
-  const prevId = cachedDeviceTokenId;
   cachedDeviceTokenId = null;
   pendingNotificationData = null;
   seenForegroundNotifIds.clear();
   seenTappedNotifIds.clear();
   void AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
-  if (prevId) {
-    void notificationService.revokeDeviceToken(prevId).catch(() => {});
-  }
 });
 
 // ──── Hook chính ──────────────────────────────────────────────────────────
@@ -559,6 +573,11 @@ export function useFCM() {
   }, [registeredDeviceId]);
 
   useEffect(() => {
+    if (!token) {
+      setRegisteredDeviceId(null);
+      setRegistrationError(null);
+      return;
+    }
     let active = true;
     AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY)
       .then((storedId) => {
@@ -571,7 +590,7 @@ export function useFCM() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (!Notifications) return;

@@ -1050,6 +1050,7 @@
     "retry": "Retry",
     "cancel": "Cancel",
     "confirm": "Confirm",
+    "delete": "Delete",
     "empty_title": "Nothing here yet",
     "updated_at": "updated at {{time}}",
     "go_home": "Go home",

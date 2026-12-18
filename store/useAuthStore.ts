@@ -51,6 +51,17 @@ export function onLogout(listener: LogoutListener): () => void {
   };
 }
 
+type BeforeLogoutListener = (reason: LogoutReason) => void | Promise<void>;
+const beforeLogoutListeners = new Set<BeforeLogoutListener>();
+
+/** Đăng ký callback chạy TRƯỚC khi thu hồi phiên / xóa token (vd. FE-13 revoke FCM device token). */
+export function onBeforeLogout(listener: BeforeLogoutListener): () => void {
+  beforeLogoutListeners.add(listener);
+  return () => {
+    beforeLogoutListeners.delete(listener);
+  };
+}
+
 // ─── Store ─────────────────────────────────────────────────────────────────
 
 /** Splash không chờ quá lâu khi mạng chập chờn lúc mở app */
@@ -118,6 +129,11 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
       endingSession ??= (async () => {
         if (reason === 'user') {
+          await Promise.allSettled(
+            Array.from(beforeLogoutListeners).map((listener) =>
+              Promise.resolve().then(() => listener(reason))
+            )
+          );
           const refreshToken = await tokenStorage.getRefreshToken();
           if (refreshToken) await authService.logout(refreshToken).catch(() => undefined);
         }
