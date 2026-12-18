@@ -7,6 +7,7 @@ import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
 import { MeetupForm } from '@/components/meetup/MeetupForm';
 import {
   canEditMeetup,
+  DEFAULT_MEETUP_RADIUS_M,
   defaultScheduleTime,
   isInvitationDeadlinePassed,
   isMeetupActive,
@@ -16,6 +17,7 @@ import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { getActiveInviteeIds, meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import type { MeetupDetail, MeetupFormValues } from '@/types/meetup';
 import { getMeetupErrorMessage, isMeetupSchedulePending } from '@/utils/meetup';
 
@@ -90,8 +92,16 @@ function EditForm({ meetup, onRefresh }: { meetup: MeetupDetail; onRefresh: () =
     () => ({
       title: meetup.title,
       scheduledAt: meetup.scheduledAt ? new Date(meetup.scheduledAt) : defaultScheduleTime(),
+      placeSelectionMode: meetup.placeSelectionMode ?? 'RECOMMENDATION',
+      selectedPlace: meetup.selectedPlace?.placeId
+        ? {
+            provider: 'GOOGLE_PLACES',
+            placeId: meetup.selectedPlace.placeId,
+            name: meetup.selectedPlace.name,
+          }
+        : null,
       placeType: meetup.placeType,
-      searchRadiusM: meetup.searchRadiusM,
+      searchRadiusM: meetup.searchRadiusM ?? DEFAULT_MEETUP_RADIUS_M,
       inviteeIds: getActiveInviteeIds(meetup),
     }),
     [meetup],
@@ -100,6 +110,17 @@ function EditForm({ meetup, onRefresh }: { meetup: MeetupDetail; onRefresh: () =
   const handleSubmit = async (values: MeetupFormValues) => {
     try {
       await meetupService.update(meetup, values);
+      if (
+        meetup.placeSelectionMode === 'DIRECT' &&
+        values.selectedPlace?.placeId &&
+        values.selectedPlace.placeId !== meetup.selectedPlace?.placeId
+      ) {
+        const updatedDetail = await meetupService.changeSelectedPlace(meetup.id, {
+          provider: 'GOOGLE_PLACES',
+          placeId: values.selectedPlace.placeId,
+        });
+        useMeetupStore.getState().setDetail(updatedDetail);
+      }
     } catch (err) {
       const error = toMeetupError(err);
       if (error.partial || error.meetupCode === 'not_editable') {

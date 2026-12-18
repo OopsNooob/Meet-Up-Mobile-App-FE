@@ -114,7 +114,17 @@
       "fix_errors": "Vui lòng kiểm tra lại các trường được đánh dấu.",
       "submit_failed": "Chưa lưu được meetup",
       "submit_create": "Tạo meetup",
-      "submit_edit": "Lưu thay đổi"
+      "submit_edit": "Lưu thay đổi",
+      "place_mode_label": "Cách chọn địa điểm",
+      "place_mode_recommendation": "Gợi ý cho nhóm",
+      "place_mode_recommendation_hint": "Thành viên chia sẻ vị trí và sở thích, hệ thống gợi ý và bình chọn quán phù hợp.",
+      "place_mode_direct": "Tự chọn sẵn địa điểm",
+      "place_mode_direct_hint": "Bạn chọn sẵn một địa điểm cụ thể từ Google Maps; không cần vị trí hay bình chọn địa điểm.",
+      "selected_place_label": "Địa điểm hẹn",
+      "selected_place_placeholder": "Tìm và chọn địa điểm trên bản đồ",
+      "selected_place_change": "Đổi địa điểm",
+      "selected_place_required": "Vui lòng chọn một địa điểm cụ thể cho meetup.",
+      "time_poll_direct_note": "Bình chọn giờ vẫn hoạt động bình thường với chế độ tự chọn sẵn địa điểm."
     },
     "detail": {
       "scheduled_at": "Thời gian",
@@ -130,7 +140,15 @@
       "members_collapse": "Thu gọn",
       "role_organizer": "Người tạo",
       "role_me": "Bạn",
-      "activities_title": "Hoạt động của nhóm"
+      "activities_title": "Hoạt động của nhóm",
+      "place_mode_direct_badge": "Địa điểm tự chọn",
+      "finalize_direct_btn": "Chốt meetup với địa điểm này",
+      "finalize_direct_confirm_title": "Chốt meetup tại {{name}}?",
+      "finalize_direct_confirm_message": "Sau khi chốt, địa điểm và thời gian sẽ cố định và thông báo tới các thành viên đã tham gia.",
+      "finalize_direct_need_time": "Vui lòng chốt giờ hẹn trước khi chốt meetup.",
+      "change_direct_place_btn": "Đổi địa điểm",
+      "direct_place_updated_toast": "Đã cập nhật địa điểm hẹn",
+      "direct_finalized_toast": "Đã chốt meetup thành công"
     },
     "banner": {
       "cancelled_title": "Meetup đã bị hủy",
@@ -413,6 +431,20 @@
       "member_left_notice_place_kept": "Địa điểm đã chốt vẫn giữ nguyên. Marker của thành viên này đã được ẩn khỏi bản đồ nhóm.",
       "member_left_notice_general": "Sĩ số thành viên tham gia vừa được cập nhật.",
       "member_left_toast": "{{name}} đã báo không tham gia nữa."
+    },
+    "direct_picker": {
+      "title": "Chọn địa điểm trên Google Places",
+      "search_placeholder": "Nhập tên quán, địa chỉ hoặc khu vực...",
+      "search_btn": "Tìm kiếm",
+      "empty_prompt": "Nhập từ khóa để tìm quán cà phê, nhà hàng hoặc điểm hẹn.",
+      "empty_results": "Không tìm thấy địa điểm nào khớp từ khóa.",
+      "load_more": "Tải thêm kết quả",
+      "loading_details": "Đang tải thông tin chi tiết...",
+      "details_error": "Không tải được chi tiết đầy đủ lúc này, bạn vẫn có thể chọn hoặc thử lại.",
+      "hours_label": "Giờ mở cửa tham khảo",
+      "open_maps": "Xem trên Google Maps",
+      "confirm_select": "Chọn địa điểm này",
+      "reviews_count": "({{count}} đánh giá)"
     }
   },
   "fe2": {
@@ -719,7 +751,10 @@
       "weather_pending_cta": "Cập nhật gợi ý",
       "weather_pending_modal_hint": "Lựa chọn mới sẽ được áp dụng khi bạn bấm Cập nhật gợi ý ở màn hình danh sách.",
       "weather_applied_label": "Chính sách thời tiết của lượt gợi ý hiện tại",
-      "weather_readonly_note": "Chỉ trưởng nhóm mới có thể thay đổi chính sách thời tiết cho lượt tìm kiếm tiếp theo."
+      "weather_readonly_note": "Chỉ trưởng nhóm mới có thể thay đổi chính sách thời tiết cho lượt tìm kiếm tiếp theo.",
+      "open_now_unavailable_title": "Chưa có dữ liệu đang mở cửa",
+      "open_now_unavailable_desc": "Các địa điểm trong lượt này chưa có đủ lịch giờ mở cửa để lọc theo thời điểm hiện tại. Bạn có thể chọn Tất cả giờ mở cửa hoặc tìm lại.",
+      "open_now_rerun_cta": "Tìm lại quán đang mở cửa"
     },
     "recommendation_data": {
       "p1_hours_1": "Thứ 2–6: 07:00 – 22:30",
@@ -804,7 +839,8 @@
       "review_5_text": "Menu đa dạng từ cà phê đến trà trái cây, giá cả hợp lý so với vị trí.",
       "reviews_google_note": "Đánh giá tổng hợp được lấy từ Google Places. Mở Google Maps để xem nhận xét chi tiết từ khách hàng.",
       "view_reviews_on_maps": "Xem đánh giá trên Google Maps",
-      "vote_unavailable_refresh_hint": "Lượt gợi ý này chưa có mã địa điểm bình chọn hợp lệ. Vui lòng quay lại và bấm Cập nhật gợi ý."
+      "vote_unavailable_refresh_hint": "Lượt gợi ý này chưa có mã địa điểm bình chọn hợp lệ. Vui lòng quay lại và bấm Cập nhật gợi ý.",
+      "attributions_label": "Nguồn dữ liệu: {{providers}}"
     },
     "chat": {
       "screen_title": "Trò chuyện nhóm",
@@ -1249,7 +1285,7 @@
     "chat": "Nhắn tin",
     "unfriend": "Hủy kết bạn",
     "unfriend_confirm_title": "Hủy kết bạn với {{name}}?",
-    "unfriend_confirm_message": "Hai bạn sẽ không còn trong danh sách bạn bè của nhau và sẽ không thể gửi lời mời kết bạn lại.",
+    "unfriend_confirm_message": "Hai bạn sẽ không còn trong danh sách bạn bè và sẽ ngừng chia sẻ vị trí cũng như trò chuyện với nhau. Bạn vẫn có thể gửi lại lời mời kết bạn sau này.",
     "errors": {
       "self_request": "Bạn không thể kết bạn với chính mình.",
       "request_exists": "Hai bạn đã là bạn bè hoặc đang có lời mời chờ phản hồi. Danh sách đã được cập nhật.",
@@ -1686,6 +1722,46 @@
     "MOMENT_UPLOAD_FAILED": {
       "title": "Tải tệp lên thất bại",
       "description": "Không thể tải ảnh/video lên máy chủ lúc này. Bạn có thể bấm Thử đăng lại."
+    },
+    "PLACE_NOT_FOUND": {
+      "title": "Không tìm thấy địa điểm",
+      "description": "Địa điểm này không còn tồn tại hoặc chưa có trên Google Places. Hãy chọn địa điểm khác."
+    },
+    "PLACE_LOOKUP_UNAVAILABLE": {
+      "title": "Dịch vụ tra cứu địa điểm tạm gián đoạn",
+      "description": "Không thể tải hoặc tìm kiếm địa điểm từ Google Places lúc này. Vui lòng thử lại sau."
+    },
+    "MEETUP_PLACE_SELECTION_MODE_MISMATCH": {
+      "title": "Thao tác không phù hợp chế độ địa điểm",
+      "description": "Cuộc hẹn này dùng chế độ chọn địa điểm khác nên không thể thực hiện thao tác này."
+    },
+    "MEETUP_CANCELLED": {
+      "title": "Meetup đã bị hủy",
+      "description": "Cuộc hẹn này đã bị người tạo hủy và không thể tiếp tục thao tác."
+    },
+    "FRIENDSHIP_RETRY_NOT_ALLOWED": {
+      "title": "Chưa thể gửi lại lời mời",
+      "description": "Người này đã từ chối lời mời của bạn. Chỉ họ mới có thể gửi lời mời kết bạn mới."
+    },
+    "MOMENT_FORBIDDEN": {
+      "title": "Không có quyền thao tác",
+      "description": "Bạn không có quyền chỉnh sửa hoặc xóa nội dung khoảnh khắc này."
+    },
+    "MOMENT_NOT_FOUND": {
+      "title": "Không tìm thấy nội dung",
+      "description": "Bài viết, tệp đính kèm hoặc bình luận này đã bị xóa, đang bị ẩn hoặc bạn không có quyền xem."
+    },
+    "MOMENT_INPUT_INVALID": {
+      "title": "Nội dung không hợp lệ",
+      "description": "Bài viết cần có chữ hoặc ít nhất 1 ảnh/video, và bình luận cần dài từ 1 đến 1.000 ký tự."
+    },
+    "MOMENT_CONFLICT": {
+      "title": "Không thể cập nhật khoảnh khắc",
+      "description": "Trạng thái bài viết hoặc tệp đính kèm không hợp lệ (bài viết phải giữ lại chữ hoặc ít nhất 1 tệp)."
+    },
+    "MOMENT_MEDIA_UNAVAILABLE": {
+      "title": "Tệp media không khả dụng",
+      "description": "Ảnh hoặc video này đang bị ẩn, đã xóa hoặc chưa thể truy cập lúc này."
     }
   },
   "place_details": {
@@ -1756,7 +1832,9 @@
     "search_placeholder": "Tìm theo tên meetup",
     "filter_all": "Tất cả",
     "search_empty_title": "Không tìm thấy meetup phù hợp",
-    "search_empty_description": "Thử đổi tên tìm kiếm hoặc xóa bộ lọc loại meetup."
+    "search_empty_description": "Thử đổi tên tìm kiếm hoặc xóa bộ lọc loại meetup.",
+    "direct_place_fallback": "Địa điểm đã chốt",
+    "view_on_maps": "Xem bản đồ"
   },
   "favorite": {
     "add": "Lưu",
@@ -1804,7 +1882,7 @@
     "toast_already_member": "Bạn đã là thành viên của meetup này",
     "errors": {
       "link_invalid_title": "Link mời không còn hiệu lực",
-      "link_invalid_message": "Link đã hết hạn, bị người tạo thu hồi hoặc không tồn tại. Hãy xin người tạo một link mới.",
+      "link_invalid_message": "Liên kết mời không tồn tại, đã hết hạn, bị thu hồi hoặc meetup đã bị hủy/đóng. Hãy liên hệ người tạo meetup để kiểm tra hoặc xin link mới.",
       "meetup_closed_title": "Meetup không còn nhận thành viên",
       "meetup_closed_message": "Meetup này đã bị hủy, đã chốt địa điểm hoặc đã kết thúc."
     }
@@ -1946,7 +2024,9 @@
       "previous_running": "Lượt cũ đang chạy",
       "locked_finalized": "Đã khóa giờ hẹn",
       "overdue": "Đã qua giờ hẹn",
-      "synced": "Đúng giờ hẹn"
+      "synced": "Đúng giờ hẹn",
+      "not_ready_members": "Cần thêm thành viên",
+      "not_ready_locations": "Thiếu vị trí thành viên"
     },
     "header": {
       "block_title": "Khối giờ hẹn chính thức",
@@ -2023,7 +2103,11 @@
       "in_progress_title": "Lượt gợi ý trước vẫn đang xử lý",
       "in_progress_desc": "Lượt tìm cho {{oldTime}} đang chạy dở. Bạn vẫn thấy giờ mới và có thể bấm Cập nhật gợi ý ngay khi hệ thống sẵn sàng.",
       "finalized_locked_title": "Giờ hẹn đã khóa",
-      "finalized_locked_desc": "Địa điểm đã được chốt nên không thể đổi giờ hẹn."
+      "finalized_locked_desc": "Địa điểm đã được chốt nên không thể đổi giờ hẹn.",
+      "not_ready_members_title": "Chưa đủ thành viên để tìm địa điểm",
+      "not_ready_members_desc": "Cần tối thiểu 2 thành viên đã chấp nhận lời mời và chia sẻ vị trí gần đây mới tạo được gợi ý.",
+      "not_ready_locations_title": "Chưa đủ thành viên chia sẻ vị trí",
+      "not_ready_locations_desc": "Cần tối thiểu 2 thành viên đã tham gia bật chia sẻ vị trí gần đây trước khi chạy gợi ý địa điểm."
     },
     "overdue": {
       "title": "Đã qua giờ hẹn của meetup",
@@ -2250,15 +2334,24 @@
       "delete_confirm_message": "Bài và bình luận sẽ bị xóa với mọi người, link đã chia sẻ sẽ không mở được nữa.",
       "delete_failed": "Chưa xóa được bài. Thử lại.",
       "deleted_toast": "Đã xóa bài",
-      "deleted_title": "Bài viết không còn",
-      "deleted_description": "Tác giả đã xóa bài này hoặc link không đúng.",
+      "deleted_title": "Không thể xem bài viết",
+      "deleted_description": "Bài viết đã bị xóa, đang bị ẩn hoặc bạn không có quyền xem nội dung này.",
       "no_permission_title": "Bạn không có quyền xem bài này",
       "no_permission_description": "Tác giả chỉ chia sẻ bài với thành viên meetup, hoặc vừa đổi đối tượng xem.",
       "comments_label": "{{count}} bình luận",
       "share": "Chia sẻ link bài",
       "switch_to_friends": "Đổi sang Bạn bè và Meetup",
       "switch_to_members": "Đổi sang Chỉ thành viên Meetup",
-      "audience_updated_toast": "Đã cập nhật quyền xem bài viết"
+      "audience_updated_toast": "Đã cập nhật quyền xem bài viết",
+      "edit": "Chỉnh sửa bài viết",
+      "hide": "Ẩn bài viết",
+      "unhide": "Hiện lại bài viết",
+      "hidden_badge": "Đang ẩn",
+      "hidden_banner_title": "Bài viết này đang bị ẩn",
+      "hidden_banner_desc": "Chỉ mình bạn xem và chỉnh sửa được. Người khác và phần bình luận đang tạm khóa.",
+      "hidden_toast": "Đã ẩn bài viết",
+      "published_toast": "Đã hiện lại bài viết",
+      "updated_toast": "Đã lưu thay đổi bài viết"
     },
     "share": {
       "message": "Xem khoảnh khắc này trên MeetUp: {{link}}"
@@ -2274,7 +2367,20 @@
       "delete_confirm_title": "Xóa bình luận này?",
       "delete_confirm_message": "Bình luận sẽ bị xóa vĩnh viễn khỏi bài viết.",
       "deleted_toast": "Đã xóa bình luận",
-      "load_more": "Xem thêm bình luận"
+      "load_more": "Xem thêm bình luận",
+      "deleted_placeholder": "Bình luận đã bị xóa",
+      "reply": "Trả lời",
+      "replying_to": "Đang trả lời {{name}}",
+      "cancel_reply": "Hủy trả lời",
+      "edit": "Sửa",
+      "editing_hint": "Đang sửa bình luận",
+      "save_edit": "Lưu",
+      "cancel_edit": "Hủy",
+      "edited_badge": "Đã chỉnh sửa",
+      "updated_toast": "Đã cập nhật bình luận",
+      "like": "Thích",
+      "liked": "Đã thích",
+      "hidden_composer_note": "Bình luận tạm khóa khi bài viết đang ở chế độ ẩn."
     },
     "newsfeed": {
       "privacy_hint": "Bài từ các meetup của bạn và bài bạn bè mở cho bạn bè xem.",
@@ -2309,6 +2415,22 @@
       "download_error": "Không thể tải tệp này về máy. Vui lòng thử lại.",
       "permission_denied": "Cần cấp quyền truy cập thư viện ảnh/video để lưu tệp về máy.",
       "open_settings": "Mở cài đặt"
+    },
+    "edit_modal": {
+      "title": "Chỉnh sửa khoảnh khắc",
+      "caption_label": "Nội dung",
+      "caption_placeholder": "Viết cảm nghĩ về khoảnh khắc này...",
+      "attachments_label": "Ảnh & Video hiện tại ({{count}})",
+      "add_media_btn": "Thêm ảnh/video",
+      "add_photos_btn": "Thêm ảnh",
+      "remove_attachment_confirm_title": "Xóa tệp đính kèm?",
+      "remove_attachment_confirm_msg": "Tệp này sẽ bị gỡ khỏi bài viết.",
+      "keep_one_content_error": "Bài viết phải giữ lại nội dung chữ hoặc ít nhất 1 ảnh/video.",
+      "save_btn": "Lưu nội dung",
+      "uploading_btn": "Đang tải lên...",
+      "attachment_added_toast": "Đã thêm ảnh/video vào bài viết",
+      "attachment_removed_toast": "Đã gỡ tệp đính kèm",
+      "upload_uncertain_notice": "Kết nối bị gián đoạn khi tải tệp. Đã kiểm tra lại bài viết mới nhất trên máy chủ."
     }
   },
   "pagination": {
@@ -2430,6 +2552,7 @@
       "expire_now": "Hết hạn ngay",
       "fail_next_save": "Lỗi ở lần lưu tới",
       "fail_next_save_on": "Lần lưu kế tiếp sẽ báo lỗi"
-    }
+    },
+    "finalized_direct_message": "Đã chốt giờ hẹn. Quay lại chi tiết meetup để xem hoặc chốt địa điểm bạn đã chọn."
   }
 }

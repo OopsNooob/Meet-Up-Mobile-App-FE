@@ -15,6 +15,7 @@ const MEETUP_EVENTS: SocketEvent[] = [
   'PreferenceCollectionChanged.v1',
   'MeetupCancelled.v1',
   'MeetupFinished.v1',
+  'MeetupFinalized.v2',
   'MeetupFinalized.v1',
   'MeetupFinalized',
 ];

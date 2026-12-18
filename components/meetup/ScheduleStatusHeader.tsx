@@ -41,6 +41,7 @@ export interface ScheduleStatusHeaderProps {
   isOrganizer: boolean;
   showPrototypeTools?: boolean;
   isScheduleOverdue?: boolean;
+  notReadyReason?: 'members' | 'locations' | null;
   preferenceStatusKind?: PreferenceStatusKind;
   preferenceDeadlineAt?: string | null;
   preferenceClosedAt?: string | null;
@@ -84,6 +85,7 @@ export function ScheduleStatusHeader({
   isOrganizer,
   showPrototypeTools = true,
   isScheduleOverdue = false,
+  notReadyReason = null,
   preferenceStatusKind,
   preferenceDeadlineAt,
   preferenceClosedAt,
@@ -181,6 +183,20 @@ export function ScheduleStatusHeader({
       case 'selecting_time':
         return { label: t('scheduling.badge.selecting_time'), tone: 'info' as const, icon: Clock };
       case 'time_set_no_run':
+        if (notReadyReason === 'members') {
+          return {
+            label: t('scheduling.badge.not_ready_members'),
+            tone: 'warning' as const,
+            icon: AlertTriangle,
+          };
+        }
+        if (notReadyReason === 'locations') {
+          return {
+            label: t('scheduling.badge.not_ready_locations'),
+            tone: 'warning' as const,
+            icon: AlertTriangle,
+          };
+        }
         return { label: t('scheduling.badge.ready_to_search'), tone: 'primary' as const, icon: CalendarClock };
       case 'run_stale':
         return { label: t('scheduling.badge.stale_results'), tone: 'warning' as const, icon: AlertTriangle };
@@ -191,7 +207,7 @@ export function ScheduleStatusHeader({
       default:
     return { label: t('scheduling.badge.synced'), tone: 'success' as const, icon: Clock };
     }
-  }, [lifecycleState, overdueActive, t]);
+  }, [lifecycleState, overdueActive, notReadyReason, t]);
 
   const roleOptions: { key: SchedulingRoleOverride; label: string }[] = [
     { key: 'auto', label: t('scheduling.tester.role_auto') },
@@ -442,7 +458,25 @@ export function ScheduleStatusHeader({
           />
         )}
 
-        {lifecycleState === 'time_set_no_run' && !isOrganizer && (
+        {lifecycleState === 'time_set_no_run' && !overdueActive && notReadyReason === 'members' && (
+          <InlineAlert
+            tone="warning"
+            icon={AlertTriangle}
+            title={t('scheduling.notices.not_ready_members_title')}
+            message={t('scheduling.notices.not_ready_members_desc')}
+          />
+        )}
+
+        {lifecycleState === 'time_set_no_run' && !overdueActive && notReadyReason === 'locations' && (
+          <InlineAlert
+            tone="warning"
+            icon={AlertTriangle}
+            title={t('scheduling.notices.not_ready_locations_title')}
+            message={t('scheduling.notices.not_ready_locations_desc')}
+          />
+        )}
+
+        {lifecycleState === 'time_set_no_run' && !isOrganizer && !notReadyReason && (
           <InlineAlert
             tone="info"
             icon={Clock}

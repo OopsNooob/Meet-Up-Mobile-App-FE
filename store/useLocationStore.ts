@@ -241,11 +241,50 @@ async function postSampleToServer(sample: LocationState, force = false): Promise
       accuracy: sample.accuracy,
       recordedAt: sample.updatedAt.toISOString(),
     };
-    await Promise.all(
-      targetMeetupIds.map((meetupId) =>
-        locationService.publishLocation(meetupId ? { ...base, meetupId } : base)
-      )
-    );
+    if (sharingMode === 'meetup_only') {
+      const results = await Promise.allSettled(
+        targetMeetupIds.map((meetupId) =>
+          locationService.publishLocation(meetupId ? { ...base, meetupId } : base)
+        )
+      );
+      const staleIds: string[] = [];
+      let anySuccess = false;
+      let firstError: ApiError | null = null;
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          anySuccess = true;
+          return;
+        }
+        const err = normalizeApiError(res.reason);
+        const targetId = targetMeetupIds[idx];
+        if ((err.status === 403 || err.status === 404) && targetId) {
+          staleIds.push(targetId);
+        } else if (!firstError) {
+          firstError = err;
+        }
+      });
+      if (staleIds.length > 0) {
+        const staleSet = new Set(staleIds);
+        const currentIds = useMeetupMembershipStore.getState().activeMeetupSharingIds;
+        useMeetupMembershipStore
+          .getState()
+          .syncActiveMeetupSharingIds(currentIds.filter((id) => !staleSet.has(id)));
+      }
+      if (!anySuccess && firstError) {
+        useLocationStore.setState({ syncError: firstError });
+        return;
+      }
+      if (anySuccess) {
+        lastPublishedAtMs = Date.now();
+        lastPublishedCoords = { lat: sample.lat, lng: sample.lng };
+      }
+      if (useLocationStore.getState().syncError !== null) {
+        useLocationStore.setState({ syncError: null });
+      }
+      return;
+    }
+
+    await locationService.publishLocation(base);
     lastPublishedAtMs = Date.now();
     lastPublishedCoords = { lat: sample.lat, lng: sample.lng };
     if (useLocationStore.getState().syncError !== null) {

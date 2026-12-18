@@ -117,7 +117,9 @@ export type NotifType =
   | 'meetup_reminder'
   | 'meetup_cancelled'
   | 'recommendation_ready'
-  | 'nearby_detected';
+  | 'nearby_detected'
+  | 'moment.comment'
+  | 'moment.comment_reply';
 
 function getMockNotificationCopy(type: NotifType): { title: string; body: string } {
   switch (type) {
@@ -195,6 +197,12 @@ function getMockNotificationCopy(type: NotifType): { title: string; body: string
       return {
         title: i18n.t('fe2.fcm.nearby_detected_title'),
         body: i18n.t('fe2.fcm.nearby_detected_body'),
+      };
+    case 'moment.comment':
+    case 'moment.comment_reply':
+      return {
+        title: i18n.t('moments.comments.title', { count: 1 }),
+        body: i18n.t('moments.comments.placeholder'),
       };
   }
 }
@@ -324,6 +332,8 @@ function navigateFromNotification(data: Record<string, unknown>) {
   const placeId = readNonEmptyId(data?.placeId);
   const peerId = readNonEmptyId(data?.peerId);
   const friendId = readNonEmptyId(data?.friendId);
+  const postId = readNonEmptyId(data?.postId);
+  const commentId = readNonEmptyId(data?.commentId);
   const payloadScheduledAt = readNonEmptyId(data?.scheduledAt);
 
   if (meetupId) {
@@ -341,6 +351,7 @@ function navigateFromNotification(data: Record<string, unknown>) {
     case 'meetup.time_finalized':
     case 'meetup.time_changed':
     case 'meetup.reminder_30m':
+    case 'meetup_reminder':
     case 'meetup_cancelled':
       if (!meetupId) return;
       void useMeetupStore.getState().refreshDetail(meetupId);
@@ -356,7 +367,6 @@ function navigateFromNotification(data: Record<string, unknown>) {
       router.push(routes.meetupDetail(meetupId));
       break;
     case 'chat.meetup_message':
-    case 'meetup_reminder':
       if (!meetupId) return;
       router.push(routes.meetupChat(meetupId));
       break;
@@ -373,6 +383,11 @@ function navigateFromNotification(data: Record<string, unknown>) {
       router.push(
         friendId ? { pathname: routes.settingsNearby, params: { friendId } } : routes.settingsNearby
       );
+      break;
+    case 'moment.comment':
+    case 'moment.comment_reply':
+      if (!postId) return;
+      router.push(routes.momentPost(postId, commentId));
       break;
     default:
       router.push(routes.tabMeetups);

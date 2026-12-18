@@ -18,11 +18,13 @@ import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import type { ApiError } from '@/services/apiClient';
 import { fontSize, fontWeight, radius, spacing } from '@/theme';
+import type { MeetupPlaceSelectionMode } from '@/types/meetup';
 import { getApiErrorText } from '@/utils/apiError';
 import { formatMeetupDateTime } from '@/utils/meetup';
 
 export interface RescheduleSheetProps {
   visible: boolean;
+  placeSelectionMode?: MeetupPlaceSelectionMode;
   currentScheduledAt: string | null;
   currentVoteDeadlineAt?: string | null;
   /** Hạn phản hồi lời mời hiện tại — giờ mới sớm hơn hạn này thì phải dời hạn mời theo (BUG-029) */
@@ -80,6 +82,7 @@ function buildInitialVoteDeadline(
 }
 
 function RescheduleSheetBody({
+  placeSelectionMode = 'RECOMMENDATION',
   currentScheduledAt,
   currentVoteDeadlineAt,
   currentInvitationDeadlineAt,
@@ -190,11 +193,13 @@ function RescheduleSheetBody({
 
   const executeSave = async () => {
     const resolvedVoteDeadlineAt =
-      voteDeadlineMode === 'clear'
-        ? null
-        : voteDeadlineMode === 'adjust'
-          ? voteDeadlineDate.toISOString()
-          : undefined;
+      placeSelectionMode === 'DIRECT'
+        ? undefined
+        : voteDeadlineMode === 'clear'
+          ? null
+          : voteDeadlineMode === 'adjust'
+            ? voteDeadlineDate.toISOString()
+            : undefined;
     await onConfirmSave({
       newScheduledAtIso: selectedDate.toISOString(),
       ...(invitationDeadlineConflict ? { invitationDeadlineAt: selectedDate.toISOString() } : {}),
@@ -311,7 +316,7 @@ function RescheduleSheetBody({
             />
           )}
 
-          {(deadlineConflict || currentVoteDeadlineAt) && (
+          {placeSelectionMode !== 'DIRECT' && (deadlineConflict || currentVoteDeadlineAt) && (
             <View
               style={[
                 styles.deadlineSection,

@@ -7,7 +7,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { FriendUser } from '@/types/friend';
 import type { Meetup } from '@/types/meetup';
-import { formatMeetupDateTime, formatRadius, isMeetupSchedulePending } from '@/utils/meetup';
+import { formatMeetupDateTime, formatRadius, isDirectMeetup, isMeetupSchedulePending } from '@/utils/meetup';
 
 export interface MeetupInfoCardProps {
   meetup: Meetup;
@@ -21,6 +21,8 @@ export function MeetupInfoCard({ meetup, organizer, isOrganizerMe, scheduleText 
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const locale = i18n.language;
+  const direct = isDirectMeetup(meetup);
+  const formattedRadius = formatRadius(meetup.searchRadiusM, locale);
 
   return (
     <Card style={styles.card}>
@@ -37,12 +39,26 @@ export function MeetupInfoCard({ meetup, organizer, isOrganizerMe, scheduleText 
             ? t('time_poll.phase.voting')
             : formatMeetupDateTime(meetup.scheduledAt, locale))}
       </InfoRow>
-      <InfoRow icon={MapPin} label={t('meetup.detail.place_type')}>
-        {t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })}
-      </InfoRow>
-      <InfoRow icon={Radar} label={t('meetup.detail.radius')}>
-        {formatRadius(meetup.searchRadiusM, locale)}
-      </InfoRow>
+      {direct ? (
+        <InfoRow icon={MapPin} label={t('meetup.form.place_mode_label')}>
+          {meetup.selectedPlace?.name
+            ? `${t('meetup.detail.place_mode_direct_badge')} · ${meetup.selectedPlace.name}`
+            : t('meetup.detail.place_mode_direct_badge')}
+        </InfoRow>
+      ) : (
+        <>
+          {meetup.placeType && (
+            <InfoRow icon={MapPin} label={t('meetup.detail.place_type')}>
+              {t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })}
+            </InfoRow>
+          )}
+          {formattedRadius ? (
+            <InfoRow icon={Radar} label={t('meetup.detail.radius')}>
+              {formattedRadius}
+            </InfoRow>
+          ) : null}
+        </>
+      )}
       {(meetup.status === 'draft' || meetup.status === 'inviting') && (
         <InfoRow icon={Hourglass} label={t('meetup.detail.invitation_deadline')}>
           {formatMeetupDateTime(meetup.invitationDeadlineAt, locale)}

@@ -9,7 +9,7 @@ export type MeetupInviteRouteParams = { token: string };
 /** FE-29: QR kết bạn — mã cố định (handle) hoặc QR tạm (token), đúng một trong hai */
 export type FriendAddParams = { handle?: string; token?: string };
 /** FE-34/35: chi tiết một bài Khoảnh khắc */
-export type MomentPostRouteParams = { postId: string };
+export type MomentPostRouteParams = { postId: string; commentId?: string };
 
 export const routes = {
   login: '/login',
@@ -48,7 +48,10 @@ export const routes = {
   meetupMoments: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/moments', params: { meetupId } }),
   meetupMomentCreate: (meetupId: string) => ({ pathname: '/meetup/[meetupId]/moments/new', params: { meetupId } }),
   /** FE-34/35: chi tiết bài (ảnh, bình luận) — cũng là đích của link chia sẻ bài */
-  momentPost: (postId: string) => ({ pathname: '/moment/[postId]', params: { postId } }),
+  momentPost: (postId: string, commentId?: string) => ({
+    pathname: '/moment/[postId]',
+    params: commentId ? { postId, commentId } : { postId },
+  }),
   directChat: (peerId: string, peerName?: string) => ({
     pathname: '/chat/[peerId]',
     params: peerName ? { peerId, peerName } : { peerId },

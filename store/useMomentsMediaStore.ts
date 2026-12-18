@@ -2,12 +2,13 @@ import { create } from 'zustand';
 import type { ApiError } from '@/services/apiClient';
 import {
   audienceToVisibility,
+  mapMomentCommentDtoToUi,
   mapMomentPostResponseToUi,
   momentsService,
   toMomentUploadFiles,
   visibilityToAudience,
 } from '@/services/momentsService';
-import type { MomentCommentResponse } from '@/types/api';
+import type { MomentPostStatus } from '@/types/api';
 import { onLogout } from '@/store/useAuthStore';
 import {
   DEFAULT_MOMENT_CAPABILITIES,
@@ -47,6 +48,94 @@ function dedupeMomentComments(list: MomentComment[]): MomentComment[] {
   return out;
 }
 
+export function validateMomentAssetAdditions(
+  items: MomentMediaItem[],
+  existingItems: MomentMediaItem[],
+  caps: MomentCapabilities | null
+): { valid: MomentMediaItem[]; rejectedKey: string | null } {
+  const maxFiles = caps ? caps.maxAttachments : PROTOTYPE_MOMENT_LIMITS.maxFiles;
+  const maxImageBytes = caps ? caps.maxPhotoBytes : PROTOTYPE_MOMENT_LIMITS.maxImageSizeBytes;
+  const maxVideoBytes = caps ? caps.maxVideoBytes : PROTOTYPE_MOMENT_LIMITS.maxVideoSizeBytes;
+  const maxVideoDurationSec = caps
+    ? caps.maxVideoDurationSeconds
+    : PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec;
+  const maxTotalBytes = caps ? caps.maxTotalBytes : PROTOTYPE_MOMENT_LIMITS.maxTotalSizeBytes;
+
+  const currentBytes = existingItems.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
+  let addedBytes = 0;
+  const valid: MomentMediaItem[] = [];
+  let rejectedKey: string | null = null;
+
+  for (const item of items) {
+    if (existingItems.length + valid.length >= maxFiles) {
+      rejectedKey = 'moments.errors.max_files';
+      break;
+    }
+    if (item.kind === 'video' && caps && !caps.videoEnabled) {
+      rejectedKey = 'moments.errors.video_disabled';
+      continue;
+    }
+    if (caps && item.mimeType) {
+      const lowerMime = item.mimeType.trim().toLowerCase();
+      const normalizedMime = lowerMime === 'image/jpg' ? 'image/jpeg' : lowerMime;
+      const allowedList: readonly string[] =
+        item.kind === 'video' ? caps.supportedVideoTypes : caps.supportedPhotoTypes;
+      if (!allowedList.includes(normalizedMime)) {
+        rejectedKey = 'moments.errors.unsupported_format';
+        continue;
+      }
+    }
+    if (item.kind === 'image' && item.sizeBytes > maxImageBytes) {
+      rejectedKey = 'moments.errors.image_too_large';
+      continue;
+    }
+    if (item.kind === 'video' && item.sizeBytes > maxVideoBytes) {
+      rejectedKey = 'moments.errors.video_too_large';
+      continue;
+    }
+    if (
+      item.kind === 'video' &&
+      typeof item.durationSec === 'number' &&
+      item.durationSec > maxVideoDurationSec
+    ) {
+      rejectedKey = 'moments.errors.duration_exceeded';
+      continue;
+    }
+    if (currentBytes + addedBytes + item.sizeBytes > maxTotalBytes) {
+      rejectedKey = 'moments.errors.total_size_exceeded';
+      continue;
+    }
+    addedBytes += item.sizeBytes;
+    valid.push(item);
+  }
+
+  return { valid, rejectedKey };
+}
+
+function mergeServerComments(
+  existing: MomentComment[],
+  incoming: MomentComment[],
+  placeholders: MomentComment[] = []
+): MomentComment[] {
+  const byId = new Map<string, MomentComment>();
+  for (const ph of placeholders) {
+    byId.set(ph.id, ph);
+  }
+  for (const item of existing) {
+    const prev = byId.get(item.id);
+    if (!prev || prev.isDeleted || !item.isDeleted) {
+      byId.set(item.id, item);
+    }
+  }
+  for (const item of incoming) {
+    const prev = byId.get(item.id);
+    if (!prev || prev.isDeleted || !item.isDeleted) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 function applyCachedAttachmentUrls(
   post: MomentPost,
   cache: Record<string, { url: string; expiresAtMs: number }>
@@ -68,18 +157,6 @@ function applyCachedAttachmentUrls(
     return m;
   });
   return changed ? { ...post, media: nextMedia } : post;
-}
-
-function mapMomentCommentResponseToUi(dto: MomentCommentResponse): MomentComment {
-  return {
-    id: dto.id,
-    postId: dto.postId,
-    authorId: dto.author?.id ?? dto.authorId,
-    authorName: dto.author?.displayName ?? 'MeetUp',
-    authorAvatarUrl: dto.author?.avatarUrl ?? undefined,
-    text: dto.content,
-    createdAt: dto.createdAt,
-  };
 }
 
 function patchPostArray(
@@ -567,12 +644,43 @@ interface MomentsMediaStoreState {
     postId: string,
     visibility: MomentVisibility
   ) => Promise<{ ok: boolean; error?: ApiError }>;
+  updateServerPostContent: (
+    postId: string,
+    content: string
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
+  changeServerPostStatus: (
+    postId: string,
+    status: MomentPostStatus
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
+  addServerPostAttachments: (
+    postId: string,
+    items: MomentMediaItem[],
+    options?: { onUploadProgress?: (pct: number) => void }
+  ) => Promise<{ ok: boolean; uncertainUpload?: boolean; error?: ApiError }>;
+  deleteServerPostAttachment: (
+    postId: string,
+    attachmentId: string
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
   loadServerComments: (postId: string) => Promise<void>;
   loadMoreServerComments: (postId: string) => Promise<void>;
   addServerComment: (
     postId: string,
     content: string
   ) => Promise<{ ok: boolean; comment?: MomentComment; error?: ApiError }>;
+  editServerComment: (
+    postId: string,
+    commentId: string,
+    content: string
+  ) => Promise<{ ok: boolean; comment?: MomentComment; error?: ApiError }>;
+  replyToServerComment: (
+    postId: string,
+    parentCommentId: string,
+    content: string
+  ) => Promise<{ ok: boolean; comment?: MomentComment; error?: ApiError }>;
+  toggleServerCommentLike: (
+    postId: string,
+    commentId: string
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
   deleteServerComment: (
     postId: string,
     commentId: string
@@ -691,61 +799,7 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
   addDraftAssets: (items, options) => {
     const current = get().draftMedia;
     const caps = options?.respectCapabilities ? get().capabilities : null;
-    const maxFiles = caps ? caps.maxAttachments : PROTOTYPE_MOMENT_LIMITS.maxFiles;
-    const maxImageBytes = caps ? caps.maxPhotoBytes : PROTOTYPE_MOMENT_LIMITS.maxImageSizeBytes;
-    const maxVideoBytes = caps ? caps.maxVideoBytes : PROTOTYPE_MOMENT_LIMITS.maxVideoSizeBytes;
-    const maxVideoDurationSec = caps
-      ? caps.maxVideoDurationSeconds
-      : PROTOTYPE_MOMENT_LIMITS.maxVideoDurationSec;
-    const maxTotalBytes = caps ? caps.maxTotalBytes : PROTOTYPE_MOMENT_LIMITS.maxTotalSizeBytes;
-
-    const currentBytes = current.reduce((sum, m) => sum + (m.sizeBytes || 0), 0);
-    let addedBytes = 0;
-    const valid: MomentMediaItem[] = [];
-    let rejectedKey: string | null = null;
-
-    for (const item of items) {
-      if (current.length + valid.length >= maxFiles) {
-        rejectedKey = 'moments.errors.max_files';
-        break;
-      }
-      if (item.kind === 'video' && caps && !caps.videoEnabled) {
-        rejectedKey = 'moments.errors.video_disabled';
-        continue;
-      }
-      if (caps && item.mimeType) {
-        const lowerMime = item.mimeType.trim().toLowerCase();
-        const normalizedMime = lowerMime === 'image/jpg' ? 'image/jpeg' : lowerMime;
-        const allowedList: readonly string[] =
-          item.kind === 'video' ? caps.supportedVideoTypes : caps.supportedPhotoTypes;
-        if (!allowedList.includes(normalizedMime)) {
-          rejectedKey = 'moments.errors.unsupported_format';
-          continue;
-        }
-      }
-      if (item.kind === 'image' && item.sizeBytes > maxImageBytes) {
-        rejectedKey = 'moments.errors.image_too_large';
-        continue;
-      }
-      if (item.kind === 'video' && item.sizeBytes > maxVideoBytes) {
-        rejectedKey = 'moments.errors.video_too_large';
-        continue;
-      }
-      if (
-        item.kind === 'video' &&
-        typeof item.durationSec === 'number' &&
-        item.durationSec > maxVideoDurationSec
-      ) {
-        rejectedKey = 'moments.errors.duration_exceeded';
-        continue;
-      }
-      if (currentBytes + addedBytes + item.sizeBytes > maxTotalBytes) {
-        rejectedKey = 'moments.errors.total_size_exceeded';
-        continue;
-      }
-      addedBytes += item.sizeBytes;
-      valid.push(item);
-    }
+    const { valid, rejectedKey } = validateMomentAssetAdditions(items, current, caps);
 
     set((state) => ({
       draftMedia: [...state.draftMedia, ...valid],
@@ -1344,6 +1398,114 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }
   },
 
+  updateServerPostContent: async (postId, content) => {
+    try {
+      const updated = await momentsService.updatePostContent(postId, content);
+      set((s) =>
+        patchServerPostCollections(s, postId, (post) => ({
+          ...post,
+          caption: updated.content ?? '',
+          status: updated.status ?? post.status ?? 'published',
+          likeCount: updated.likeCount,
+          commentCount: updated.commentCount,
+          likedByMe: updated.likedByMe ?? post.likedByMe,
+        }))
+      );
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  changeServerPostStatus: async (postId, status) => {
+    try {
+      const updated = await momentsService.changePostStatus(postId, status);
+      const nextStatus = updated.status ?? status;
+      set((s) => {
+        const patched = patchServerPostCollections(s, postId, (post) => ({
+          ...post,
+          status: nextStatus,
+        }));
+        if (nextStatus === 'hidden') {
+          return {
+            ...patched,
+            serverFeedPosts: s.serverFeedPosts.filter((p) => p.id !== postId),
+          };
+        }
+        return patched;
+      });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  addServerPostAttachments: async (postId, items, options) => {
+    try {
+      const updated = await momentsService.addPostAttachments(
+        postId,
+        toMomentUploadFiles(items),
+        options
+      );
+      const curr = get();
+      const urlCache = curr.attachmentUrlCache;
+      const findMeetupId = () => {
+        if (curr.serverPostById[postId]?.meetupId) return curr.serverPostById[postId].meetupId;
+        for (const [mId, list] of Object.entries(curr.serverPostsByMeetupId)) {
+          if (list.some((p) => p.id === postId)) return mId;
+        }
+        return '';
+      };
+      const mapped = applyCachedAttachmentUrls(
+        mapMomentPostResponseToUi(updated, findMeetupId()),
+        urlCache
+      );
+      set((s) =>
+        patchServerPostCollections(s, postId, (post) => ({
+          ...mapped,
+          meetupId: post.meetupId || mapped.meetupId,
+        }))
+      );
+      return { ok: true };
+    } catch (err) {
+      const normalized = normalizeApiError(err);
+      // POST /moments/:postId/attachments has no idempotency key -> reconcile server state on network ambiguity
+      if (normalized.status === undefined) {
+        await get().loadServerPost(postId);
+        return { ok: false, uncertainUpload: true, error: normalized };
+      }
+      return { ok: false, error: normalized };
+    }
+  },
+
+  deleteServerPostAttachment: async (postId, attachmentId) => {
+    try {
+      const updated = await momentsService.deletePostAttachment(postId, attachmentId);
+      const curr = get();
+      const urlCache = curr.attachmentUrlCache;
+      const findMeetupId = () => {
+        if (curr.serverPostById[postId]?.meetupId) return curr.serverPostById[postId].meetupId;
+        for (const [mId, list] of Object.entries(curr.serverPostsByMeetupId)) {
+          if (list.some((p) => p.id === postId)) return mId;
+        }
+        return '';
+      };
+      const mapped = applyCachedAttachmentUrls(
+        mapMomentPostResponseToUi(updated, findMeetupId()),
+        urlCache
+      );
+      set((s) =>
+        patchServerPostCollections(s, postId, (post) => ({
+          ...mapped,
+          meetupId: post.meetupId || mapped.meetupId,
+        }))
+      );
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
   loadServerComments: async (postId) => {
     set((s) => ({
       serverCommentsStatusByPostId: { ...s.serverCommentsStatusByPostId, [postId]: 'loading' },
@@ -1355,7 +1517,9 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }));
     try {
       const page = await momentsService.listComments(postId, { limit: 20 });
-      const mapped = dedupeMomentComments(page.items.map(mapMomentCommentResponseToUi));
+      const incoming = page.items.map(mapMomentCommentDtoToUi);
+      const placeholders = (page.parentPlaceholders ?? []).map(mapMomentCommentDtoToUi);
+      const mapped = mergeServerComments([], incoming, placeholders);
       set((s) => ({
         serverCommentsByPostId: { ...s.serverCommentsByPostId, [postId]: mapped },
         serverCommentsCursorByPostId: {
@@ -1399,11 +1563,16 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }));
     try {
       const page = await momentsService.listComments(postId, { cursor, limit: 20 });
-      const incoming = page.items.map(mapMomentCommentResponseToUi);
+      const incoming = page.items.map(mapMomentCommentDtoToUi);
+      const placeholders = (page.parentPlaceholders ?? []).map(mapMomentCommentDtoToUi);
       set((s) => ({
         serverCommentsByPostId: {
           ...s.serverCommentsByPostId,
-          [postId]: dedupeMomentComments([...(s.serverCommentsByPostId[postId] ?? []), ...incoming]),
+          [postId]: mergeServerComments(
+            s.serverCommentsByPostId[postId] ?? [],
+            incoming,
+            placeholders
+          ),
         },
         serverCommentsCursorByPostId: {
           ...s.serverCommentsCursorByPostId,
@@ -1440,7 +1609,7 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }
     try {
       const dto = await momentsService.addComment(postId, trimmed);
-      const comment = mapMomentCommentResponseToUi(dto);
+      const comment = mapMomentCommentDtoToUi(dto);
       set((s) => ({
         serverCommentsByPostId: {
           ...s.serverCommentsByPostId,
@@ -1457,19 +1626,138 @@ export const useMomentsMediaStore = create<MomentsMediaStoreState>((set, get) =>
     }
   },
 
-  deleteServerComment: async (postId, commentId) => {
+  editServerComment: async (postId, commentId, content) => {
+    const trimmed = content.trim();
+    if (!trimmed) {
+      return { ok: false };
+    }
     try {
-      await momentsService.deleteComment(commentId);
+      const dto = await momentsService.editComment(commentId, trimmed);
+      const mapped = {
+        ...mapMomentCommentDtoToUi(dto),
+        updatedAt: new Date().toISOString(),
+      };
       set((s) => ({
         serverCommentsByPostId: {
           ...s.serverCommentsByPostId,
-          [postId]: (s.serverCommentsByPostId[postId] ?? []).filter((c) => c.id !== commentId),
+          [postId]: (s.serverCommentsByPostId[postId] ?? []).map((c) =>
+            c.id === commentId ? { ...c, ...mapped } : c
+          ),
+        },
+      }));
+      return { ok: true, comment: mapped };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  replyToServerComment: async (postId, parentCommentId, content) => {
+    const trimmed = content.trim();
+    if (!trimmed) {
+      return { ok: false };
+    }
+    try {
+      const dto = await momentsService.replyToComment(parentCommentId, trimmed);
+      const mapped = mapMomentCommentDtoToUi(dto);
+      set((s) => ({
+        serverCommentsByPostId: {
+          ...s.serverCommentsByPostId,
+          [postId]: dedupeMomentComments([...(s.serverCommentsByPostId[postId] ?? []), mapped]),
         },
         ...patchServerPostCollections(s, postId, (post) => ({
           ...post,
-          commentCount: Math.max(0, post.commentCount - 1),
+          commentCount: post.commentCount + 1,
         })),
       }));
+      return { ok: true, comment: mapped };
+    } catch (err) {
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  toggleServerCommentLike: async (postId, commentId) => {
+    const currList = get().serverCommentsByPostId[postId] ?? [];
+    const target = currList.find((c) => c.id === commentId);
+    if (!target || target.isDeleted) {
+      return { ok: false };
+    }
+    const wasLiked = Boolean(target.likedByMe);
+    const prevCount = target.likeCount ?? 0;
+    const optimisticLiked = !wasLiked;
+    const optimisticCount = optimisticLiked ? prevCount + 1 : Math.max(0, prevCount - 1);
+
+    set((s) => ({
+      serverCommentsByPostId: {
+        ...s.serverCommentsByPostId,
+        [postId]: (s.serverCommentsByPostId[postId] ?? []).map((c) =>
+          c.id === commentId
+            ? { ...c, likedByMe: optimisticLiked, likeCount: optimisticCount }
+            : c
+        ),
+      },
+    }));
+
+    try {
+      const res = wasLiked
+        ? await momentsService.unlikeComment(commentId)
+        : await momentsService.likeComment(commentId);
+      set((s) => ({
+        serverCommentsByPostId: {
+          ...s.serverCommentsByPostId,
+          [postId]: (s.serverCommentsByPostId[postId] ?? []).map((c) =>
+            c.id === commentId
+              ? { ...c, likedByMe: res.likedByMe, likeCount: res.likeCount }
+              : c
+          ),
+        },
+      }));
+      return { ok: true };
+    } catch (err) {
+      set((s) => ({
+        serverCommentsByPostId: {
+          ...s.serverCommentsByPostId,
+          [postId]: (s.serverCommentsByPostId[postId] ?? []).map((c) =>
+            c.id === commentId ? { ...c, likedByMe: wasLiked, likeCount: prevCount } : c
+          ),
+        },
+      }));
+      return { ok: false, error: normalizeApiError(err) };
+    }
+  },
+
+  deleteServerComment: async (postId, commentId) => {
+    try {
+      await momentsService.deleteComment(commentId);
+      set((s) => {
+        const current = s.serverCommentsByPostId[postId] ?? [];
+        const hasReplies = current.some((c) => c.parentCommentId === commentId);
+        const nextComments = hasReplies
+          ? current.map((c) =>
+              c.id === commentId
+                ? {
+                    ...c,
+                    isDeleted: true,
+                    authorId: '',
+                    authorName: '',
+                    authorAvatarUrl: undefined,
+                    text: '',
+                    likeCount: 0,
+                    likedByMe: false,
+                  }
+                : c
+            )
+          : current.filter((c) => c.id !== commentId);
+        return {
+          serverCommentsByPostId: {
+            ...s.serverCommentsByPostId,
+            [postId]: nextComments,
+          },
+          ...patchServerPostCollections(s, postId, (post) => ({
+            ...post,
+            commentCount: Math.max(0, post.commentCount - 1),
+          })),
+        };
+      });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: normalizeApiError(err) };

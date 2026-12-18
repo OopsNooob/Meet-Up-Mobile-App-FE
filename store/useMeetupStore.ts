@@ -7,6 +7,7 @@ import {
 } from '@/constants/meetup';
 import { isMeetupGoneError, meetupService, MEETUP_LIST_PAGE_SIZE, toMeetupError } from '@/services/meetupService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import type { MeetupInviteLinkResponse } from '@/types/api';
 import type { AppError } from '@/types/async';
 import type { InvitationResponse, Meetup, MeetupDetail, MeetupError } from '@/types/meetup';
@@ -90,6 +91,21 @@ function sortMeetups(list: Meetup[]): Meetup[] {
 
 const toSummary = ({ members: _members, ...meetup }: MeetupDetail): Meetup => meetup;
 
+function syncMeetupSharingScope(meetups: Meetup[], details: Record<string, MeetupDetail>, myId: string | null) {
+  if (!myId) return;
+  const activeIds = meetups
+    .filter((m) => {
+      if (!isMeetupActive(m.status)) return false;
+      if (m.organizerId === myId) return true;
+      const detail = details[m.id];
+      if (!detail) return false;
+      const me = detail.members.find((mem) => mem.userId === myId);
+      return me?.status === 'accepted';
+    })
+    .map((m) => m.id);
+  useMeetupMembershipStore.getState().syncActiveMeetupSharingIds(activeIds);
+}
+
 function sortInvitationIds(ids: Iterable<string>, details: Record<string, MeetupDetail>): string[] {
   return [...new Set(ids)]
     .filter((id) => details[id])
@@ -114,8 +130,10 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
       const page = await meetupService.listPage(0, targetLimit);
       if (seq !== requestSeq) return null;
       const loaded = page.items.length;
+      const nextMeetups = sortMeetups(page.items);
+      syncMeetupSharingScope(nextMeetups, get().details, getMyUserId());
       set({
-        meetups: sortMeetups(page.items),
+        meetups: nextMeetups,
         total: page.total,
         serverLoadedCount: loaded,
         hasMore: loaded < page.total && loaded > 0,
@@ -150,6 +168,7 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
       const appended = sortMeetups(page.items.filter((m) => !keptIds.has(m.id)));
       const merged = [...kept, ...appended];
       const loaded = nextOffset + page.items.length;
+      syncMeetupSharingScope(merged, current.details, getMyUserId());
       set({
         meetups: merged,
         total: page.total,
@@ -181,18 +200,30 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
 
   setDetail: (detail) => {
     const myId = getMyUserId();
+    const myMember = myId ? detail.members.find((m) => m.userId === myId) : undefined;
+    const isMyAcceptedActive =
+      Boolean(myId) &&
+      isMeetupActive(detail.status) &&
+      (detail.organizerId === myId || myMember?.status === 'accepted');
+    if (isMyAcceptedActive) {
+      useMeetupMembershipStore.getState().markMeetupSharingActive(detail.id);
+    }
     set((s) => {
       const details = { ...s.details, [detail.id]: detail };
       const ids = s.invitationIds.filter((id) => id !== detail.id);
       if (isPendingInvitation(detail, myId)) ids.push(detail.id);
       const inList = s.meetups.some((m) => m.id === detail.id);
+      const nextMeetups =
+        inList || s.meta.status === 'success'
+          ? sortMeetups([...s.meetups.filter((m) => m.id !== detail.id), toSummary(detail)])
+          : s.meetups;
+      if (!isMyAcceptedActive) {
+        syncMeetupSharingScope(nextMeetups, details, myId);
+      }
       return {
         details,
         invitationIds: sortInvitationIds(ids, details),
-        meetups:
-          inList || s.meta.status === 'success'
-            ? sortMeetups([...s.meetups.filter((m) => m.id !== detail.id), toSummary(detail)])
-            : s.meetups,
+        meetups: nextMeetups,
       };
     });
   },

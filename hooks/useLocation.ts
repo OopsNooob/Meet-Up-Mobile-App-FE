@@ -3,7 +3,10 @@
  */
 import { useCallback, useEffect } from 'react';
 import { AppState } from 'react-native';
+import { isMeetupActive } from '@/constants/meetup';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
 import {
   useLocationStore,
@@ -36,6 +39,27 @@ export function useForegroundLocationSync() {
     void refreshPermission();
     void fetchPrivacySettings();
   }, [accessToken, refreshPermission, fetchPrivacySettings]);
+
+  // BUG-006 / BUG-017: khi bật chế độ meetup_only, tải danh sách & chi tiết meetup đang hoạt động để đồng bộ activeMeetupSharingIds
+  const meetupMetaStatus = useMeetupStore((s) => s.meta.status);
+  const meetupsCount = useMeetupStore((s) => s.meetups.length);
+  useEffect(() => {
+    if (!accessToken || sharingMode !== 'meetup_only') return;
+    const meetupStore = useMeetupStore.getState();
+    if (meetupStore.meta.status === 'idle') {
+      void meetupStore.loadMine();
+      return;
+    }
+    if (meetupStore.meta.status === 'success') {
+      const myId = useAuthStore.getState().user?.id;
+      const unresolved = meetupStore.meetups
+        .filter((m) => isMeetupActive(m.status) && m.organizerId !== myId && !meetupStore.details[m.id])
+        .slice(0, 10);
+      for (const m of unresolved) {
+        void meetupStore.refreshDetail(m.id);
+      }
+    }
+  }, [accessToken, sharingMode, meetupMetaStatus, meetupsCount]);
 
   useEffect(() => {
     if (!accessToken) return;

@@ -7,6 +7,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { ChatAttachmentItem, ChatLocationData } from '@/components/meetup/ChatBubble';
+import { normalizePickedImage } from '@/utils/uploadImageNormalizer';
 
 export type ChatPickResult =
   | { status: 'picked'; items: ChatAttachmentItem[] }
@@ -33,7 +34,8 @@ export async function pickChatImagesFromLibrary(maxCount: number): Promise<ChatP
       mediaTypes: ['images'],
       allowsMultipleSelection: true,
       selectionLimit: Math.max(1, maxCount),
-      quality: 0.85,
+      // BUG-036: quality: 1 keeps Android RawImageExporter so .webp bytes match declared .webp/image/webp
+      quality: 1,
     });
 
     if (result.canceled || !result.assets?.length) {
@@ -41,16 +43,26 @@ export async function pickChatImagesFromLibrary(maxCount: number): Promise<ChatP
     }
 
     const now = Date.now();
-    const items: ChatAttachmentItem[] = result.assets.slice(0, maxCount).map((asset, idx) => ({
-      id: `img_${now}_${idx}`,
-      uri: asset.uri,
-      fileName: asset.fileName || `photo-${now}-${idx + 1}.jpg`,
-      mimeType: asset.mimeType || 'image/jpeg',
-      bytes: asset.fileSize || 350 * 1024,
-      kind: 'image',
-      width: asset.width,
-      height: asset.height,
-    }));
+    const items: ChatAttachmentItem[] = await Promise.all(
+      result.assets.slice(0, maxCount).map(async (asset, idx) => {
+        const normalized = await normalizePickedImage({
+          uri: asset.uri,
+          fileName: asset.fileName || `photo-${now}-${idx + 1}.jpg`,
+          mimeType: asset.mimeType,
+          fallbackPrefix: `photo-${now}-${idx + 1}`,
+        });
+        return {
+          id: `img_${now}_${idx}`,
+          uri: asset.uri,
+          fileName: normalized.fileName,
+          mimeType: normalized.mimeType,
+          bytes: asset.fileSize || 350 * 1024,
+          kind: 'image',
+          width: asset.width,
+          height: asset.height,
+        };
+      })
+    );
 
     return { status: 'picked', items };
   } catch {
@@ -65,7 +77,7 @@ export async function captureChatPhoto(): Promise<ChatPickResult> {
 
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
+      quality: 1,
     });
 
     if (result.canceled || !result.assets?.[0]) {
@@ -74,14 +86,20 @@ export async function captureChatPhoto(): Promise<ChatPickResult> {
 
     const asset = result.assets[0];
     const now = Date.now();
+    const normalized = await normalizePickedImage({
+      uri: asset.uri,
+      fileName: asset.fileName || `camera-${now}.jpg`,
+      mimeType: asset.mimeType,
+      fallbackPrefix: `camera-${now}`,
+    });
     return {
       status: 'picked',
       items: [
         {
           id: `cam_${now}`,
           uri: asset.uri,
-          fileName: asset.fileName || `camera-${now}.jpg`,
-          mimeType: asset.mimeType || 'image/jpeg',
+          fileName: normalized.fileName,
+          mimeType: normalized.mimeType,
           bytes: asset.fileSize || 420 * 1024,
           kind: 'image',
           width: asset.width,

@@ -1,4 +1,4 @@
-import type { MomentCapabilitiesResponse } from '@/types/api';
+import type { MomentCapabilitiesResponse, MomentPostStatus } from '@/types/api';
 
 export type MomentCapabilities = MomentCapabilitiesResponse;
 
@@ -70,6 +70,7 @@ export interface MomentPost {
   authorAvatarUrl?: string;
   caption: string;
   visibility: MomentVisibility;
+  status?: MomentPostStatus;
   createdAt: string;
   media: MomentMediaItem[];
   likeCount: number;
@@ -87,6 +88,11 @@ export interface MomentComment {
   authorAvatarUrl?: string;
   text: string;
   createdAt: string;
+  updatedAt?: string | null;
+  parentCommentId?: string | null;
+  likeCount?: number;
+  likedByMe?: boolean;
+  isDeleted?: boolean;
   /** sending/failed chỉ có ở bình luận của mình vừa gửi */
   status?: 'sending' | 'failed';
 }
