@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { toMeetupError } from '@/services/meetupService';
+import { toMeetupError } from '@/utils/meetupError';
 import type { User } from '@/types/auth';
 import type { Friend, FriendUser } from '@/types/friend';
 import type { Meetup } from '@/types/meetup';

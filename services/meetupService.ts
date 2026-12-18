@@ -1,4 +1,4 @@
-import { apiClient, toApiError, USE_MOCK_API, type ApiError } from '@/services/apiClient';
+import { apiClient, USE_MOCK_API } from '@/services/apiClient';
 import {
   computeInvitationDeadline,
   DEFAULT_MEETUP_PLACE_TYPES,
@@ -19,6 +19,7 @@ import type {
   OffsetPage,
   UpdateMeetupRequest,
 } from '@/types/api';
+import { toMeetupError } from '@/utils/meetupError';
 import { mapServerTimePoll } from '@/utils/timePoll';
 import type {
   InvitationResponse,
@@ -54,48 +55,7 @@ export const MEETUP_HISTORY_PAGE_SIZE = 20;
 const MEETUP_BULK_PAGE_SIZE = 50;
 const MAX_MEETUP_PAGES = 10;
 
-const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
-  MEETUP_NOT_FOUND: 'meetup_not_found',
-  MEETUP_FORBIDDEN: 'not_organizer',
-  NOT_MEETUP_MEMBER: 'not_member',
-  MEETUP_INVITEE_UNAVAILABLE: 'invitee_not_friend',
-  NOT_MEETUP_ORGANIZER: 'not_organizer',
-  MEETUP_NOT_EDITABLE: 'not_editable',
-  MEETUP_CANCELLED: 'not_editable',
-  MEETUP_FINALIZED: 'not_editable',
-  INVALID_SCHEDULED_AT: 'invalid_schedule',
-  SCHEDULED_AT_IN_PAST: 'invalid_schedule',
-  INVITEE_NOT_FRIEND: 'invitee_not_friend',
-  PREFERENCE_DRAFT_NOT_FOUND: 'draft_expired',
-  PREFERENCE_DRAFT_CONFLICT: 'draft_expired',
-  PREFERENCE_DRAFT_STALE: 'draft_expired',
-  PREFERENCE_DRAFT_UNAVAILABLE: 'draft_unavailable',
-  MEETUP_TIME_POLL_UNAVAILABLE: 'time_poll_unavailable',
-  PLACE_NOT_FOUND: 'place_not_found',
-  PLACE_LOOKUP_UNAVAILABLE: 'place_lookup_unavailable',
-  MEETUP_PLACE_SELECTION_MODE_MISMATCH: 'mode_mismatch',
-};
-
-const STATUS_FALLBACK: Partial<Record<number, MeetupErrorCode>> = {
-  403: 'not_organizer',
-  404: 'meetup_not_found',
-  409: 'not_editable',
-};
-
-export function toMeetupError(err: unknown): MeetupError {
-  const raw = err as MeetupError | undefined;
-  const normalized = toApiError(err);
-  const error: ApiError = {
-    ...normalized,
-    status: normalized.status ?? raw?.status,
-    serverCode: normalized.serverCode ?? raw?.serverCode,
-  };
-  const meetupCode =
-    raw?.meetupCode ??
-    (error.serverCode ? MEETUP_SERVER_CODES[error.serverCode] : undefined) ??
-    (error.status ? STATUS_FALLBACK[error.status] : undefined);
-  return { ...error, ...(meetupCode ? { meetupCode } : {}), ...(raw?.partial ? { partial: true } : {}) };
-}
+export { toMeetupError };
 
 export function toInvitationError(err: unknown): MeetupError {
   const error = toMeetupError(err);
