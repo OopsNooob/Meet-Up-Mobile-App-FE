@@ -1050,6 +1050,7 @@
     "retry": "Thử lại",
     "cancel": "Hủy",
     "confirm": "Xác nhận",
+    "delete": "Xóa",
     "empty_title": "Chưa có dữ liệu",
     "updated_at": "cập nhật lúc {{time}}",
     "go_home": "Về trang chủ",

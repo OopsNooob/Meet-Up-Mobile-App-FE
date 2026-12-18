@@ -45,9 +45,12 @@ export const notificationService = {
   },
 
   /** DELETE /notifications/devices/:deviceTokenId */
-  revokeDeviceToken(deviceTokenId: UUID): Promise<void> {
+  revokeDeviceToken(
+    deviceTokenId: UUID,
+    options?: { timeout?: number; skipAuthRefresh?: boolean }
+  ): Promise<void> {
     return call(async () => {
-      await apiClient.delete(`/notifications/devices/${encodeURIComponent(deviceTokenId)}`);
+      await apiClient.delete(`/notifications/devices/${encodeURIComponent(deviceTokenId)}`, options);
     });
   },
 };
