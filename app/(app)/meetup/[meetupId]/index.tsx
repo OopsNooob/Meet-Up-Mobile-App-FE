@@ -804,7 +804,13 @@ function StatusBanner({
             tone="warning"
             icon={AlertTriangle}
             title={t('meetup.overdue.banner_title')}
-            message={isOrganizer ? t('meetup.overdue.banner_organizer') : t('meetup.overdue.banner_member')}
+            message={
+              isOrganizer
+                ? meetup.placeSelectionMode === 'DIRECT'
+                  ? t('meetup.overdue.banner_organizer_direct')
+                  : t('meetup.overdue.banner_organizer')
+                : t('meetup.overdue.banner_member')
+            }
           />
         );
       }

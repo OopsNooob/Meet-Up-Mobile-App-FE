@@ -190,6 +190,7 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
     set((s) => {
       const existed = s.meetups.some((m) => m.id === meetup.id);
       const next = sortMeetups([...s.meetups.filter((m) => m.id !== meetup.id), meetup]);
+      syncMeetupSharingScope(next, s.details, getMyUserId());
       return {
         meetups: next,
         total: existed ? Math.max(next.length, s.total) : Math.max(next.length, s.total + (s.meta.status === 'success' ? 1 : 0)),
@@ -233,6 +234,7 @@ export const useMeetupStore = create<MeetupState>((set, get) => ({
       const { [meetupId]: _removed, ...details } = s.details;
       const existed = s.meetups.some((m) => m.id === meetupId);
       const meetups = s.meetups.filter((m) => m.id !== meetupId);
+      syncMeetupSharingScope(meetups, details, getMyUserId());
       return {
         details,
         invitationIds: s.invitationIds.filter((id) => id !== meetupId),

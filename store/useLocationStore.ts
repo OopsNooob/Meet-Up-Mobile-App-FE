@@ -23,6 +23,7 @@ export type LocationState = {
 };
 
 export type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
+export type GpsStatus = 'ok' | 'services_off' | 'signal_unavailable';
 
 export type LocateSelfResult = {
   location: LocationState | null;
@@ -44,7 +45,7 @@ type SampleConversion = {
 const STALE_TTL_MS = 5 * 60 * 1000;
 const PUBLISH_MAX_AGE_MS = 290_000;
 const LIVE_TIMESTAMP_DRIFT_MS = 60_000;
-const LOCATE_TIMEOUT_MS = 5_000;
+const LOCATE_TIMEOUT_MS = 10_000;
 const RECENT_RAW_MS = 30_000;
 const RECENT_LAST_KNOWN_MS = 60_000;
 const FALLBACK_MAX_AGE_MS = 10 * 60_000;
@@ -164,18 +165,11 @@ function recordRawPosition(pos: Location.LocationObject): RawLocationSnapshot {
   return snapshot;
 }
 
-async function getSingleFixWithDedupe(waitMs = LOCATE_TIMEOUT_MS): Promise<Location.LocationObject | null> {
-  if (!inFlightSingleFix) {
-    inFlightSingleFix = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-      .catch(() => null)
-      .finally(() => {
-        inFlightSingleFix = null;
-      });
-  }
+async function raceWithTimeout<T>(promise: Promise<T>, waitMs: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    return await Promise.race<Location.LocationObject | null>([
-      inFlightSingleFix,
+    return await Promise.race<T | null>([
+      promise,
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), waitMs);
       }),
@@ -183,6 +177,30 @@ async function getSingleFixWithDedupe(waitMs = LOCATE_TIMEOUT_MS): Promise<Locat
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+async function getSingleFixWithDedupe(waitMs = LOCATE_TIMEOUT_MS): Promise<Location.LocationObject | null> {
+  if (!inFlightSingleFix) {
+    inFlightSingleFix = (async () => {
+      try {
+        const balanced = await raceWithTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
+          Math.min(waitMs, 4_500)
+        );
+        if (balanced) return balanced;
+        if (!(await locationServicesEnabled())) return null;
+        return await raceWithTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+          Math.max(4_000, waitMs - 4_500)
+        );
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      inFlightSingleFix = null;
+    });
+  }
+  return raceWithTimeout(inFlightSingleFix, waitMs);
 }
 
 function shouldCommitLocation(prev: LocationState | null, next: LocationState): boolean {
@@ -211,13 +229,19 @@ function ensureStaleTimer() {
   }, 30_000);
 }
 
-async function postSampleToServer(sample: LocationState, force = false): Promise<void> {
-  if (!useAuthStore.getState().accessToken || !usePrivacyStore.getState().isEffectiveSharingActive()) {
+async function postSampleToServer(
+  sample: LocationState,
+  force = false,
+  forceMeetupId?: string
+): Promise<void> {
+  const privacyState = usePrivacyStore.getState();
+  if (!useAuthStore.getState().accessToken || !privacyState.isEffectiveSharingActive()) {
     return;
   }
   const nowMs = Date.now();
   if (
     !force &&
+    !forceMeetupId &&
     lastPublishedAtMs > 0 &&
     nowMs - lastPublishedAtMs < MIN_PUBLISH_INTERVAL_MS &&
     lastPublishedCoords &&
@@ -226,11 +250,25 @@ async function postSampleToServer(sample: LocationState, force = false): Promise
     return;
   }
 
+  // BE từ chối mọi sample có recordedAt < privacy_settings.updatedAt (location-access.service.ts:95).
+  // Khi user vừa bật/đổi chia sẻ vị trí mà fix GPS lấy được vài giây trước đó, nâng recordedAt lên nowMs (<= hiện tại).
+  let recordedMs = Math.min(sample.updatedAt.getTime(), nowMs);
+  const privacyUpdatedRaw = privacyState.settings.updatedAt;
+  if (privacyUpdatedRaw) {
+    const privacyUpdatedMs = new Date(privacyUpdatedRaw).getTime();
+    if (Number.isFinite(privacyUpdatedMs) && recordedMs < privacyUpdatedMs && nowMs >= privacyUpdatedMs) {
+      recordedMs = nowMs;
+    }
+  }
+
   // meetup_only: BE chỉ nhận vị trí kèm meetupId; gửi chung sẽ bị 403 LOCATION_ACCESS_DENIED (BUG-006)
-  const sharingMode = usePrivacyStore.getState().settings.sharingMode;
+  const sharingMode = privacyState.settings.sharingMode;
+  const activeIds = useMeetupMembershipStore.getState().activeMeetupSharingIds;
   const targetMeetupIds: (string | undefined)[] =
     sharingMode === 'meetup_only'
-      ? useMeetupMembershipStore.getState().activeMeetupSharingIds
+      ? forceMeetupId && !activeIds.includes(forceMeetupId)
+        ? [...activeIds, forceMeetupId]
+        : activeIds
       : [undefined];
   if (targetMeetupIds.length === 0) return;
 
@@ -239,7 +277,7 @@ async function postSampleToServer(sample: LocationState, force = false): Promise
       latitude: sample.lat,
       longitude: sample.lng,
       accuracy: sample.accuracy,
-      recordedAt: sample.updatedAt.toISOString(),
+      recordedAt: new Date(recordedMs).toISOString(),
     };
     if (sharingMode === 'meetup_only') {
       const results = await Promise.allSettled(
@@ -298,6 +336,7 @@ async function postSampleToServer(sample: LocationState, force = false): Promise
 interface LocationStoreState {
   permission: PermissionStatus;
   location: LocationState | null;
+  gpsStatus: GpsStatus;
   gpsUnavailable: boolean;
   isSharing: boolean;
   isLocating: boolean;
@@ -307,7 +346,10 @@ interface LocationStoreState {
   refreshPermission: () => Promise<PermissionStatus>;
   requestPermission: () => Promise<boolean>;
   locateSelf: () => Promise<LocateSelfResult>;
-  publishSingleSample: () => Promise<LocationState | null>;
+  publishSingleSample: (options?: {
+    forceMeetupId?: string;
+    force?: boolean;
+  }) => Promise<LocationState | null>;
   startSharing: (options?: { requestIfNeeded?: boolean }) => Promise<void>;
   stopSharing: () => void;
 }
@@ -315,6 +357,7 @@ interface LocationStoreState {
 export const useLocationStore = create<LocationStoreState>((set, get) => ({
   permission: 'undetermined',
   location: null,
+  gpsStatus: 'ok',
   gpsUnavailable: false,
   isSharing: false,
   isLocating: false,
@@ -369,7 +412,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
       }
 
       if (!(await locationServicesEnabled())) {
-        set({ gpsUnavailable: true });
+        set({ gpsStatus: 'services_off', gpsUnavailable: true });
         return { location: null, reason: 'services_off' };
       }
 
@@ -381,6 +424,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
         if (converted) {
           ensureStaleTimer();
           set({
+            gpsStatus: 'ok',
             gpsUnavailable: false,
             ...(shouldCommitLocation(get().location, converted.sample)
               ? { location: converted.sample }
@@ -400,6 +444,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
         if (converted) {
           ensureStaleTimer();
           set({
+            gpsStatus: 'ok',
             gpsUnavailable: false,
             ...(shouldCommitLocation(get().location, converted.sample)
               ? { location: converted.sample }
@@ -417,6 +462,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
         if (converted) {
           ensureStaleTimer();
           set({
+            gpsStatus: 'ok',
             gpsUnavailable: false,
             ...(shouldCommitLocation(get().location, converted.sample)
               ? { location: converted.sample }
@@ -435,6 +481,24 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
         if (converted) {
           ensureStaleTimer();
           set({
+            gpsStatus: 'ok',
+            gpsUnavailable: false,
+            ...(shouldCommitLocation(get().location, converted.sample)
+              ? { location: converted.sample }
+              : {}),
+          });
+          return { location: converted.sample };
+        }
+      }
+
+      const anyKnown = await Location.getLastKnownPositionAsync().catch(() => null);
+      if (anyKnown) {
+        const snap = recordRawPosition(anyKnown);
+        const converted = toSampleFromCoords(snap, useApprox, true);
+        if (converted) {
+          ensureStaleTimer();
+          set({
+            gpsStatus: 'ok',
             gpsUnavailable: false,
             ...(shouldCommitLocation(get().location, converted.sample)
               ? { location: converted.sample }
@@ -446,38 +510,43 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
 
       const cached = get().location;
       if (cached && Date.now() - cached.updatedAt.getTime() <= FALLBACK_MAX_AGE_MS) {
-        set({ gpsUnavailable: false });
+        set({ gpsStatus: 'ok', gpsUnavailable: false });
         return { location: cached };
       }
 
-      set({ gpsUnavailable: true });
-      return { location: null, reason: 'unavailable' };
+      const servicesOn = await locationServicesEnabled();
+      set({
+        gpsStatus: servicesOn ? 'signal_unavailable' : 'services_off',
+        gpsUnavailable: true,
+      });
+      return { location: null, reason: servicesOn ? 'unavailable' : 'services_off' };
     } finally {
       set({ isLocating: false });
     }
   },
 
-  publishSingleSample: async () => {
+  publishSingleSample: async (options) => {
     const token = useAuthStore.getState().accessToken;
     const privacy = usePrivacyStore.getState();
     if (!token || !privacy.isEffectiveSharingActive()) {
       get().stopSharing();
       return null;
     }
-    if (inFlightPublish) {
+    const force = Boolean(options?.force || options?.forceMeetupId);
+    if (inFlightPublish && !force) {
       return inFlightPublish;
     }
 
     const promise = (async (): Promise<LocationState | null> => {
       ensureStaleTimer();
       if (!(await locationServicesEnabled())) {
-        set({ gpsUnavailable: true });
+        set({ gpsStatus: 'services_off', gpsUnavailable: true });
         return null;
       }
       const useApprox = usePrivacyStore.getState().settings.useApproximateLocation;
 
       let converted: SampleConversion | null = null;
-      if (lastRawCoords && Date.now() - lastRawCoords.timestamp <= 15_000) {
+      if (lastRawCoords && Date.now() - lastRawCoords.timestamp <= RECENT_RAW_MS) {
         converted = toSampleFromCoords(lastRawCoords, useApprox, true);
       }
       if (!converted) {
@@ -499,12 +568,26 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
           maxAge: FALLBACK_MAX_AGE_MS,
         }).catch(() => null);
         if (olderKnown) {
-          converted = toSampleFromCoords(recordRawPosition(olderKnown), useApprox, false);
+          converted = toSampleFromCoords(recordRawPosition(olderKnown), useApprox, true);
+        }
+      }
+      if (!converted) {
+        const anyKnown = await Location.getLastKnownPositionAsync().catch(() => null);
+        if (anyKnown) {
+          converted = toSampleFromCoords(recordRawPosition(anyKnown), useApprox, true);
         }
       }
 
-      set({ gpsUnavailable: converted === null });
-      if (!converted) return null;
+      if (!converted) {
+        const servicesOn = await locationServicesEnabled();
+        set({
+          gpsStatus: servicesOn ? 'signal_unavailable' : 'services_off',
+          gpsUnavailable: true,
+        });
+        return null;
+      }
+
+      set({ gpsStatus: 'ok', gpsUnavailable: false });
 
       if (shouldCommitLocation(get().location, converted.sample)) {
         set({ location: converted.sample });
@@ -514,7 +597,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
         return converted.sample;
       }
 
-      await postSampleToServer(converted.sample, true);
+      await postSampleToServer(converted.sample, true, options?.forceMeetupId);
       return converted.sample;
     })();
 
@@ -555,14 +638,14 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
 
     if (!(await locationServicesEnabled())) {
       // Không mở watcher khi GPS tắt; lần AppState active tiếp theo sẽ kiểm lại
-      set({ gpsUnavailable: true });
+      set({ gpsStatus: 'services_off', gpsUnavailable: true });
       return;
     }
 
     ensureStaleTimer();
     if (locationSub) {
       if (!get().isSharing) set({ isSharing: true });
-      if (Date.now() - lastPublishedAtMs >= WATCH_TIME_INTERVAL_MS) {
+      if (get().gpsUnavailable || Date.now() - lastPublishedAtMs >= WATCH_TIME_INTERVAL_MS) {
         void get().publishSingleSample();
       }
       return;
@@ -592,6 +675,7 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
             const state = useLocationStore.getState();
             if (state.gpsUnavailable || shouldCommitLocation(state.location, converted.sample)) {
               useLocationStore.setState({
+                gpsStatus: 'ok',
                 gpsUnavailable: false,
                 ...(shouldCommitLocation(state.location, converted.sample)
                   ? { location: converted.sample }
@@ -603,7 +687,12 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
             }
           },
           () => {
-            useLocationStore.setState({ gpsUnavailable: true });
+            void locationServicesEnabled().then((enabled) => {
+              useLocationStore.setState({
+                gpsStatus: enabled ? 'signal_unavailable' : 'services_off',
+                gpsUnavailable: true,
+              });
+            });
           }
         );
 
@@ -658,7 +747,12 @@ export const useLocationStore = create<LocationStoreState>((set, get) => ({
           void get().publishSingleSample();
         }
       } catch {
-        set({ gpsUnavailable: true, isSharing: false });
+        const enabled = await locationServicesEnabled();
+        set({
+          gpsStatus: enabled ? 'signal_unavailable' : 'services_off',
+          gpsUnavailable: true,
+          isSharing: false,
+        });
       } finally {
         watcherStarting = null;
       }

@@ -142,7 +142,7 @@
       "role_me": "Bạn",
       "activities_title": "Hoạt động của nhóm",
       "place_mode_direct_badge": "Địa điểm tự chọn",
-      "finalize_direct_btn": "Chốt meetup với địa điểm này",
+      "finalize_direct_btn": "Chốt meetup",
       "finalize_direct_confirm_title": "Chốt meetup tại {{name}}?",
       "finalize_direct_confirm_message": "Sau khi chốt, địa điểm và thời gian sẽ cố định và thông báo tới các thành viên đã tham gia.",
       "finalize_direct_need_time": "Vui lòng chốt giờ hẹn trước khi chốt meetup.",
@@ -220,7 +220,8 @@
       "badge": "Đã qua giờ hẹn",
       "banner_title": "Đã qua giờ hẹn nhưng chưa chốt địa điểm",
       "banner_organizer": "Hãy đổi giờ hẹn sang tương lai để tiếp tục tìm địa điểm, hoặc hủy meetup nếu nhóm không còn đi.",
-      "banner_member": "Meetup đã qua giờ hẹn dự kiến và chưa được host chốt. Bạn có thể chờ host đổi giờ hoặc rời meetup."
+      "banner_member": "Meetup đã qua giờ hẹn dự kiến và chưa được host chốt. Bạn có thể chờ host đổi giờ hoặc rời meetup.",
+      "banner_organizer_direct": "Hãy đổi giờ hẹn sang tương lai để chốt meetup, hoặc hủy meetup nếu nhóm không còn đi."
     },
     "invitation": {
       "accept": "Chấp nhận",
@@ -585,7 +586,7 @@
       "my_location_stale_title": "Vị trí của bạn đã cũ",
       "my_location_stale_message": "Cập nhật lần cuối lúc {{time}} (hơn 5 phút trước). Bạn bè đang thấy vị trí cũ này.",
       "member_left_removed_toast": "{{name}} vừa rời meetup — đã ẩn marker và dừng chia sẻ theo buổi gặp.",
-      "meetup_sharing_active": "Đang chia sẻ vị trí theo {{count}} meetup đã chốt",
+      "meetup_sharing_active": "Đang chia sẻ vị trí theo {{count}} meetup đang hoạt động",
       "meetup_sharing_stopped": "Đã dừng chia sẻ vị trí theo meetup sau khi rời buổi gặp",
       "live_map_off_title": "Đang ẩn vị trí của bạn trên bản đồ bạn bè",
       "live_map_off_desc": "Bạn đang bật chia sẻ vị trí nhưng đã tắt hiển thị marker trực tiếp. Bật lên để bạn bè thấy bạn trên bản đồ.",
@@ -603,7 +604,9 @@
       "live_friends_info_btn": "Chi tiết",
       "live_friends_all_loaded": "Đã hiển thị toàn bộ {{count}} bạn đang chia sẻ",
       "live_friends_load_more": "Xem thêm bạn bè",
-      "map_resuming": "Đang tải bản đồ..."
+      "map_resuming": "Đang tải bản đồ...",
+      "gps_signal_title": "Chưa nhận được tín hiệu GPS",
+      "gps_signal_message": "Dịch vụ vị trí đang bật nhưng chưa lấy được tọa độ. Bấm Thử lại hoặc kiểm tra vị trí trên thiết bị."
     },
     "recommendation": {
       "screen_title": "Gợi ý địa điểm",
@@ -860,7 +863,7 @@
       "sheet_take_photo": "Chụp ảnh mới",
       "sheet_take_photo_sub": "Mở máy ảnh để chụp và gửi ngay",
       "sheet_pick_document": "Chọn tệp tài liệu",
-      "sheet_pick_document_sub": "Chọn tệp PDF, Word, Excel hoặc tài liệu khác từ máy",
+      "sheet_pick_document_sub": "PDF, Word, Excel, PowerPoint, TXT/CSV/MD, ZIP/RAR/7Z (tối đa 10 MB/tệp)",
       "location_card_title": "Vị trí hiện tại của bạn",
       "open_in_maps_btn": "Mở trên bản đồ",
       "coordinates_label": "Tọa độ: {{lat}}, {{lng}}",
@@ -896,7 +899,11 @@
       "empty_title": "Chưa có tin nhắn nào",
       "empty_desc": "Hãy gửi tin nhắn đầu tiên để trao đổi với cả nhóm về buổi hẹn.",
       "toggle_offline_btn": "Mạng: Trực tuyến",
-      "toggle_online_btn": "Mạng: Ngoại tuyến"
+      "toggle_online_btn": "Mạng: Ngoại tuyến",
+      "attachment_unsupported_type": "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận ảnh (JPG, PNG, GIF, WEBP), tài liệu (PDF, Word, Excel, PowerPoint, TXT, CSV, MD) và tệp nén (ZIP, RAR, 7Z, TAR, GZ).",
+      "attachment_file_too_large": "Mỗi tệp đính kèm không được vượt quá 10 MB.",
+      "attachment_total_too_large": "Tổng dung lượng tệp trong một tin nhắn không được vượt quá 25 MB.",
+      "attachment_empty_file": "Tệp đính kèm rỗng và không thể gửi."
     },
     "direct_chat": {
       "screen_title": "Trò chuyện riêng",
@@ -1793,7 +1800,8 @@
     "price_very_expensive": "Cao cấp ($$$$)",
     "status_operational": "Đang hoạt động",
     "status_closed_temporarily": "Tạm đóng cửa",
-    "status_closed_permanently": "Đã đóng cửa vĩnh viễn"
+    "status_closed_permanently": "Đã đóng cửa vĩnh viễn",
+    "closed_day": "Đóng cửa"
   },
   "connectivity": {
     "offline_title": "Bạn đang offline",
@@ -2048,7 +2056,7 @@
       "deadline_passed": "Vòng {{round}} · Đã hết hạn gửi sở thích",
       "closed_early": "Vòng {{round}} · Đã kết thúc thu thập",
       "locked": "Vòng {{round}} · Đã khóa sở thích",
-      "legacy": "Vòng {{round}} · Tự do chưa đặt hạn",
+      "legacy": "Vòng {{round}} · Nhận sở thích tự do (chưa đặt hạn đóng)",
       "deadline_at": "Hạn phản hồi: {{time}}",
       "closed_at": "Đã đóng lúc: {{time}}"
     },
@@ -2105,9 +2113,9 @@
       "finalized_locked_title": "Giờ hẹn đã khóa",
       "finalized_locked_desc": "Địa điểm đã được chốt nên không thể đổi giờ hẹn.",
       "not_ready_members_title": "Chưa đủ thành viên để tìm địa điểm",
-      "not_ready_members_desc": "Cần tối thiểu 2 thành viên đã chấp nhận lời mời và chia sẻ vị trí gần đây mới tạo được gợi ý.",
+      "not_ready_members_desc": "Cần tối thiểu 2 người tham gia (tính cả người tạo) đã xác nhận và chia sẻ vị trí gần đây (hiện có {{accepted}}/2 người đã tham gia).",
       "not_ready_locations_title": "Chưa đủ thành viên chia sẻ vị trí",
-      "not_ready_locations_desc": "Cần tối thiểu 2 thành viên đã tham gia bật chia sẻ vị trí gần đây trước khi chạy gợi ý địa điểm."
+      "not_ready_locations_desc": "Cần tối thiểu 2 người tham gia (tính cả người tạo) bật chia sẻ vị trí gần đây trước khi tìm địa điểm."
     },
     "overdue": {
       "title": "Đã qua giờ hẹn của meetup",

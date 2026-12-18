@@ -4,6 +4,7 @@ import {
   FlatList,
   Linking,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -31,6 +32,7 @@ import type { PlaceDetailsResponse, PlaceSearchResult } from '@/types/api';
 import type { MeetupSelectedPlaceFormValue } from '@/types/meetup';
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
 import { buildDirectionsUrl } from '@/utils/maps';
+import { localizeWeekdayDescriptions } from '@/utils/openingHours';
 
 export interface DirectPlacePickerModalProps {
   visible: boolean;
@@ -203,6 +205,14 @@ function DirectPlacePickerModalContent({
   );
 
   const effectivePreview = activeDetails ?? activePlace;
+  const localizedHours = useMemo(
+    () =>
+      localizeWeekdayDescriptions(
+        activeDetails?.regularOpeningHours?.weekdayDescriptions,
+        t,
+      ),
+    [activeDetails?.regularOpeningHours?.weekdayDescriptions, t],
+  );
   const attributionNames = (effectivePreview?.attributions ?? [])
     .map((a) => a.provider)
     .filter(Boolean)
@@ -415,8 +425,7 @@ function DirectPlacePickerModalContent({
                     )}
                   </View>
                 )}
-                {activeDetails.regularOpeningHours?.weekdayDescriptions &&
-                  activeDetails.regularOpeningHours.weekdayDescriptions.length > 0 && (
+                {localizedHours.length > 0 && (
                     <View style={styles.hoursPreview}>
                       <View style={styles.hoursTitleRow}>
                         <Clock size={12} color={colors.subtext} />
@@ -424,9 +433,17 @@ function DirectPlacePickerModalContent({
                           {t('meetup.direct_picker.hours_label')}
                         </Text>
                       </View>
-                      <Text style={[styles.hoursLine, { color: colors.subtext }]} numberOfLines={2}>
-                        {activeDetails.regularOpeningHours.weekdayDescriptions[0]}
-                      </Text>
+                      <ScrollView
+                        style={styles.hoursScroll}
+                        nestedScrollEnabled
+                        showsVerticalScrollIndicator
+                      >
+                        {localizedHours.map((line, idx) => (
+                          <Text key={idx} style={[styles.hoursLine, { color: colors.subtext }]}>
+                            • {line}
+                          </Text>
+                        ))}
+                      </ScrollView>
                     </View>
                   )}
                 {attributionNames ? (
@@ -587,8 +604,12 @@ const makeStyles = (c: ReturnType<typeof import('@/hooks/useTheme').useTheme>['c
       fontSize: fontSize.xs,
       fontWeight: fontWeight.semibold,
     },
+    hoursScroll: {
+      maxHeight: 128,
+    },
     hoursLine: {
       fontSize: fontSize.xs,
+      lineHeight: 17,
     },
     attributionText: {
       fontSize: 11,

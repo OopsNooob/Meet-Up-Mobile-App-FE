@@ -11,13 +11,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { EventSubscription } from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { router } from 'expo-router';
-import type { ApiError } from '@/services/apiClient';
+import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { getActiveChatTarget } from '@/utils/chatForegroundTracker';
 import { notificationService } from '@/services/notificationService';
 import { onLogout, useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import {
   registerOsReminderCancelHandler,
   useSchedulingStore,
@@ -28,6 +29,8 @@ import i18n from '@/locales/i18n';
 
 const DEVICE_TOKEN_ID_KEY = '@meetup_push_device_token_id_v1';
 const MAX_SEEN_NOTIFICATIONS = 200;
+const MOMENT_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // Web và Expo Go Android (SDK 53+) không hỗ trợ remote push notification
 export const isNotificationsSupported =
@@ -323,6 +326,13 @@ function readNonEmptyId(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+function refreshMomentPostFromPush(postId: string | undefined) {
+  if (USE_MOCK_API || !postId || !MOMENT_UUID_REGEX.test(postId)) return;
+  const store = useMomentsMediaStore.getState();
+  void store.loadServerPost(postId);
+  void store.loadServerComments(postId);
+}
+
 function navigateFromNotification(data: Record<string, unknown>) {
   const type = data?.type as NotifType | undefined;
   const notificationId = readNonEmptyId(data?.notificationId);
@@ -387,6 +397,7 @@ function navigateFromNotification(data: Record<string, unknown>) {
     case 'moment.comment':
     case 'moment.comment_reply':
       if (!postId) return;
+      refreshMomentPostFromPush(postId);
       router.push(routes.momentPost(postId, commentId));
       break;
     default:
@@ -624,6 +635,7 @@ export function useFCM() {
 
       const type = data?.type as NotifType | undefined;
       const meetupId = readNonEmptyId(data?.meetupId);
+      const postId = readNonEmptyId(data?.postId);
       const scheduledAt = readNonEmptyId(data?.scheduledAt);
       if (type && meetupId) {
         sanitizeReminderStateIfStale(meetupId, type, scheduledAt);
@@ -636,6 +648,9 @@ export function useFCM() {
         ) {
           void useMeetupStore.getState().refreshDetail(meetupId);
         }
+      }
+      if ((type === 'moment.comment' || type === 'moment.comment_reply') && postId) {
+        refreshMomentPostFromPush(postId);
       }
     });
 

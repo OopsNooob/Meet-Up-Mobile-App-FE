@@ -10,12 +10,13 @@ import { useMeetupStore } from '@/store/useMeetupStore';
 import { usePrivacyStore } from '@/store/usePrivacyStore';
 import {
   useLocationStore,
+  type GpsStatus,
   type LocateSelfResult,
   type LocationState,
   type PermissionStatus,
 } from '@/store/useLocationStore';
 
-export type { LocateSelfResult, LocationState, PermissionStatus };
+export type { GpsStatus, LocateSelfResult, LocationState, PermissionStatus };
 
 /**
  * Foreground-only GPS sync mounted once in AppLayout.
@@ -43,6 +44,22 @@ export function useForegroundLocationSync() {
   // BUG-006 / BUG-017: khi bật chế độ meetup_only, tải danh sách & chi tiết meetup đang hoạt động để đồng bộ activeMeetupSharingIds
   const meetupMetaStatus = useMeetupStore((s) => s.meta.status);
   const meetupsCount = useMeetupStore((s) => s.meetups.length);
+  const activeMeetupSharingKey = useMeetupMembershipStore((s) =>
+    s.activeMeetupSharingIds.join(',')
+  );
+  useEffect(() => {
+    if (
+      !accessToken ||
+      sharingMode !== 'meetup_only' ||
+      permission !== 'granted' ||
+      !activeMeetupSharingKey ||
+      AppState.currentState !== 'active'
+    ) {
+      return;
+    }
+    void publishSingleSample({ force: true });
+  }, [accessToken, sharingMode, permission, activeMeetupSharingKey, publishSingleSample]);
+
   useEffect(() => {
     if (!accessToken || sharingMode !== 'meetup_only') return;
     const meetupStore = useMeetupStore.getState();
@@ -114,6 +131,7 @@ export function useLocation(_options?: { enabled?: boolean }) {
   const permission = useLocationStore((s) => s.permission);
   const setPermission = useLocationStore((s) => s.setPermission);
   const location = useLocationStore((s) => s.location);
+  const gpsStatus = useLocationStore((s) => s.gpsStatus);
   const gpsUnavailable = useLocationStore((s) => s.gpsUnavailable);
   const isSharing = useLocationStore((s) => s.isSharing);
   const isLocating = useLocationStore((s) => s.isLocating);
@@ -126,7 +144,8 @@ export function useLocation(_options?: { enabled?: boolean }) {
   const stopSharing = useLocationStore((s) => s.stopSharing);
 
   const startSharing = useCallback(
-    () => storeStartSharing({ requestIfNeeded: true }),
+    (options?: { requestIfNeeded?: boolean }) =>
+      storeStartSharing({ requestIfNeeded: options?.requestIfNeeded ?? true }),
     [storeStartSharing]
   );
 
@@ -134,6 +153,7 @@ export function useLocation(_options?: { enabled?: boolean }) {
     permission,
     setPermission,
     location,
+    gpsStatus,
     gpsUnavailable,
     isSharing,
     isLocating,

@@ -142,7 +142,7 @@
       "role_me": "You",
       "activities_title": "Group activities",
       "place_mode_direct_badge": "Direct place",
-      "finalize_direct_btn": "Finalize meetup at this place",
+      "finalize_direct_btn": "Finalize meetup",
       "finalize_direct_confirm_title": "Finalize meetup at {{name}}?",
       "finalize_direct_confirm_message": "Once finalized, the place and schedule will be locked and joined members will be notified.",
       "finalize_direct_need_time": "Finalize the meetup time poll before finalizing this meetup.",
@@ -220,7 +220,8 @@
       "badge": "Past scheduled time",
       "banner_title": "Scheduled time passed before finalizing",
       "banner_organizer": "Reschedule the meetup to a future time to continue searching places, or cancel if it is no longer happening.",
-      "banner_member": "The scheduled time has passed without a finalized place. Wait for the host to reschedule or leave the meetup."
+      "banner_member": "The scheduled time has passed without a finalized place. Wait for the host to reschedule or leave the meetup.",
+      "banner_organizer_direct": "Reschedule to a future time to finalize the meetup, or cancel it if the group is no longer going."
     },
     "invitation": {
       "accept": "Accept",
@@ -585,7 +586,7 @@
       "my_location_stale_title": "Your location is outdated",
       "my_location_stale_message": "Last updated at {{time}} (over 5 minutes ago). Friends are seeing this old location.",
       "member_left_removed_toast": "{{name}} left the meetup — marker hidden and meetup sharing stopped.",
-      "meetup_sharing_active": "Sharing meetup location for {{count}} finalized meetup(s)",
+      "meetup_sharing_active": "Sharing location in {{count}} active meetups",
       "meetup_sharing_stopped": "Meetup location sharing stopped after leaving",
       "live_map_off_title": "Hidden from friends' live map",
       "live_map_off_desc": "Location sharing is on, but live map visibility is turned off. Turn it on so friends can see you on the map.",
@@ -603,7 +604,9 @@
       "live_friends_info_btn": "Details",
       "live_friends_all_loaded": "Showing all {{count}} friend(s) sharing",
       "live_friends_load_more": "Load more friends",
-      "map_resuming": "Loading map..."
+      "map_resuming": "Loading map...",
+      "gps_signal_title": "Waiting for GPS signal",
+      "gps_signal_message": "Location services are enabled, but no coordinates were received yet. Tap Retry or check your device location."
     },
     "recommendation": {
       "screen_title": "Place Suggestions",
@@ -860,7 +863,7 @@
       "sheet_take_photo": "Take a photo",
       "sheet_take_photo_sub": "Open camera to snap and send immediately",
       "sheet_pick_document": "Choose document file",
-      "sheet_pick_document_sub": "Pick PDF, Word, Excel, or other files from your device",
+      "sheet_pick_document_sub": "PDF, Word, Excel, PowerPoint, TXT/CSV/MD, ZIP/RAR/7Z (max 10 MB/file)",
       "location_card_title": "Current location",
       "open_in_maps_btn": "Open in Maps",
       "coordinates_label": "Coordinates: {{lat}}, {{lng}}",
@@ -896,7 +899,11 @@
       "empty_title": "No messages yet",
       "empty_desc": "Send the first message to start planning with your group.",
       "toggle_offline_btn": "Network: Online",
-      "toggle_online_btn": "Network: Offline"
+      "toggle_online_btn": "Network: Offline",
+      "attachment_unsupported_type": "Unsupported file format. Only images (JPG, PNG, GIF, WEBP), documents (PDF, Word, Excel, PowerPoint, TXT, CSV, MD), and archives (ZIP, RAR, 7Z, TAR, GZ) are allowed.",
+      "attachment_file_too_large": "Each attachment must be 10 MB or smaller.",
+      "attachment_total_too_large": "Total attachment size per message cannot exceed 25 MB.",
+      "attachment_empty_file": "Empty files cannot be sent."
     },
     "direct_chat": {
       "screen_title": "Direct Message",
@@ -1793,7 +1800,8 @@
     "price_very_expensive": "Very expensive ($$$$)",
     "status_operational": "Open / Operational",
     "status_closed_temporarily": "Temporarily closed",
-    "status_closed_permanently": "Permanently closed"
+    "status_closed_permanently": "Permanently closed",
+    "closed_day": "Closed"
   },
   "connectivity": {
     "offline_title": "You're offline",
@@ -2048,7 +2056,7 @@
       "deadline_passed": "Round {{round}} · Preference deadline passed",
       "closed_early": "Round {{round}} · Collection ended early",
       "locked": "Round {{round}} · Preferences locked",
-      "legacy": "Round {{round}} · Open without deadline",
+      "legacy": "Round {{round}} · Collecting preferences (no deadline)",
       "deadline_at": "Response deadline: {{time}}",
       "closed_at": "Closed at: {{time}}"
     },
@@ -2105,9 +2113,9 @@
       "finalized_locked_title": "Schedule locked",
       "finalized_locked_desc": "A place has been finalized so the meetup time can no longer be changed.",
       "not_ready_members_title": "More members needed",
-      "not_ready_members_desc": "At least 2 accepted members with recent shared locations are required to run place suggestions.",
+      "not_ready_members_desc": "At least 2 confirmed participants (including the organizer) with recent shared locations are needed ({{accepted}}/2 confirmed so far).",
       "not_ready_locations_title": "Not enough member locations",
-      "not_ready_locations_desc": "At least 2 accepted members must share a recent location before running place suggestions."
+      "not_ready_locations_desc": "At least 2 confirmed participants (including the organizer) need recent shared locations before searching for places."
     },
     "overdue": {
       "title": "Meetup time has passed",

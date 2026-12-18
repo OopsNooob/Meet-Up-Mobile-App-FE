@@ -61,7 +61,10 @@ import { useToast } from '@/components/common/Toast';
 import { resolveActivityTagLabel } from '@/utils/preferences';
 import { toVoteError } from '@/services/meetupVoteService';
 import { isGooglePlaceIdFormat } from '@/services/placeSearchService';
-import { getApiErrorText } from '@/utils/apiError';
+import {
+  getApiErrorText,
+} from '@/utils/apiError';
+import { localizeWeekdayDescriptions } from '@/utils/openingHours';
 import {
   formatMeetupDateTime,
   formatMeetupTime,
@@ -479,7 +482,7 @@ export default function PlaceDetailScreen() {
       safePhoneUri ||
       safeWebsiteUri
   );
-  const weekdayHoursFallback = place?.weekdayDescriptions ?? [];
+  const weekdayHoursFallback = localizeWeekdayDescriptions(place?.weekdayDescriptions, t);
   const displayedHoursLines =
     liveOpeningHoursLines.length > 0
       ? liveOpeningHoursLines

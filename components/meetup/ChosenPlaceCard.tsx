@@ -11,6 +11,7 @@ import { useFavoriteStore } from '@/store/useFavoriteStore';
 import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
 import type { Meetup } from '@/types/meetup';
 import { openDirections } from '@/utils/maps';
+import { localizeWeekdayDescriptions } from '@/utils/openingHours';
 import { FavoriteToggleButton } from './FavoriteToggleButton';
 
 export interface ChosenPlaceCardProps {
@@ -84,6 +85,7 @@ export function ChosenPlaceCard({
           .map((a) => a.provider)
           .filter(Boolean)
           .join(', ');
+        const localizedHours = localizeWeekdayDescriptions(place.weekdayDescriptions, t);
 
         return (
           <>
@@ -116,12 +118,12 @@ export function ChosenPlaceCard({
               </View>
             </View>
 
-            {place.weekdayDescriptions && place.weekdayDescriptions.length > 0 && (
+            {localizedHours.length > 0 && (
               <View style={styles.hoursList}>
                 <Text style={[styles.hoursLabel, { color: colors.subtext }]}>
                   {t('meetup.direct_picker.hours_label')}
                 </Text>
-                {place.weekdayDescriptions.slice(0, 7).map((line, idx) => (
+                {localizedHours.slice(0, 7).map((line, idx) => (
                   <Text key={idx} style={[styles.hoursLine, { color: colors.subtext }]}>
                     • {line}
                   </Text>

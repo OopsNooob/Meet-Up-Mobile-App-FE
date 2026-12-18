@@ -42,6 +42,7 @@ export interface ScheduleStatusHeaderProps {
   showPrototypeTools?: boolean;
   isScheduleOverdue?: boolean;
   notReadyReason?: 'members' | 'locations' | null;
+  acceptedMemberCount?: number;
   preferenceStatusKind?: PreferenceStatusKind;
   preferenceDeadlineAt?: string | null;
   preferenceClosedAt?: string | null;
@@ -86,6 +87,7 @@ export function ScheduleStatusHeader({
   showPrototypeTools = true,
   isScheduleOverdue = false,
   notReadyReason = null,
+  acceptedMemberCount,
   preferenceStatusKind,
   preferenceDeadlineAt,
   preferenceClosedAt,
@@ -162,6 +164,14 @@ export function ScheduleStatusHeader({
     isScheduleOverdue &&
     lifecycleState !== 'selecting_time' &&
     lifecycleState !== 'place_finalized';
+  const isDuplicateNotReadyError =
+    lifecycleState === 'time_set_no_run' &&
+    !overdueActive &&
+    ((notReadyReason === 'members' &&
+      schedule.rerunApiError?.serverCode === 'MEETUP_INSUFFICIENT_PARTICIPANTS') ||
+      (notReadyReason === 'locations' &&
+        (schedule.rerunApiError?.serverCode === 'RECOMMENDATION_INSUFFICIENT_LOCATIONS' ||
+          schedule.rerunApiError?.serverCode === 'INSUFFICIENT_VALID_MEMBERS')));
   const isStale =
     overdueActive ||
     lifecycleState === 'run_stale' ||
@@ -463,7 +473,9 @@ export function ScheduleStatusHeader({
             tone="warning"
             icon={AlertTriangle}
             title={t('scheduling.notices.not_ready_members_title')}
-            message={t('scheduling.notices.not_ready_members_desc')}
+            message={t('scheduling.notices.not_ready_members_desc', {
+              accepted: acceptedMemberCount ?? 1,
+            })}
           />
         )}
 
@@ -554,8 +566,8 @@ export function ScheduleStatusHeader({
           </View>
         )}
 
-        {/* Rerun Error — keeps newly saved time intact and lets host retry */}
-        {(schedule.rerunError || rerunApiErrorText) && (
+        {/* Rerun Error — keeps newly saved time intact and lets host retry (skip duplicate alert if already shown by notReadyReason) */}
+        {(schedule.rerunError || rerunApiErrorText) && !isDuplicateNotReadyError && (
           <View style={styles.alertStack}>
             <InlineAlert
               tone="danger"
@@ -579,6 +591,17 @@ export function ScheduleStatusHeader({
               />
             )}
           </View>
+        )}
+        {isDuplicateNotReadyError && notReadyReason === 'locations' && isOrganizer && !overdueActive && (
+          <Button
+            fullWidth
+            size="sm"
+            variant="primary"
+            icon={RefreshCw}
+            label={t('fe2.common.retry')}
+            onPress={lifecycleState === 'time_set_no_run' ? handleSearchPlaces : handleUpdateRecs}
+            loading={schedule.isUpdatingRecommendations}
+          />
         )}
 
         {/* Vote Deadline Conflict Prompt */}

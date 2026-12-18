@@ -7,10 +7,21 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { ChatAttachmentItem, ChatLocationData } from '@/components/meetup/ChatBubble';
+import {
+  ALLOWED_CHAT_MIMES_BY_EXTENSION,
+  cleanMimeType,
+  DOCUMENT_PICKER_ALLOWED_TYPES,
+  extractFileExtension,
+  IMAGE_CHAT_EXTENSIONS,
+  validateAndNormalizeChatDocument,
+  validateAttachmentSize,
+  type ChatAttachmentRejectReason,
+} from '@/utils/chatAttachmentValidator';
 import { normalizePickedImage } from '@/utils/uploadImageNormalizer';
 
 export type ChatPickResult =
-  | { status: 'picked'; items: ChatAttachmentItem[] }
+  | { status: 'picked'; items: ChatAttachmentItem[]; rejectedReason?: ChatAttachmentRejectReason }
+  | { status: 'rejected'; reason: ChatAttachmentRejectReason }
   | { status: 'cancelled' }
   | { status: 'denied' }
   | { status: 'error' };
@@ -25,7 +36,10 @@ export type ChatDownloadResult =
   | { status: 'cancelled' }
   | { status: 'error' };
 
-export async function pickChatImagesFromLibrary(maxCount: number): Promise<ChatPickResult> {
+export async function pickChatImagesFromLibrary(
+  maxCount: number,
+  existingTotalBytes = 0
+): Promise<ChatPickResult> {
   try {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) return { status: 'denied' };
@@ -43,34 +57,54 @@ export async function pickChatImagesFromLibrary(maxCount: number): Promise<ChatP
     }
 
     const now = Date.now();
-    const items: ChatAttachmentItem[] = await Promise.all(
-      result.assets.slice(0, maxCount).map(async (asset, idx) => {
-        const normalized = await normalizePickedImage({
-          uri: asset.uri,
-          fileName: asset.fileName || `photo-${now}-${idx + 1}.jpg`,
-          mimeType: asset.mimeType,
-          fallbackPrefix: `photo-${now}-${idx + 1}`,
-        });
-        return {
-          id: `img_${now}_${idx}`,
-          uri: asset.uri,
-          fileName: normalized.fileName,
-          mimeType: normalized.mimeType,
-          bytes: asset.fileSize || 350 * 1024,
-          kind: 'image',
-          width: asset.width,
-          height: asset.height,
-        };
-      })
-    );
+    const items: ChatAttachmentItem[] = [];
+    let runningBytes = existingTotalBytes;
+    let firstRejected: ChatAttachmentRejectReason | undefined;
 
-    return { status: 'picked', items };
+    for (const [idx, asset] of result.assets.slice(0, maxCount).entries()) {
+      const sizeCheck = validateAttachmentSize(asset.fileSize, runningBytes, 350 * 1024);
+      if (!sizeCheck.ok) {
+        firstRejected ??= sizeCheck.reason;
+        continue;
+      }
+
+      const normalized = await normalizePickedImage({
+        uri: asset.uri,
+        fileName: asset.fileName || `photo-${now}-${idx + 1}.jpg`,
+        mimeType: asset.mimeType,
+        fallbackPrefix: `photo-${now}-${idx + 1}`,
+      });
+      const ext = extractFileExtension(normalized.fileName);
+      const mime = cleanMimeType(normalized.mimeType);
+      const allowedMimes = ext ? ALLOWED_CHAT_MIMES_BY_EXTENSION[ext] : undefined;
+      if (!ext || !IMAGE_CHAT_EXTENSIONS.has(ext) || !allowedMimes?.includes(mime)) {
+        firstRejected ??= 'unsupported_type';
+        continue;
+      }
+
+      runningBytes += sizeCheck.bytes;
+      items.push({
+        id: `img_${now}_${idx}`,
+        uri: asset.uri,
+        fileName: normalized.fileName,
+        mimeType: mime,
+        bytes: sizeCheck.bytes,
+        kind: 'image',
+        width: asset.width,
+        height: asset.height,
+      });
+    }
+
+    if (items.length === 0) {
+      return { status: 'rejected', reason: firstRejected ?? 'unsupported_type' };
+    }
+    return { status: 'picked', items, ...(firstRejected ? { rejectedReason: firstRejected } : {}) };
   } catch {
     return { status: 'error' };
   }
 }
 
-export async function captureChatPhoto(): Promise<ChatPickResult> {
+export async function captureChatPhoto(existingTotalBytes = 0): Promise<ChatPickResult> {
   try {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) return { status: 'denied' };
@@ -85,6 +119,11 @@ export async function captureChatPhoto(): Promise<ChatPickResult> {
     }
 
     const asset = result.assets[0];
+    const sizeCheck = validateAttachmentSize(asset.fileSize, existingTotalBytes, 420 * 1024);
+    if (!sizeCheck.ok) {
+      return { status: 'rejected', reason: sizeCheck.reason };
+    }
+
     const now = Date.now();
     const normalized = await normalizePickedImage({
       uri: asset.uri,
@@ -92,6 +131,13 @@ export async function captureChatPhoto(): Promise<ChatPickResult> {
       mimeType: asset.mimeType,
       fallbackPrefix: `camera-${now}`,
     });
+    const ext = extractFileExtension(normalized.fileName);
+    const mime = cleanMimeType(normalized.mimeType);
+    const allowedMimes = ext ? ALLOWED_CHAT_MIMES_BY_EXTENSION[ext] : undefined;
+    if (!ext || !IMAGE_CHAT_EXTENSIONS.has(ext) || !allowedMimes?.includes(mime)) {
+      return { status: 'rejected', reason: 'unsupported_type' };
+    }
+
     return {
       status: 'picked',
       items: [
@@ -99,8 +145,8 @@ export async function captureChatPhoto(): Promise<ChatPickResult> {
           id: `cam_${now}`,
           uri: asset.uri,
           fileName: normalized.fileName,
-          mimeType: normalized.mimeType,
-          bytes: asset.fileSize || 420 * 1024,
+          mimeType: mime,
+          bytes: sizeCheck.bytes,
           kind: 'image',
           width: asset.width,
           height: asset.height,
@@ -112,10 +158,13 @@ export async function captureChatPhoto(): Promise<ChatPickResult> {
   }
 }
 
-export async function pickChatDocuments(maxCount: number): Promise<ChatPickResult> {
+export async function pickChatDocuments(
+  maxCount: number,
+  existingTotalBytes = 0
+): Promise<ChatPickResult> {
   try {
     const result = await DocumentPicker.getDocumentAsync({
-      type: '*/*',
+      type: DOCUMENT_PICKER_ALLOWED_TYPES,
       multiple: true,
       copyToCacheDirectory: true,
     });
@@ -125,20 +174,41 @@ export async function pickChatDocuments(maxCount: number): Promise<ChatPickResul
     }
 
     const now = Date.now();
-    const items: ChatAttachmentItem[] = result.assets.slice(0, maxCount).map((asset, idx) => {
-      const mimeType = asset.mimeType || 'application/octet-stream';
-      const kind = mimeType.startsWith('image/') ? 'image' : 'file';
-      return {
+    const items: ChatAttachmentItem[] = [];
+    let runningBytes = existingTotalBytes;
+    let firstRejected: ChatAttachmentRejectReason | undefined;
+
+    for (const [idx, asset] of result.assets.slice(0, maxCount).entries()) {
+      const checked = await validateAndNormalizeChatDocument(
+        {
+          uri: asset.uri,
+          fileName: asset.name,
+          mimeType: asset.mimeType,
+          size: asset.size,
+          fallbackPrefix: `doc-${now}-${idx + 1}`,
+        },
+        runningBytes
+      );
+      if (!checked.ok) {
+        firstRejected ??= checked.reason;
+        continue;
+      }
+
+      runningBytes += checked.bytes;
+      items.push({
         id: `doc_${now}_${idx}`,
         uri: asset.uri,
-        fileName: asset.name,
-        mimeType,
-        bytes: asset.size || 128 * 1024,
-        kind,
-      };
-    });
+        fileName: checked.fileName,
+        mimeType: checked.mimeType,
+        bytes: checked.bytes,
+        kind: checked.kind,
+      });
+    }
 
-    return { status: 'picked', items };
+    if (items.length === 0) {
+      return { status: 'rejected', reason: firstRejected ?? 'unsupported_type' };
+    }
+    return { status: 'picked', items, ...(firstRejected ? { rejectedReason: firstRejected } : {}) };
   } catch {
     return { status: 'error' };
   }

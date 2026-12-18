@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+
 const EN_DAY_TO_INDEX: Record<string, number> = {
   sunday: 0,
   sun: 0,
@@ -153,5 +155,72 @@ export function computeOpenNowFromWeekdayDescriptions(
     }
   }
   return false;
+}
+
+function formatMinutes24(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60, Math.trunc(totalMinutes)));
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+/**
+ * Translates a single Google Places `weekdayDescriptions` line (e.g. "Monday: 10:00 AM – 8:00 PM")
+ * into the active locale (`place_details.day_*`, `closed_day`, `open_24_7`) with 24-hour intervals.
+ */
+export function localizeWeekdayDescription(line: string, t: TFunction): string {
+  const trimmed = line.replace(/\u202f|\u00a0/g, ' ').trim();
+  if (!trimmed) return line;
+
+  const parsed = parseDayLine(trimmed);
+  if (parsed) {
+    const dayLabel = t(`place_details.day_${parsed.dayIndex}`);
+    if (parsed.rule.type === 'closed') {
+      return `${dayLabel}: ${t('place_details.closed_day')}`;
+    }
+    if (parsed.rule.type === 'open24h') {
+      return `${dayLabel}: ${t('place_details.open_24_7')}`;
+    }
+    const ranges = parsed.rule.ranges
+      .map((r) => `${formatMinutes24(r.startMin)} – ${formatMinutes24(r.endMin)}`)
+      .join(', ');
+    return `${dayLabel}: ${ranges}`;
+  }
+
+  const colonIdx = trimmed.indexOf(':');
+  if (colonIdx > 0) {
+    const dayIndex = parseDayIndex(trimmed.slice(0, colonIdx));
+    if (dayIndex !== null) {
+      const rest = trimmed.slice(colonIdx + 1).trim();
+      const lower = rest.toLowerCase();
+      const localizedRest =
+        lower === 'closed' || lower === 'đóng cửa'
+          ? t('place_details.closed_day')
+          : lower.includes('open 24 hours') ||
+              lower.includes('mở cửa cả ngày') ||
+              lower.includes('24 giờ')
+            ? t('place_details.open_24_7')
+            : rest;
+      return `${t(`place_details.day_${dayIndex}`)}: ${localizedRest}`;
+    }
+  }
+
+  const lowerAll = trimmed.toLowerCase();
+  if (lowerAll === 'closed' || lowerAll === 'đóng cửa') return t('place_details.closed_day');
+  if (lowerAll.includes('open 24 hours') || lowerAll.includes('mở cửa cả ngày')) {
+    return t('place_details.open_24_7');
+  }
+  return line;
+}
+
+/**
+ * Translates an array of Google Places `weekdayDescriptions` lines using `i18next`.
+ */
+export function localizeWeekdayDescriptions(
+  lines: readonly string[] | undefined | null,
+  t: TFunction
+): string[] {
+  if (!lines || lines.length === 0) return [];
+  return lines.map((line) => localizeWeekdayDescription(line, t));
 }
 

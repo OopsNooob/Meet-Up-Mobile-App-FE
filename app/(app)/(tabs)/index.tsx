@@ -241,6 +241,7 @@ export default function FriendMapScreen() {
     permission: gpsPermission,
     requestPermission: requestGpsPermission,
     location: myLocation,
+    gpsStatus,
     gpsUnavailable,
     isLocating,
     syncError: publishError,
@@ -771,7 +772,8 @@ export default function FriendMapScreen() {
     await refreshFriends();
     await loadFriendLocations(true);
     if (usePrivacyStore.getState().isEffectiveSharingActive()) {
-      await publishSingleSample();
+      await startSharing({ requestIfNeeded: false });
+      await publishSingleSample({ force: true });
     }
   }, 500);
 
@@ -931,7 +933,17 @@ export default function FriendMapScreen() {
         </View>
       ) : gpsUnavailable && isSharingEnabled ? (
         <View style={styles.alertWrap}>
-          <InlineAlert tone="warning" title={t('errors.gps_off.title')} message={t('fe2.map.gps_unavailable_message')} />
+          <InlineAlert
+            tone="warning"
+            title={t(
+              gpsStatus === 'services_off' ? 'errors.gps_off.title' : 'fe2.map.gps_signal_title'
+            )}
+            message={t(
+              gpsStatus === 'services_off'
+                ? 'fe2.map.gps_unavailable_message'
+                : 'fe2.map.gps_signal_message'
+            )}
+          />
         </View>
       ) : sharingExpired && sharingExpiresAt ? (
         <View style={styles.alertWrap}>
