@@ -1,9 +1,20 @@
 import type { ApiError } from '@/services/apiClient';
+import type { MeetupPlaceSelectionMode } from '@/types/api';
 import type { MeetupMemberStatus, MeetupStatus } from '@/types/domain';
 import type { FriendUser } from '@/types/friend';
 import type { MeetupScheduleMode, MeetupTimePoll } from '@/types/timePoll';
 
-export type { MeetupMemberStatus, MeetupStatus };
+export type { MeetupMemberStatus, MeetupPlaceSelectionMode, MeetupStatus };
+
+export interface MeetupSelectedPlaceFormValue {
+  provider: 'GOOGLE_PLACES';
+  placeId: string;
+  name?: string;
+  formattedAddress?: string | null;
+  googleMapsUri?: string | null;
+  rating?: number | null;
+  userRatingCount?: number | null;
+}
 
 export interface Meetup {
   id: string;
@@ -13,8 +24,10 @@ export interface Meetup {
   scheduledAt: string | null;
   invitationDeadlineAt: string;
   voteDeadlineAt: string | null;
-  searchRadiusM: number;
-  placeType: string;
+  searchRadiusM: number | null;
+  placeType: string | null;
+  placeSelectionMode: MeetupPlaceSelectionMode;
+  selectedPlace: { provider: string; placeId: string; name?: string } | null;
   status: MeetupStatus;
   createdAt: string;
   updatedAt: string;
@@ -65,6 +78,8 @@ export type InvitationBlockReason = 'cancelled' | 'selected' | 'finished' | 'exp
 export interface MeetupFormValues {
   title: string;
   scheduledAt: Date;
+  placeSelectionMode?: MeetupPlaceSelectionMode;
+  selectedPlace?: MeetupSelectedPlaceFormValue | null;
   placeType: string | null;
   searchRadiusM: number;
   inviteeIds: string[];
@@ -95,6 +110,10 @@ export const MEETUP_ERROR_CODES = [
   'draft_unavailable',
   /** BE 9.2: cờ MEETUP_TIME_POLL_CREATION_ENABLED trên máy chủ đang tắt */
   'time_poll_unavailable',
+  /** BE PR #23: Place Directory & DIRECT meetup errors */
+  'place_not_found',
+  'place_lookup_unavailable',
+  'mode_mismatch',
 ] as const;
 export type MeetupErrorCode = (typeof MEETUP_ERROR_CODES)[number];
 

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react-native';
 import { Button, Card, ConfirmDialog, InlineAlert, LoadingState, Screen, useToast } from '@/components/common';
 import { ChosenPlaceCard } from '@/components/meetup/ChosenPlaceCard';
+import { DirectPlacePickerModal } from '@/components/meetup/DirectPlacePickerModal';
 import { InvitationResponseActions } from '@/components/meetup/InvitationResponseActions';
 import { InviteLinkSection } from '@/components/meetup/InviteLinkSection';
 import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
@@ -55,9 +56,14 @@ import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
 import { useSchedulingStore } from '@/store/useSchedulingStore';
 import { fontSize, fontWeight, spacing } from '@/theme';
-import type { MeetupDetail } from '@/types/meetup';
+import type { MeetupDetail, MeetupSelectedPlaceFormValue } from '@/types/meetup';
 import type { MeetupMemberLeaveEvent } from '@/types/scheduling';
-import { formatMeetupDateTime, getMeetupErrorMessage, isMeetupSchedulePending } from '@/utils/meetup';
+import {
+  formatMeetupDateTime,
+  getMeetupErrorMessage,
+  isDirectMeetup,
+  isMeetupSchedulePending,
+} from '@/utils/meetup';
 import { getTimePollPhase } from '@/utils/timePoll';
 
 type ConfirmAction = 'cancel' | 'leave' | 'finish';
@@ -80,6 +86,9 @@ export default function MeetupDetailScreen() {
   const [rescheduling, setRescheduling] = useState(false);
   const [rescheduleError, setRescheduleError] = useState<ApiError | null>(null);
   const [rescheduleConflict, setRescheduleConflict] = useState(false);
+  const [directPickerVisible, setDirectPickerVisible] = useState(false);
+  const [finalizeDirectConfirmVisible, setFinalizeDirectConfirmVisible] = useState(false);
+  const [isFinalizingDirect, setIsFinalizingDirect] = useState(false);
 
   const scheduleOverride = useSchedulingStore((s) => s.byMeetupId[meetupId]);
   const hydrateSchedulingState = useSchedulingStore((s) => s.hydrateSchedulingState);
@@ -350,7 +359,9 @@ export default function MeetupDetailScreen() {
         expectedScheduleRevision: meetup.scheduleRevision ?? 0,
         scheduledAt: newScheduledAtIso,
         ...(invitationDeadlineAt ? { invitationDeadlineAt } : {}),
-        ...(voteDeadlineAt !== undefined ? { voteDeadlineAt } : {}),
+        ...(meetup.placeSelectionMode !== 'DIRECT' && voteDeadlineAt !== undefined
+          ? { voteDeadlineAt }
+          : {}),
       });
       const updatedDetail = await meetupService.get(dto.id).catch(() => null);
       if (updatedDetail) {
@@ -373,6 +384,41 @@ export default function MeetupDetailScreen() {
       setRescheduling(false);
     }
   };
+
+  const handleSelectDirectPlace = useCallback(
+    async (picked: MeetupSelectedPlaceFormValue) => {
+      if (!meetup) return;
+      try {
+        const updated = await meetupService.changeSelectedPlace(meetup.id, {
+          provider: 'GOOGLE_PLACES',
+          placeId: picked.placeId,
+        });
+        useMeetupStore.getState().setDetail(updated);
+        toast.show(t('meetup.detail.direct_place_updated_toast'), { tone: 'success' });
+      } catch (err) {
+        toast.show(getMeetupErrorMessage(t, err), { tone: 'danger' });
+      }
+    },
+    [meetup, toast, t],
+  );
+
+  const handleConfirmFinalizeDirect = useCallback(async () => {
+    if (!meetup || isFinalizingDirect) return;
+    setIsFinalizingDirect(true);
+    try {
+      const updated = await meetupService.finalizeDirect(meetup.id);
+      useMeetupStore.getState().setDetail(updated);
+      setFinalizeDirectConfirmVisible(false);
+      toast.show(t('meetup.detail.direct_finalized_toast'), { tone: 'success' });
+    } catch (err) {
+      const error = toMeetupError(err);
+      if (error.meetupCode === 'not_editable') void refresh();
+      toast.show(getMeetupErrorMessage(t, error), { tone: 'danger' });
+      setFinalizeDirectConfirmVisible(false);
+    } finally {
+      setIsFinalizingDirect(false);
+    }
+  }, [meetup, isFinalizingDirect, refresh, toast, t]);
 
   const handleSubmitPostFinalizeLeave = useCallback(
     async ({ simulateError }: { simulateError: boolean }) => {
@@ -416,6 +462,7 @@ export default function MeetupDetailScreen() {
   }
 
   const isOrganizer = isMeetupOrganizer(meetup, myId);
+  const isDirect = isDirectMeetup(meetup);
   const canEdit = canEditMeetup(meetup, myId, now);
   const canCancel = canCancelMeetup(meetup, myId);
   const canLeave = canLeaveMeetup(meetup, myId);
@@ -438,8 +485,18 @@ export default function MeetupDetailScreen() {
   const isOverdue = !timeSelecting && isMeetupScheduleOverdue(meetup, now);
   const canRescheduleOverdue =
     isOrganizer && isOverdue && (meetup.status === 'inviting' || meetup.status === 'choosing');
+  const canManageDirectPlace =
+    isDirect &&
+    isOrganizer &&
+    active &&
+    meetup.status !== 'selected' &&
+    meetup.status !== 'cancelled' &&
+    meetup.status !== 'finished';
+  const canFinalizeDirect =
+    canManageDirectPlace && !timeSelecting && Boolean(meetup.scheduledAt);
   const showChosenPlace =
-    (meetup.status === 'selected' || meetup.status === 'finished') &&
+    ((meetup.status === 'selected' || meetup.status === 'finished') ||
+      (isDirect && Boolean(meetup.selectedPlace?.placeId))) &&
     (isOrganizer || myStatus === 'accepted' || selfLeft);
 
   return (
@@ -539,7 +596,25 @@ export default function MeetupDetailScreen() {
         <InlineAlert tone="info" icon={XCircle} title={t('meetup.invitation.declined_title')} message={t('meetup.invitation.declined_message')} />
       )}
 
-      {showChosenPlace && <ChosenPlaceCard meetup={meetup} />}
+      {showChosenPlace && (
+        <ChosenPlaceCard
+          meetup={meetup}
+          onChangePlace={canManageDirectPlace ? () => setDirectPickerVisible(true) : undefined}
+          onFinalizeDirect={
+            canManageDirectPlace
+              ? () => {
+                  if (!canFinalizeDirect) {
+                    toast.show(t('meetup.detail.finalize_direct_need_time'), { tone: 'warning' });
+                    return;
+                  }
+                  setFinalizeDirectConfirmVisible(true);
+                }
+              : undefined
+          }
+          isFinalizingDirect={isFinalizingDirect}
+          canFinalizeDirect={canFinalizeDirect}
+        />
+      )}
 
       {timePoll && (
         <MeetupScheduleSection
@@ -568,11 +643,17 @@ export default function MeetupDetailScreen() {
         onDismissLeaveNotice={handleDismissLeaveNotice}
       />
 
-      <MeetupPreferenceSection meetup={meetup} myId={myId} />
+      {!isDirect && <MeetupPreferenceSection meetup={meetup} myId={myId} />}
 
       {showInviteLink && <InviteLinkSection meetup={meetup} />}
 
-      {showFeatures && <MeetupFeatureLinks meetupId={meetup.id} meetupStatus={meetup.status} />}
+      {showFeatures && (
+        <MeetupFeatureLinks
+          meetupId={meetup.id}
+          meetupStatus={meetup.status}
+          placeSelectionMode={meetup.placeSelectionMode}
+        />
+      )}
       {/* FE-34: meetup đã kết thúc vẫn mở lại được album cho thành viên */}
       {!active && meetup.status === 'finished' && (isOrganizer || myStatus === 'accepted') && (
         <Button
@@ -622,6 +703,7 @@ export default function MeetupDetailScreen() {
       />
       <RescheduleSheet
         visible={rescheduleVisible}
+        placeSelectionMode={meetup.placeSelectionMode}
         currentScheduledAt={meetup.scheduledAt}
         currentVoteDeadlineAt={meetup.voteDeadlineAt}
         currentInvitationDeadlineAt={meetup.invitationDeadlineAt}
@@ -632,6 +714,31 @@ export default function MeetupDetailScreen() {
         isSaving={rescheduling}
         onClose={() => setRescheduleVisible(false)}
         onConfirmSave={handleConfirmReschedule}
+      />
+      <DirectPlacePickerModal
+        visible={directPickerVisible}
+        initialSelectedPlace={
+          meetup.selectedPlace?.placeId
+            ? {
+                provider: 'GOOGLE_PLACES',
+                placeId: meetup.selectedPlace.placeId,
+                name: meetup.selectedPlace.name,
+              }
+            : null
+        }
+        onClose={() => setDirectPickerVisible(false)}
+        onSelect={handleSelectDirectPlace}
+      />
+      <ConfirmDialog
+        visible={finalizeDirectConfirmVisible}
+        title={t('meetup.detail.finalize_direct_confirm_title', {
+          name: meetup.selectedPlace?.name || t('history.direct_place_fallback'),
+        })}
+        message={t('meetup.detail.finalize_direct_confirm_message')}
+        confirmLabel={t('meetup.detail.finalize_direct_btn')}
+        cancelLabel={t('common.cancel')}
+        onCancel={() => setFinalizeDirectConfirmVisible(false)}
+        onConfirm={handleConfirmFinalizeDirect}
       />
     </Screen>
   );
@@ -697,7 +804,13 @@ function StatusBanner({
             tone="warning"
             icon={AlertTriangle}
             title={t('meetup.overdue.banner_title')}
-            message={isOrganizer ? t('meetup.overdue.banner_organizer') : t('meetup.overdue.banner_member')}
+            message={
+              isOrganizer
+                ? meetup.placeSelectionMode === 'DIRECT'
+                  ? t('meetup.overdue.banner_organizer_direct')
+                  : t('meetup.overdue.banner_organizer')
+                : t('meetup.overdue.banner_member')
+            }
           />
         );
       }

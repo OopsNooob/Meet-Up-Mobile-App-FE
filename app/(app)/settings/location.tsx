@@ -138,7 +138,7 @@ export default function LocationSettingsScreen() {
       permission === 'granted' &&
       usePrivacyStore.getState().isEffectiveSharingActive()
     ) {
-      void useLocationStore.getState().publishSingleSample();
+      void useLocationStore.getState().publishSingleSample({ force: true });
     }
   };
 

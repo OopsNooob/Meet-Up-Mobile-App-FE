@@ -55,6 +55,7 @@ import { routes } from '@/constants/routes';
 import type { LocationUpdatedPayload } from '@/hooks/useSocket';
 
 const FRIEND_LOCATION_TTL_MS = 300_000;
+const FRIEND_STALE_RETENTION_MS = 1_800_000;
 const AUTO_SYNC_COOLDOWN_MS = 15_000;
 const DEFAULT_REGION: Region = {
   latitude: 10.7769,
@@ -107,9 +108,40 @@ async function fetchActiveLiveLocations(): Promise<Friend[]> {
   const nowMs = Date.now();
   return live.items
     .filter(
-      (item) => nowMs - new Date(item.location.recordedAt).getTime() <= FRIEND_LOCATION_TTL_MS
+      (item) => nowMs - new Date(item.location.recordedAt).getTime() <= FRIEND_STALE_RETENTION_MS
     )
     .map((item) => mapProjectedToFriend(item.ownerId, item.location));
+}
+
+function mergeFriendMarkers(
+  prev: Friend[],
+  freshVisible: Friend[],
+  nowMs: number,
+  revokedIds: ReadonlySet<string>,
+  acceptedFriendMeta: ReadonlyMap<string, string>,
+  friendsLoaded: boolean
+): Friend[] {
+  const merged = new Map<string, Friend>();
+  for (const item of freshVisible) {
+    const lower = item.userId.toLowerCase();
+    const isStale = nowMs - item.updatedAt.getTime() > FRIEND_LOCATION_TTL_MS;
+    merged.set(lower, item.isStale === isStale ? item : { ...item, isStale });
+  }
+  for (const oldFriend of prev) {
+    const lower = oldFriend.userId.toLowerCase();
+    if (merged.has(lower)) continue;
+    if (revokedIds.has(lower)) continue;
+    if (friendsLoaded && !acceptedFriendMeta.has(lower)) continue;
+    const ageMs = nowMs - oldFriend.updatedAt.getTime();
+    if (ageMs <= FRIEND_STALE_RETENTION_MS) {
+      const nextStale = ageMs > FRIEND_LOCATION_TTL_MS;
+      merged.set(
+        lower,
+        oldFriend.isStale === nextStale ? oldFriend : { ...oldFriend, isStale: nextStale }
+      );
+    }
+  }
+  return Array.from(merged.values());
 }
 
 const SelfLocationMarker = memo(function SelfLocationMarker({
@@ -209,6 +241,7 @@ export default function FriendMapScreen() {
     permission: gpsPermission,
     requestPermission: requestGpsPermission,
     location: myLocation,
+    gpsStatus,
     gpsUnavailable,
     isLocating,
     syncError: publishError,
@@ -232,21 +265,33 @@ export default function FriendMapScreen() {
     return map;
   }, [friendList]);
   const friendMetaByIdRef = useRef(friendMetaById);
+  const friendsLoadedRef = useRef(friendsState.status === 'success');
+  const revokedFriendIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    revokedFriendIdsRef.current.clear();
+  }, [myUserId]);
+  const friendsLoaded = friendsState.status === 'success' || friendList.length > 0;
   useEffect(() => {
     friendMetaByIdRef.current = friendMetaById;
-  }, [friendMetaById]);
+    friendsLoadedRef.current = friendsLoaded;
+  }, [friendMetaById, friendsLoaded]);
 
   const displayedFriends = useMemo(() => {
     const hiddenSet = USE_MOCK_API
       ? new Set(hiddenMapUserIds.map((id) => id.toLowerCase()))
       : null;
     return friends
-      .filter((friend) => !hiddenSet || !hiddenSet.has(friend.userId.toLowerCase()))
+      .filter((friend) => {
+        const lowerId = friend.userId.toLowerCase();
+        if (hiddenSet && hiddenSet.has(lowerId)) return false;
+        if (friendsLoaded && friend.isStale && !friendMetaById.has(lowerId)) return false;
+        return true;
+      })
       .map((friend) => ({
         ...friend,
         name: friendMetaById.get(friend.userId.toLowerCase()) ?? friend.name,
       }));
-  }, [friends, friendMetaById, hiddenMapUserIds]);
+  }, [friends, friendMetaById, friendsLoaded, hiddenMapUserIds]);
 
   const activeSelectedFriend = useMemo(() => {
     if (!selectedFriend) return null;
@@ -302,7 +347,21 @@ export default function FriendMapScreen() {
     try {
       const visible = await fetchActiveLiveLocations();
       hasLoadedRef.current = true;
-      setFriends((prev) => (areFriendListsEquivalent(prev, visible) ? prev : visible));
+      const syncNowMs = Date.now();
+      for (const item of visible) {
+        revokedFriendIdsRef.current.delete(item.userId.toLowerCase());
+      }
+      setFriends((prev) => {
+        const merged = mergeFriendMarkers(
+          prev,
+          visible,
+          syncNowMs,
+          revokedFriendIdsRef.current,
+          friendMetaByIdRef.current,
+          friendsLoadedRef.current
+        );
+        return areFriendListsEquivalent(prev, merged) ? prev : merged;
+      });
       setLocationError(null);
       setHasLoadedLiveLocations(true);
     } catch (err) {
@@ -340,7 +399,21 @@ export default function FriendMapScreen() {
       .then((visible) => {
         if (!active) return;
         hasLoadedRef.current = true;
-        setFriends((prev) => (areFriendListsEquivalent(prev, visible) ? prev : visible));
+        const syncNowMs = Date.now();
+        for (const item of visible) {
+          revokedFriendIdsRef.current.delete(item.userId.toLowerCase());
+        }
+        setFriends((prev) => {
+          const merged = mergeFriendMarkers(
+            prev,
+            visible,
+            syncNowMs,
+            revokedFriendIdsRef.current,
+            friendMetaByIdRef.current,
+            friendsLoadedRef.current
+          );
+          return areFriendListsEquivalent(prev, merged) ? prev : merged;
+        });
         setLocationError(null);
         setHasLoadedLiveLocations(true);
       })
@@ -363,10 +436,28 @@ export default function FriendMapScreen() {
         setNowMs(currentMs);
       }
       setFriends((prev) => {
-        const active = prev.filter(
-          (f) => currentMs - f.updatedAt.getTime() <= FRIEND_LOCATION_TTL_MS
-        );
-        return active.length === prev.length ? prev : active;
+        let changed = false;
+        const next: Friend[] = [];
+        for (const f of prev) {
+          const lower = f.userId.toLowerCase();
+          if (revokedFriendIdsRef.current.has(lower)) {
+            changed = true;
+            continue;
+          }
+          const ageMs = currentMs - f.updatedAt.getTime();
+          if (ageMs > FRIEND_STALE_RETENTION_MS) {
+            changed = true;
+            continue;
+          }
+          const nextStale = ageMs > FRIEND_LOCATION_TTL_MS;
+          if (nextStale !== f.isStale) {
+            changed = true;
+            next.push({ ...f, isStale: nextStale });
+          } else {
+            next.push(f);
+          }
+        }
+        return changed ? next : prev;
       });
     }, 30_000);
     return () => clearInterval(expiryTimer);
@@ -375,6 +466,7 @@ export default function FriendMapScreen() {
   useEffect(() => {
     const upsertProjectedLocation = (ownerId: string, loc: ProjectedLocationResponse) => {
       const targetLower = ownerId.toLowerCase();
+      revokedFriendIdsRef.current.delete(targetLower);
       const mapped = mapProjectedToFriend(ownerId, loc);
       setFriends((prev) => {
         const exists = prev.some((f) => f.userId.toLowerCase() === targetLower);
@@ -392,6 +484,7 @@ export default function FriendMapScreen() {
     const handleFriendLiveUnavailable = (payload: FriendLocationUnavailablePayload) => {
       if (!payload?.ownerId) return;
       const targetLower = payload.ownerId.toLowerCase();
+      revokedFriendIdsRef.current.add(targetLower);
       setFriends((prev) => prev.filter((f) => f.userId.toLowerCase() !== targetLower));
       setSelectedFriend((prev) =>
         prev && prev.userId.toLowerCase() === targetLower ? null : prev
@@ -412,6 +505,7 @@ export default function FriendMapScreen() {
       const isApprox = payload.location?.isApproximate;
 
       if (typeof lat === 'number' && typeof lng === 'number') {
+        revokedFriendIdsRef.current.delete(targetLower);
         const precision =
           isApprox === true || payload.precision === 'approximate' || accuracy >= 1000
             ? 'approximate'
@@ -678,7 +772,8 @@ export default function FriendMapScreen() {
     await refreshFriends();
     await loadFriendLocations(true);
     if (usePrivacyStore.getState().isEffectiveSharingActive()) {
-      await publishSingleSample();
+      await startSharing({ requestIfNeeded: false });
+      await publishSingleSample({ force: true });
     }
   }, 500);
 
@@ -838,7 +933,17 @@ export default function FriendMapScreen() {
         </View>
       ) : gpsUnavailable && isSharingEnabled ? (
         <View style={styles.alertWrap}>
-          <InlineAlert tone="warning" title={t('errors.gps_off.title')} message={t('fe2.map.gps_unavailable_message')} />
+          <InlineAlert
+            tone="warning"
+            title={t(
+              gpsStatus === 'services_off' ? 'errors.gps_off.title' : 'fe2.map.gps_signal_title'
+            )}
+            message={t(
+              gpsStatus === 'services_off'
+                ? 'fe2.map.gps_unavailable_message'
+                : 'fe2.map.gps_signal_message'
+            )}
+          />
         </View>
       ) : sharingExpired && sharingExpiresAt ? (
         <View style={styles.alertWrap}>

@@ -60,7 +60,11 @@ import { useProfileStore } from '@/store/useProfileStore';
 import { useToast } from '@/components/common/Toast';
 import { resolveActivityTagLabel } from '@/utils/preferences';
 import { toVoteError } from '@/services/meetupVoteService';
-import { getApiErrorText } from '@/utils/apiError';
+import { isGooglePlaceIdFormat } from '@/services/placeSearchService';
+import {
+  getApiErrorText,
+} from '@/utils/apiError';
+import { localizeWeekdayDescriptions } from '@/utils/openingHours';
 import {
   formatMeetupDateTime,
   formatMeetupTime,
@@ -115,6 +119,7 @@ export default function PlaceDetailScreen() {
     clearApiError,
     loadRecommendationsForMeetup,
     loadPlaceDetailsForRun,
+    hydrateMissingPlaceDetailsFromDirectory,
     castVoteOnServer,
     finalizeOnServer,
     toggleFavoriteOnServer,
@@ -238,6 +243,18 @@ export default function PlaceDetailScreen() {
     placeDetailsError,
     loadPlaceDetailsForRun,
   ]);
+
+  useEffect(() => {
+    if (
+      hasServerData &&
+      place &&
+      isGooglePlaceIdFormat(place.providerPlaceId) &&
+      (!place.address?.trim() ||
+        (place.opening.openNow === null && !place.weekdayDescriptions?.length))
+    ) {
+      void hydrateMissingPlaceDetailsFromDirectory([place]);
+    }
+  }, [hasServerData, place, hydrateMissingPlaceDetailsFromDirectory]);
 
   const handleRetryPlaceDetails = useSinglePress(async () => {
     if (activeMeetupId && runId) {
@@ -465,8 +482,13 @@ export default function PlaceDetailScreen() {
       safePhoneUri ||
       safeWebsiteUri
   );
+  const weekdayHoursFallback = localizeWeekdayDescriptions(place?.weekdayDescriptions, t);
   const displayedHoursLines =
-    liveOpeningHoursLines.length > 0 ? liveOpeningHoursLines : openingHours;
+    liveOpeningHoursLines.length > 0
+      ? liveOpeningHoursLines
+      : weekdayHoursFallback.length > 0
+        ? weekdayHoursFallback
+        : openingHours;
 
   const isVoted = votedCandidateKey === place.canonicalCandidateKey;
   const isFinalized = finalizedCandidateKey === place.canonicalCandidateKey;
@@ -673,7 +695,7 @@ export default function PlaceDetailScreen() {
 
             {displayedHoursLines.length > 0 ? (
               <View style={{ gap: 4 }}>
-                {liveOpeningHoursLines.length > 0 && (
+                {(liveOpeningHoursLines.length > 0 || weekdayHoursFallback.length > 0) && (
                   <Text style={styles.subMeta}>{t('place_details.weekly_hours_label')}</Text>
                 )}
                 {displayedHoursLines.map((h, i) => (
@@ -973,6 +995,16 @@ export default function PlaceDetailScreen() {
                 <Text style={styles.noDataHint}>
                   {t('fe2.place_detail.reviews_google_note')}
                 </Text>
+                {place.attributions && place.attributions.length > 0 && (
+                  <Text style={styles.noDataHint}>
+                    {t('fe2.place_detail.attributions_label', {
+                      providers: place.attributions
+                        .map((a) => a.provider)
+                        .filter(Boolean)
+                        .join(', '),
+                    })}
+                  </Text>
+                )}
                 <TouchableOpacity
                   style={[
                     styles.contactBtn,

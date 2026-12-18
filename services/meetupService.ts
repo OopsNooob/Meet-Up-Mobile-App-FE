@@ -6,6 +6,8 @@ import {
   isMeetupActive,
 } from '@/constants/meetup';
 import type {
+  ChangeMeetupSelectedPlaceRequest,
+  CreateDirectMeetupRequest,
   CreateMeetupRequest,
   CreateMeetupV2Request,
   InviteParticipantsRequest,
@@ -33,6 +35,8 @@ export const MEETUP_PATHS = {
   /** FE-14: meetup đã kết thúc + địa điểm đã chốt (không có dữ liệu GPS) */
   history: '/meetups/history',
   meetup: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}`,
+  selectedPlace: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/selected-place`,
+  finalizeDirect: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/finalize`,
   cancel: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/cancel`,
   /** FE-07: thành viên (không phải người tạo) rời meetup */
   leave: (meetupId: string) => `/meetups/${encodeURIComponent(meetupId)}/leave`,
@@ -67,6 +71,9 @@ const MEETUP_SERVER_CODES: Record<string, MeetupErrorCode> = {
   PREFERENCE_DRAFT_STALE: 'draft_expired',
   PREFERENCE_DRAFT_UNAVAILABLE: 'draft_unavailable',
   MEETUP_TIME_POLL_UNAVAILABLE: 'time_poll_unavailable',
+  PLACE_NOT_FOUND: 'place_not_found',
+  PLACE_LOOKUP_UNAVAILABLE: 'place_lookup_unavailable',
+  MEETUP_PLACE_SELECTION_MODE_MISMATCH: 'mode_mismatch',
 };
 
 const STATUS_FALLBACK: Partial<Record<number, MeetupErrorCode>> = {
@@ -134,8 +141,10 @@ const toMeetup = (dto: MeetupSummaryResponse): Meetup => ({
   scheduledAt: dto.scheduledAt,
   invitationDeadlineAt: dto.invitationDeadlineAt,
   voteDeadlineAt: dto.voteDeadlineAt,
-  searchRadiusM: dto.searchRadiusM,
-  placeType: dto.placeType,
+  searchRadiusM: dto.searchRadiusM ?? null,
+  placeType: dto.placeType ?? null,
+  placeSelectionMode: dto.placeSelectionMode ?? 'RECOMMENDATION',
+  selectedPlace: dto.selectedPlace ?? null,
   status: dto.status,
   createdAt: dto.createdAt,
   updatedAt: dto.updatedAt,
@@ -193,8 +202,14 @@ function buildUpdatePatch(original: Meetup, values: MeetupFormValues): UpdateMee
     patch.scheduledAt = values.scheduledAt.toISOString();
     patch.invitationDeadlineAt = computeInvitationDeadline(values.scheduledAt).toISOString();
   }
-  if (values.placeType && values.placeType !== original.placeType) patch.placeType = values.placeType;
-  if (values.searchRadiusM !== original.searchRadiusM) patch.searchRadiusM = values.searchRadiusM;
+  if (original.placeSelectionMode !== 'DIRECT') {
+    if (values.placeType && values.placeType !== original.placeType) {
+      patch.placeType = values.placeType;
+    }
+    if (values.searchRadiusM !== original.searchRadiusM) {
+      patch.searchRadiusM = values.searchRadiusM;
+    }
+  }
   return patch;
 }
 
@@ -271,10 +286,52 @@ export const meetupService = {
 
   create(values: MeetupFormValues): Promise<string> {
     return call(async () => {
+      const isDirect = values.placeSelectionMode === 'DIRECT';
       const isPoll =
         values.scheduleMode === 'poll' &&
         Boolean(values.timeOptions?.length) &&
         Boolean(values.timePollDeadline);
+
+      if (isDirect && !USE_MOCK_API) {
+        if (!values.selectedPlace?.placeId) {
+          throw toMeetupError({ code: 'unknown', status: 400, serverCode: 'INVALID_INPUT' });
+        }
+        const directPlace = {
+          provider: 'GOOGLE_PLACES' as const,
+          placeId: values.selectedPlace.placeId,
+        };
+        const invitees = uniqueIds(values.inviteeIds);
+        let body: CreateDirectMeetupRequest;
+        if (isPoll) {
+          const sortedOptions = [...(values.timeOptions ?? [])]
+            .sort((a, b) => a.getTime() - b.getTime())
+            .map((d) => d.toISOString());
+          const earliest = new Date(sortedOptions[0]);
+          body = {
+            title: values.title.trim(),
+            placeSelectionMode: 'DIRECT',
+            selectedPlace: directPlace,
+            timePoll: {
+              options: sortedOptions,
+              deadlineAt: (values.timePollDeadline as Date).toISOString(),
+            },
+            invitationDeadlineAt: computeInvitationDeadline(earliest).toISOString(),
+            inviteeIds: invitees,
+          };
+        } else {
+          body = {
+            title: values.title.trim(),
+            placeSelectionMode: 'DIRECT',
+            selectedPlace: directPlace,
+            scheduledAt: values.scheduledAt.toISOString(),
+            invitationDeadlineAt: computeInvitationDeadline(values.scheduledAt).toISOString(),
+            inviteeIds: invitees,
+          };
+        }
+        const { data } = await apiClient.post<MeetupDetailResponse>(MEETUP_PATHS.list, body);
+        return data.id;
+      }
+
       if (isPoll && !USE_MOCK_API) {
         const sortedOptions = [...(values.timeOptions ?? [])]
           .sort((a, b) => a.getTime() - b.getTime())
@@ -302,6 +359,32 @@ export const meetupService = {
       };
       const { data } = await apiClient.post<MeetupSummaryResponse>(MEETUP_PATHS.list, body);
       return data.id;
+    });
+  },
+
+  changeSelectedPlace(
+    meetupId: string,
+    selectedPlace: ChangeMeetupSelectedPlaceRequest,
+  ): Promise<MeetupDetail> {
+    return call(async () => {
+      const { data } = await apiClient.patch<MeetupDetailResponse>(
+        MEETUP_PATHS.selectedPlace(meetupId),
+        {
+          provider: selectedPlace.provider,
+          placeId: selectedPlace.placeId,
+        },
+      );
+      return toDetail(data);
+    });
+  },
+
+  finalizeDirect(meetupId: string): Promise<MeetupDetail> {
+    return call(async () => {
+      const { data } = await apiClient.post<MeetupDetailResponse>(
+        MEETUP_PATHS.finalizeDirect(meetupId),
+        {},
+      );
+      return toDetail(data);
     });
   },
 

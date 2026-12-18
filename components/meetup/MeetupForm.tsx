@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { ChevronRight, MapPin } from 'lucide-react-native';
 import { Button, InlineAlert, Screen, TextField } from '@/components/common';
 import {
   DEFAULT_MEETUP_PLACE_TYPES,
@@ -16,7 +17,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { USE_MOCK_API } from '@/services/apiClient';
 import { meetupService, toMeetupError } from '@/services/meetupService';
 import { fontSize, fontWeight, spacing } from '@/theme';
-import type { MeetupFormValues } from '@/types/meetup';
+import type { MeetupFormValues, MeetupPlaceSelectionMode } from '@/types/meetup';
 import type { MeetupScheduleMode } from '@/types/timePoll';
 import { formatRadius, getMeetupErrorMessage } from '@/utils/meetup';
 import { defaultTimePollDeadline } from '@/utils/timePoll';
@@ -29,12 +30,14 @@ import {
   type MeetupFormField,
   type TimePollFieldErrors,
 } from '@/utils/validation';
+import { DirectPlacePickerModal } from './DirectPlacePickerModal';
 import { MeetupDateTimeField } from './MeetupDateTimeField';
 import { MemberPicker } from './MemberPicker';
 import { OptionChips } from './OptionChips';
 import { TIME_POLL_MIN_OPTIONS, TimePollOptionsField } from './TimePollOptionsField';
 
 const SCHEDULE_MODES: readonly MeetupScheduleMode[] = ['fixed', 'poll'];
+const PLACE_MODES: readonly MeetupPlaceSelectionMode[] = ['RECOMMENDATION', 'DIRECT'];
 
 export interface MeetupFormProps {
   initialValues: MeetupFormValues;
@@ -51,6 +54,8 @@ function isDirty(a: MeetupFormValues, b: MeetupFormValues) {
   return (
     a.title.trim() !== b.title.trim() ||
     a.scheduledAt.getTime() !== b.scheduledAt.getTime() ||
+    (a.placeSelectionMode ?? 'RECOMMENDATION') !== (b.placeSelectionMode ?? 'RECOMMENDATION') ||
+    (a.selectedPlace?.placeId ?? null) !== (b.selectedPlace?.placeId ?? null) ||
     a.placeType !== b.placeType ||
     a.searchRadiusM !== b.searchRadiusM ||
     !sameIds(a.inviteeIds, b.inviteeIds)
@@ -67,6 +72,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
   const [serverFieldErrors, setServerFieldErrors] = useState<FieldErrors<MeetupFormField>>({});
   const submittingRef = useRef(false);
   const [placeTypes, setPlaceTypes] = useState<string[]>([...DEFAULT_MEETUP_PLACE_TYPES]);
+  const [directPickerVisible, setDirectPickerVisible] = useState(false);
   const locale = i18n.language;
 
   useEffect(() => {
@@ -100,6 +106,7 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
   }, [initialValues.searchRadiusM]);
 
   const isPoll = mode === 'create' && values.scheduleMode === 'poll';
+  const isDirect = (values.placeSelectionMode ?? 'RECOMMENDATION') === 'DIRECT';
 
   const validate = (v: MeetupFormValues) => {
     const errors = validateMeetupForm(v, {
@@ -215,6 +222,28 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
         testID="meetup-title"
       />
 
+      {mode === 'create' && !USE_MOCK_API && (
+        <View style={styles.field}>
+          <Text style={[styles.label, { color: colors.subtext }]}>{t('meetup.form.place_mode_label')}</Text>
+          <OptionChips
+            options={PLACE_MODES}
+            value={values.placeSelectionMode ?? 'RECOMMENDATION'}
+            onChange={(nextMode) => update('placeSelectionMode', nextMode)}
+            getLabel={(m) =>
+              m === 'DIRECT'
+                ? t('meetup.form.place_mode_direct')
+                : t('meetup.form.place_mode_recommendation')
+            }
+            disabled={submitting}
+            label={t('meetup.form.place_mode_label')}
+            testID="meetup-place-selection-mode"
+          />
+          <Text style={[styles.hint, { color: colors.placeholder }]}>
+            {t(isDirect ? 'meetup.form.place_mode_direct_hint' : 'meetup.form.place_mode_recommendation_hint')}
+          </Text>
+        </View>
+      )}
+
       {mode === 'create' && (
         <View style={styles.field}>
           <Text style={[styles.label, { color: colors.subtext }]}>{t('time_poll.form.mode_label')}</Text>
@@ -228,7 +257,9 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
             testID="meetup-schedule-mode"
           />
           <Text style={[styles.hint, { color: colors.placeholder }]}>
-            {t(isPoll ? 'time_poll.form.mode_poll_hint' : 'time_poll.form.mode_fixed_hint')}
+            {isPoll && isDirect
+              ? t('meetup.form.time_poll_direct_note')
+              : t(isPoll ? 'time_poll.form.mode_poll_hint' : 'time_poll.form.mode_fixed_hint')}
           </Text>
         </View>
       )}
@@ -254,42 +285,101 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
         />
       )}
 
-      <View style={styles.field}>
-        <Text style={[styles.label, { color: colors.subtext }]}>{t('meetup.form.place_type')}</Text>
-        <OptionChips
-          options={placeTypeOptions}
-          value={values.placeType}
-          onChange={(v) => update('placeType', v)}
-          getLabel={(code) => t(`meetup.place_types.${code}`, { defaultValue: code })}
-          disabled={submitting}
-          label={t('meetup.form.place_type')}
-        />
-        {fieldError('placeType') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('placeType')}</Text>}
-      </View>
-
-      <View style={styles.field}>
-        <View style={styles.labelRow}>
-          <Text style={[styles.label, { color: colors.subtext }]}>{t('meetup.form.radius')}</Text>
-          <Text style={[styles.value, { color: colors.primary }]}>{formatRadius(values.searchRadiusM, locale)}</Text>
-        </View>
-        <OptionChips
-          options={radiusOptions}
-          value={values.searchRadiusM}
-          onChange={(v) => update('searchRadiusM', v)}
-          getLabel={(m) => formatRadius(m, locale)}
-          disabled={submitting}
-          label={t('meetup.form.radius')}
-        />
-        <Text style={[styles.hint, { color: colors.placeholder }]}>{t('meetup.form.radius_hint')}</Text>
-        {values.searchRadiusM > MEETUP_RECOMMENDATION_MAX_RADIUS_M && (
-          <Text style={[styles.hint, { color: colors.warning }]}>
-            {t('meetup.form.radius_recommendation_cap_hint', {
-              maxRec: formatRadius(MEETUP_RECOMMENDATION_MAX_RADIUS_M, locale),
-            })}
+      {isDirect ? (
+        <View style={styles.field}>
+          <Text style={[styles.label, { color: colors.subtext }]}>
+            {t('meetup.form.selected_place_label')}
           </Text>
-        )}
-        {fieldError('searchRadiusM') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('searchRadiusM')}</Text>}
-      </View>
+          <TouchableOpacity
+            style={[
+              styles.placePickerBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: fieldError('selectedPlace') ? colors.danger : colors.border,
+              },
+            ]}
+            onPress={() => !submitting && setDirectPickerVisible(true)}
+            disabled={submitting}
+            accessibilityRole="button"
+            testID="meetup-direct-place-trigger"
+          >
+            <MapPin
+              size={18}
+              color={values.selectedPlace ? colors.primary : colors.placeholder}
+            />
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.placePickerTitle,
+                  { color: values.selectedPlace ? colors.text : colors.placeholder },
+                ]}
+                numberOfLines={2}
+              >
+                {values.selectedPlace?.name ||
+                  values.selectedPlace?.placeId ||
+                  t('meetup.form.selected_place_placeholder')}
+              </Text>
+              {values.selectedPlace?.formattedAddress ? (
+                <Text style={[styles.hint, { color: colors.subtext }]} numberOfLines={1}>
+                  {values.selectedPlace.formattedAddress}
+                </Text>
+              ) : null}
+            </View>
+            <ChevronRight size={18} color={colors.subtext} />
+          </TouchableOpacity>
+          {fieldError('selectedPlace') && (
+            <Text style={[styles.error, { color: colors.danger }]}>
+              {fieldError('selectedPlace')}
+            </Text>
+          )}
+        </View>
+      ) : (
+        <>
+          <View style={styles.field}>
+            <Text style={[styles.label, { color: colors.subtext }]}>{t('meetup.form.place_type')}</Text>
+            <OptionChips
+              options={placeTypeOptions}
+              value={values.placeType}
+              onChange={(v) => update('placeType', v)}
+              getLabel={(code) => t(`meetup.place_types.${code}`, { defaultValue: code })}
+              disabled={submitting}
+              label={t('meetup.form.place_type')}
+            />
+            {fieldError('placeType') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('placeType')}</Text>}
+          </View>
+
+          <View style={styles.field}>
+            <View style={styles.labelRow}>
+              <Text style={[styles.label, { color: colors.subtext }]}>{t('meetup.form.radius')}</Text>
+              <Text style={[styles.value, { color: colors.primary }]}>{formatRadius(values.searchRadiusM, locale)}</Text>
+            </View>
+            <OptionChips
+              options={radiusOptions}
+              value={values.searchRadiusM}
+              onChange={(v) => update('searchRadiusM', v)}
+              getLabel={(m) => formatRadius(m, locale)}
+              disabled={submitting}
+              label={t('meetup.form.radius')}
+            />
+            <Text style={[styles.hint, { color: colors.placeholder }]}>{t('meetup.form.radius_hint')}</Text>
+            {values.searchRadiusM > MEETUP_RECOMMENDATION_MAX_RADIUS_M && (
+              <Text style={[styles.hint, { color: colors.warning }]}>
+                {t('meetup.form.radius_recommendation_cap_hint', {
+                  maxRec: formatRadius(MEETUP_RECOMMENDATION_MAX_RADIUS_M, locale),
+                })}
+              </Text>
+            )}
+            {fieldError('searchRadiusM') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('searchRadiusM')}</Text>}
+          </View>
+        </>
+      )}
+
+      <DirectPlacePickerModal
+        visible={directPickerVisible}
+        initialSelectedPlace={values.selectedPlace}
+        onClose={() => setDirectPickerVisible(false)}
+        onSelect={(place) => update('selectedPlace', place)}
+      />
 
       <MemberPicker
         selectedIds={values.inviteeIds}
@@ -313,4 +403,17 @@ const styles = StyleSheet.create({
   value: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
   hint: { fontSize: fontSize.xs },
   error: { fontSize: fontSize.xs },
+  placePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  placePickerTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.medium,
+  },
 });

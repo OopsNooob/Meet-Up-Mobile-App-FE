@@ -114,7 +114,17 @@
       "fix_errors": "Please check the highlighted fields.",
       "submit_failed": "Meetup not saved",
       "submit_create": "Create meetup",
-      "submit_edit": "Save changes"
+      "submit_edit": "Save changes",
+      "place_mode_label": "Place selection mode",
+      "place_mode_recommendation": "Group suggestions",
+      "place_mode_recommendation_hint": "Members share locations & preferences so the group gets AI/Pareto place suggestions.",
+      "place_mode_direct": "Organizer picks a place",
+      "place_mode_direct_hint": "Pick an exact place from Google Maps upfront; skips member location/preference recommendations.",
+      "selected_place_label": "Selected place",
+      "selected_place_placeholder": "Search and select a place",
+      "selected_place_change": "Change place",
+      "selected_place_required": "Please choose a place for this meetup.",
+      "time_poll_direct_note": "Time polling is supported in organizer-selected place mode."
     },
     "detail": {
       "scheduled_at": "Time",
@@ -130,7 +140,15 @@
       "members_collapse": "Collapse",
       "role_organizer": "Organizer",
       "role_me": "You",
-      "activities_title": "Group activities"
+      "activities_title": "Group activities",
+      "place_mode_direct_badge": "Direct place",
+      "finalize_direct_btn": "Finalize meetup",
+      "finalize_direct_confirm_title": "Finalize meetup at {{name}}?",
+      "finalize_direct_confirm_message": "Once finalized, the place and schedule will be locked and joined members will be notified.",
+      "finalize_direct_need_time": "Finalize the meetup time poll before finalizing this meetup.",
+      "change_direct_place_btn": "Change place",
+      "direct_place_updated_toast": "Meetup place updated",
+      "direct_finalized_toast": "Meetup finalized"
     },
     "banner": {
       "cancelled_title": "Meetup cancelled",
@@ -202,7 +220,8 @@
       "badge": "Past scheduled time",
       "banner_title": "Scheduled time passed before finalizing",
       "banner_organizer": "Reschedule the meetup to a future time to continue searching places, or cancel if it is no longer happening.",
-      "banner_member": "The scheduled time has passed without a finalized place. Wait for the host to reschedule or leave the meetup."
+      "banner_member": "The scheduled time has passed without a finalized place. Wait for the host to reschedule or leave the meetup.",
+      "banner_organizer_direct": "Reschedule to a future time to finalize the meetup, or cancel it if the group is no longer going."
     },
     "invitation": {
       "accept": "Accept",
@@ -413,6 +432,20 @@
       "member_left_notice_place_kept": "The finalized place remains unchanged. This member's map marker has been removed.",
       "member_left_notice_general": "Member headcount has been updated.",
       "member_left_toast": "{{name}} left the meetup."
+    },
+    "direct_picker": {
+      "title": "Choose a place",
+      "search_placeholder": "Search by venue name or address...",
+      "search_btn": "Search",
+      "empty_prompt": "Enter keywords to search cafes, restaurants, or venues.",
+      "empty_results": "No places matched your search.",
+      "load_more": "Load more results",
+      "loading_details": "Loading place details...",
+      "details_error": "Could not load full details right now. You can still select this place or retry.",
+      "hours_label": "Regular hours",
+      "open_maps": "View on Google Maps",
+      "confirm_select": "Select this place",
+      "reviews_count": "({{count}} reviews)"
     }
   },
   "fe2": {
@@ -553,7 +586,7 @@
       "my_location_stale_title": "Your location is outdated",
       "my_location_stale_message": "Last updated at {{time}} (over 5 minutes ago). Friends are seeing this old location.",
       "member_left_removed_toast": "{{name}} left the meetup — marker hidden and meetup sharing stopped.",
-      "meetup_sharing_active": "Sharing meetup location for {{count}} finalized meetup(s)",
+      "meetup_sharing_active": "Sharing location in {{count}} active meetups",
       "meetup_sharing_stopped": "Meetup location sharing stopped after leaving",
       "live_map_off_title": "Hidden from friends' live map",
       "live_map_off_desc": "Location sharing is on, but live map visibility is turned off. Turn it on so friends can see you on the map.",
@@ -571,7 +604,9 @@
       "live_friends_info_btn": "Details",
       "live_friends_all_loaded": "Showing all {{count}} friend(s) sharing",
       "live_friends_load_more": "Load more friends",
-      "map_resuming": "Loading map..."
+      "map_resuming": "Loading map...",
+      "gps_signal_title": "Waiting for GPS signal",
+      "gps_signal_message": "Location services are enabled, but no coordinates were received yet. Tap Retry or check your device location."
     },
     "recommendation": {
       "screen_title": "Place Suggestions",
@@ -719,7 +754,10 @@
       "weather_pending_cta": "Update recommendations",
       "weather_pending_modal_hint": "This selection takes effect when you tap Update recommendations on the list screen.",
       "weather_applied_label": "Applied weather policy for this run",
-      "weather_readonly_note": "Only the organizer can change the weather policy for the next recommendation run."
+      "weather_readonly_note": "Only the organizer can change the weather policy for the next recommendation run.",
+      "open_now_unavailable_title": "Opening-now status unavailable",
+      "open_now_unavailable_desc": "Places in this run do not have enough live opening-hour data yet. Switch to All hours or re-run with Open now.",
+      "open_now_rerun_cta": "Re-run open-now search"
     },
     "recommendation_data": {
       "p1_hours_1": "Mon–Fri: 07:00 AM – 10:30 PM",
@@ -804,7 +842,8 @@
       "review_5_text": "Great variety of coffee and fruit teas, fair pricing for a central venue.",
       "reviews_google_note": "Aggregated rating from Google Places. Open Google Maps to view full customer reviews.",
       "view_reviews_on_maps": "View reviews on Google Maps",
-      "vote_unavailable_refresh_hint": "This recommendation run does not have a valid voting place ID yet. Please go back and tap Update recommendations."
+      "vote_unavailable_refresh_hint": "This recommendation run does not have a valid voting place ID yet. Please go back and tap Update recommendations.",
+      "attributions_label": "Data source: {{providers}}"
     },
     "chat": {
       "screen_title": "Group Chat",
@@ -824,7 +863,7 @@
       "sheet_take_photo": "Take a photo",
       "sheet_take_photo_sub": "Open camera to snap and send immediately",
       "sheet_pick_document": "Choose document file",
-      "sheet_pick_document_sub": "Pick PDF, Word, Excel, or other files from your device",
+      "sheet_pick_document_sub": "PDF, Word, Excel, PowerPoint, TXT/CSV/MD, ZIP/RAR/7Z (max 10 MB/file)",
       "location_card_title": "Current location",
       "open_in_maps_btn": "Open in Maps",
       "coordinates_label": "Coordinates: {{lat}}, {{lng}}",
@@ -860,7 +899,11 @@
       "empty_title": "No messages yet",
       "empty_desc": "Send the first message to start planning with your group.",
       "toggle_offline_btn": "Network: Online",
-      "toggle_online_btn": "Network: Offline"
+      "toggle_online_btn": "Network: Offline",
+      "attachment_unsupported_type": "Unsupported file format. Only images (JPG, PNG, GIF, WEBP), documents (PDF, Word, Excel, PowerPoint, TXT, CSV, MD), and archives (ZIP, RAR, 7Z, TAR, GZ) are allowed.",
+      "attachment_file_too_large": "Each attachment must be 10 MB or smaller.",
+      "attachment_total_too_large": "Total attachment size per message cannot exceed 25 MB.",
+      "attachment_empty_file": "Empty files cannot be sent."
     },
     "direct_chat": {
       "screen_title": "Direct Message",
@@ -1249,7 +1292,7 @@
     "chat": "Chat",
     "unfriend": "Unfriend",
     "unfriend_confirm_title": "Unfriend {{name}}?",
-    "unfriend_confirm_message": "You will no longer be in each other's friend list and won't be able to send a friend request again.",
+    "unfriend_confirm_message": "You will no longer be in each other's friend list and will stop sharing locations and messaging each other. You can still send a new friend request later.",
     "errors": {
       "self_request": "You can't add yourself as a friend.",
       "request_exists": "You're already friends or have a pending request with this person. The list has been updated.",
@@ -1686,6 +1729,46 @@
     "MOMENT_UPLOAD_FAILED": {
       "title": "Media upload failed",
       "description": "Could not upload your media right now. Please tap Retry publish."
+    },
+    "PLACE_NOT_FOUND": {
+      "title": "Place not found",
+      "description": "This place no longer exists or could not be found on Google Places. Please choose another place."
+    },
+    "PLACE_LOOKUP_UNAVAILABLE": {
+      "title": "Place lookup unavailable",
+      "description": "Could not search or load place details right now. Please try again in a moment."
+    },
+    "MEETUP_PLACE_SELECTION_MODE_MISMATCH": {
+      "title": "Not supported for this place mode",
+      "description": "This action is not available for the meetup's current place selection mode."
+    },
+    "MEETUP_CANCELLED": {
+      "title": "Meetup cancelled",
+      "description": "This meetup has been cancelled and can no longer be used."
+    },
+    "FRIENDSHIP_RETRY_NOT_ALLOWED": {
+      "title": "Cannot re-send request",
+      "description": "This person declined your request. Only they can send you a new friend request."
+    },
+    "MOMENT_FORBIDDEN": {
+      "title": "Permission denied",
+      "description": "You do not have permission to modify or delete this moment item."
+    },
+    "MOMENT_NOT_FOUND": {
+      "title": "Content not found",
+      "description": "This post, attachment, or comment was deleted, hidden, or you no longer have access."
+    },
+    "MOMENT_INPUT_INVALID": {
+      "title": "Invalid moment input",
+      "description": "Posts need text or at least 1 photo/video, and comments must be 1–1,000 characters."
+    },
+    "MOMENT_CONFLICT": {
+      "title": "Could not update moment",
+      "description": "The post must retain caption text or at least one attachment."
+    },
+    "MOMENT_MEDIA_UNAVAILABLE": {
+      "title": "Media unavailable",
+      "description": "This photo or video is hidden, deleted, or temporarily unavailable."
     }
   },
   "place_details": {
@@ -1717,7 +1800,8 @@
     "price_very_expensive": "Very expensive ($$$$)",
     "status_operational": "Open / Operational",
     "status_closed_temporarily": "Temporarily closed",
-    "status_closed_permanently": "Permanently closed"
+    "status_closed_permanently": "Permanently closed",
+    "closed_day": "Closed"
   },
   "connectivity": {
     "offline_title": "You're offline",
@@ -1756,7 +1840,9 @@
     "search_placeholder": "Search by meetup name",
     "filter_all": "All",
     "search_empty_title": "No matching meetups found",
-    "search_empty_description": "Try a different search term or clear the place type filter."
+    "search_empty_description": "Try a different search term or clear the place type filter.",
+    "direct_place_fallback": "Finalized place",
+    "view_on_maps": "View on Maps"
   },
   "favorite": {
     "add": "Save",
@@ -1804,7 +1890,7 @@
     "toast_already_member": "You're already a member of this meetup",
     "errors": {
       "link_invalid_title": "This invite link no longer works",
-      "link_invalid_message": "It has expired, was revoked by the organizer, or does not exist. Ask the organizer for a new link.",
+      "link_invalid_message": "This invite link does not exist, has expired, was revoked, or the meetup was cancelled/closed. Ask the organizer to check or share a new link.",
       "meetup_closed_title": "This meetup is no longer accepting members",
       "meetup_closed_message": "The meetup was cancelled, already picked a place, or has finished."
     }
@@ -1946,7 +2032,9 @@
       "previous_running": "Previous run in progress",
       "locked_finalized": "Time locked",
       "overdue": "Past scheduled time",
-      "synced": "Synced schedule"
+      "synced": "Synced schedule",
+      "not_ready_members": "Need 2+ members",
+      "not_ready_locations": "Missing member locations"
     },
     "header": {
       "block_title": "Official Meetup Schedule",
@@ -1968,7 +2056,7 @@
       "deadline_passed": "Round {{round}} · Preference deadline passed",
       "closed_early": "Round {{round}} · Collection ended early",
       "locked": "Round {{round}} · Preferences locked",
-      "legacy": "Round {{round}} · Open without deadline",
+      "legacy": "Round {{round}} · Collecting preferences (no deadline)",
       "deadline_at": "Response deadline: {{time}}",
       "closed_at": "Closed at: {{time}}"
     },
@@ -2023,7 +2111,11 @@
       "in_progress_title": "Previous suggestion run still executing",
       "in_progress_desc": "The earlier run for {{oldTime}} is still finishing. The new time is saved and you can run Update suggestions once ready.",
       "finalized_locked_title": "Schedule locked",
-      "finalized_locked_desc": "A place has been finalized so the meetup time can no longer be changed."
+      "finalized_locked_desc": "A place has been finalized so the meetup time can no longer be changed.",
+      "not_ready_members_title": "More members needed",
+      "not_ready_members_desc": "At least 2 confirmed participants (including the organizer) with recent shared locations are needed ({{accepted}}/2 confirmed so far).",
+      "not_ready_locations_title": "Not enough member locations",
+      "not_ready_locations_desc": "At least 2 confirmed participants (including the organizer) need recent shared locations before searching for places."
     },
     "overdue": {
       "title": "Meetup time has passed",
@@ -2250,15 +2342,24 @@
       "delete_confirm_message": "The post and its comments will be removed for everyone, and shared links will stop working.",
       "delete_failed": "Could not delete the post. Try again.",
       "deleted_toast": "Post deleted",
-      "deleted_title": "This post is no longer available",
-      "deleted_description": "The author deleted this post or the link is wrong.",
+      "deleted_title": "Unable to view post",
+      "deleted_description": "This post was deleted, is currently hidden, or you do not have permission to view it.",
       "no_permission_title": "You do not have access to this post",
       "no_permission_description": "The author shares this post with meetup members only, or just changed who can see it.",
       "comments_label": "{{count}} comments",
       "share": "Share post link",
       "switch_to_friends": "Switch to Friends and Meetup",
       "switch_to_members": "Switch to Meetup members only",
-      "audience_updated_toast": "Post visibility updated"
+      "audience_updated_toast": "Post visibility updated",
+      "edit": "Edit post",
+      "hide": "Hide post",
+      "unhide": "Unhide post",
+      "hidden_badge": "Hidden",
+      "hidden_banner_title": "This post is hidden",
+      "hidden_banner_desc": "Only you can view and edit this post. Others cannot open it and comments are disabled while hidden.",
+      "hidden_toast": "Post hidden",
+      "published_toast": "Post is visible again",
+      "updated_toast": "Post updated"
     },
     "share": {
       "message": "See this moment on MeetUp: {{link}}"
@@ -2274,7 +2375,20 @@
       "delete_confirm_title": "Delete this comment?",
       "delete_confirm_message": "This comment will be permanently removed from the post.",
       "deleted_toast": "Comment deleted",
-      "load_more": "Load more comments"
+      "load_more": "Load more comments",
+      "deleted_placeholder": "Comment deleted",
+      "reply": "Reply",
+      "replying_to": "Replying to {{name}}",
+      "cancel_reply": "Cancel",
+      "edit": "Edit",
+      "editing_hint": "Editing comment",
+      "save_edit": "Save",
+      "cancel_edit": "Cancel",
+      "edited_badge": "Edited",
+      "updated_toast": "Comment updated",
+      "like": "Like",
+      "liked": "Liked",
+      "hidden_composer_note": "Comments are disabled while this post is hidden."
     },
     "newsfeed": {
       "privacy_hint": "Posts from your meetups and posts your friends share with friends.",
@@ -2309,6 +2423,22 @@
       "download_error": "Could not download this media file. Please try again.",
       "permission_denied": "Photos and media permission is required to save files to your device.",
       "open_settings": "Open settings"
+    },
+    "edit_modal": {
+      "title": "Edit moment",
+      "caption_label": "Caption",
+      "caption_placeholder": "Write something about this moment...",
+      "attachments_label": "Current photos & videos ({{count}})",
+      "add_media_btn": "Add photos/videos",
+      "add_photos_btn": "Add photos",
+      "remove_attachment_confirm_title": "Remove attachment?",
+      "remove_attachment_confirm_msg": "This file will be removed from the post.",
+      "keep_one_content_error": "A post must keep text or at least 1 photo/video.",
+      "save_btn": "Save caption",
+      "uploading_btn": "Uploading...",
+      "attachment_added_toast": "Added media to post",
+      "attachment_removed_toast": "Removed attachment",
+      "upload_uncertain_notice": "Upload connection interrupted. Synced the latest post state from the server."
     }
   },
   "pagination": {
@@ -2430,6 +2560,7 @@
       "expire_now": "Close poll now",
       "fail_next_save": "Fail next save",
       "fail_next_save_on": "The next save will fail"
-    }
+    },
+    "finalized_direct_message": "Meetup time is set. Return to meetup details to review or finalize your chosen place."
   }
 }

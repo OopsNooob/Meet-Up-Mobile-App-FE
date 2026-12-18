@@ -37,6 +37,7 @@ import { useFriends } from '@/hooks/useFriends';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
+import { getChatAttachmentRejectFeedbackKey } from '@/utils/chatAttachmentValidator';
 import {
   chatService,
   formatChatLocationText,
@@ -61,6 +62,7 @@ import {
 } from '@/services/chatMediaService';
 
 const normalizeId = (value?: string | null) => (value ?? '').trim().toLowerCase();
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const MAX_ATTACHMENTS_PER_MESSAGE = 5;
 const PAGE_LIMIT = 50;
@@ -79,6 +81,20 @@ export default function ChatScreen() {
   const meetupDetail = useMeetupStore((s) =>
     Object.values(s.details).find((d) => normalizeId(d.id) === normalizedMeetupId)
   );
+  const meetupSummary = useMeetupStore((s) =>
+    s.meetups.find((m) => normalizeId(m.id) === normalizedMeetupId)
+  );
+  useEffect(() => {
+    if (!meetupDetail && UUID_REGEX.test(meetupId)) {
+      void useMeetupStore.getState().refreshDetail(meetupId);
+    }
+  }, [meetupDetail, meetupId]);
+  const placeSelectionMode =
+    meetupDetail?.placeSelectionMode ?? meetupSummary?.placeSelectionMode;
+  const isDirectMeetup = placeSelectionMode === 'DIRECT';
+  const showRecommendationsBtn =
+    placeSelectionMode === 'RECOMMENDATION' ||
+    (!placeSelectionMode && !UUID_REGEX.test(meetupId));
   const selfLeft = useMeetupMembershipStore((s) =>
     s.selfLeftMeetupIds.some((id) => normalizeId(id) === normalizedMeetupId)
   );
@@ -99,7 +115,11 @@ export default function ChatScreen() {
   );
 
   const pinnedPlace = useMemo(() => {
-    if (normalizeId(storeState.activeMeetupId) !== normalizedMeetupId || !storeState.hasServerData) {
+    if (
+      isDirectMeetup ||
+      normalizeId(storeState.activeMeetupId) !== normalizedMeetupId ||
+      !storeState.hasServerData
+    ) {
       return undefined;
     }
     if (storeState.finalizedCandidateKey) {
@@ -110,6 +130,7 @@ export default function ChatScreen() {
     }
     return places[0];
   }, [
+    isDirectMeetup,
     places,
     storeState.activeMeetupId,
     storeState.hasServerData,
@@ -334,15 +355,23 @@ export default function ChatScreen() {
     });
   };
 
+  const existingTotalBytes = pendingAttachments.reduce((sum, item) => sum + (item.bytes || 0), 0);
+
   const handlePickLibrary = async () => {
     const remaining = MAX_ATTACHMENTS_PER_MESSAGE - pendingAttachments.length;
     if (remaining <= 0) {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
-    const res = await pickChatImagesFromLibrary(remaining);
-    if (res.status === 'picked') appendPickedAttachments(res.items);
-    else if (res.status === 'denied') showFeedback(t('fe2.chat.permission_media_denied'));
+    const res = await pickChatImagesFromLibrary(remaining, existingTotalBytes);
+    if (res.status === 'picked') {
+      appendPickedAttachments(res.items);
+      if (res.rejectedReason) showFeedback(t(getChatAttachmentRejectFeedbackKey(res.rejectedReason)));
+    } else if (res.status === 'rejected') {
+      showFeedback(t(getChatAttachmentRejectFeedbackKey(res.reason)));
+    } else if (res.status === 'denied') {
+      showFeedback(t('fe2.chat.permission_media_denied'));
+    }
   };
 
   const handleTakePhoto = async () => {
@@ -351,8 +380,9 @@ export default function ChatScreen() {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
-    const res = await captureChatPhoto();
+    const res = await captureChatPhoto(existingTotalBytes);
     if (res.status === 'picked') appendPickedAttachments(res.items);
+    else if (res.status === 'rejected') showFeedback(t(getChatAttachmentRejectFeedbackKey(res.reason)));
     else if (res.status === 'denied') showFeedback(t('fe2.chat.permission_media_denied'));
   };
 
@@ -362,8 +392,13 @@ export default function ChatScreen() {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
-    const res = await pickChatDocuments(remaining);
-    if (res.status === 'picked') appendPickedAttachments(res.items);
+    const res = await pickChatDocuments(remaining, existingTotalBytes);
+    if (res.status === 'picked') {
+      appendPickedAttachments(res.items);
+      if (res.rejectedReason) showFeedback(t(getChatAttachmentRejectFeedbackKey(res.rejectedReason)));
+    } else if (res.status === 'rejected') {
+      showFeedback(t(getChatAttachmentRejectFeedbackKey(res.reason)));
+    }
   };
 
   const handleRemovePendingAttachment = (attId: string) => {
@@ -493,15 +528,17 @@ export default function ChatScreen() {
     >
       <Stack.Screen
         options={{
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={handleOpenRecommendations}
-              style={{ padding: 6, marginRight: 2 }}
-              accessibilityLabel={t('fe2.recommendation.screen_title')}
-            >
-              <Sparkles size={20} color={colors.primary} />
-            </TouchableOpacity>
-          ),
+          headerRight: showRecommendationsBtn
+            ? () => (
+                <TouchableOpacity
+                  onPress={handleOpenRecommendations}
+                  style={{ padding: 6, marginRight: 2 }}
+                  accessibilityLabel={t('fe2.recommendation.screen_title')}
+                >
+                  <Sparkles size={20} color={colors.primary} />
+                </TouchableOpacity>
+              )
+            : undefined,
         }}
       />
 

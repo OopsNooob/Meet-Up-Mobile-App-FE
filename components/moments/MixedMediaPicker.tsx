@@ -22,6 +22,7 @@ import {
   inferMomentMimeType,
   resolveLocalFileSizeBytes,
 } from '@/utils/momentMedia';
+import { normalizePickedImage } from '@/utils/uploadImageNormalizer';
 
 export interface MixedMediaPickerProps {
   items: MomentMediaItem[];
@@ -35,25 +36,35 @@ export interface MixedMediaPickerProps {
   onClearValidationError: () => void;
 }
 
-async function mapPickedAssetsToMomentItems(
+export async function mapPickedAssetsToMomentItems(
   assets: ImagePicker.ImagePickerAsset[]
 ): Promise<MomentMediaItem[]> {
   const stamp = Date.now();
   return Promise.all(
     assets.map(async (asset, idx) => {
-      const mimeType = inferMomentMimeType(
+      const inferredMime = inferMomentMimeType(
         asset.mimeType,
         asset.fileName,
         asset.uri,
         asset.type === 'video' ? 'video' : 'image'
       );
-      const kind = inferMomentKind(asset.type, mimeType);
+      const kind = inferMomentKind(asset.type, inferredMime);
       const durationSec = kind === 'video' ? durationMsToSeconds(asset.duration) : undefined;
       const sizeBytes = await resolveLocalFileSizeBytes(asset.uri, asset.fileSize, kind);
-      const ext = getDefaultExtensionForMime(mimeType, kind);
-      const fileName =
+      let mimeType = inferredMime;
+      let fileName =
         asset.fileName?.trim() ||
-        `${kind === 'video' ? 'video' : 'photo'}_${stamp}_${idx}${ext}`;
+        `${kind === 'video' ? 'video' : 'photo'}_${stamp}_${idx}${getDefaultExtensionForMime(mimeType, kind)}`;
+      if (kind === 'image') {
+        const normalized = await normalizePickedImage({
+          uri: asset.uri,
+          fileName,
+          mimeType: inferredMime,
+          fallbackPrefix: `photo_${stamp}_${idx}`,
+        });
+        mimeType = normalized.mimeType;
+        fileName = normalized.fileName;
+      }
 
       return {
         id: `picked_${stamp}_${idx}`,
@@ -123,7 +134,7 @@ export function MixedMediaPicker({
         mediaTypes: videoEnabled ? ['images', 'videos'] : ['images'],
         allowsMultipleSelection: true,
         selectionLimit: remainingSlots,
-        quality: 0.85,
+        quality: 1,
         ...(Platform.OS === 'android' ? { legacy: true } : {}),
         ...(videoEnabled ? { videoMaxDuration: maxVideoSec } : {}),
       });

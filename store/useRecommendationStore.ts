@@ -1,10 +1,13 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import i18n from '@/locales/i18n';
 import type { ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
+import { computeOpenNowFromWeekdayDescriptions } from '@/utils/openingHours';
 import { recommendationService } from '@/services/recommendationService';
 import { meetupSchedulingService } from '@/services/meetupSchedulingService';
 import { locationService } from '@/services/locationService';
+import { isGooglePlaceIdFormat, placeSearchService } from '@/services/placeSearchService';
 import type {
   AiExplanationItem,
   CandidateSearchResponse,
@@ -62,7 +65,42 @@ function normalizeLegacyCategories(
 
 type CandidateSearchItem = CandidateSearchResponse['candidates'][number];
 
+const IMPRESSION_STORAGE_KEY = '@meetup_sent_impressions_v1';
+const MAX_STORED_IMPRESSIONS = 500;
+
 let placeDetailsInFlight: { runId: string; promise: Promise<boolean> } | null = null;
+const directoryHydrationAttemptedKeys = new Set<string>();
+const inFlightImpressionKeys = new Set<string>();
+let storedImpressionKeys: string[] | null = null;
+let hydratedImpressionKeysPromise: Promise<string[]> | null = null;
+
+async function ensureHydratedImpressionKeys(): Promise<string[]> {
+  if (storedImpressionKeys !== null) return storedImpressionKeys;
+  if (!hydratedImpressionKeysPromise) {
+    hydratedImpressionKeysPromise = AsyncStorage.getItem(IMPRESSION_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return [] as string[];
+        const parsed = JSON.parse(raw) as unknown;
+        return Array.isArray(parsed)
+          ? parsed.filter((x): x is string => typeof x === 'string')
+          : [];
+      })
+      .catch(() => [] as string[])
+      .then((list) => {
+        storedImpressionKeys = list.slice(-MAX_STORED_IMPRESSIONS);
+        return storedImpressionKeys;
+      });
+  }
+  return hydratedImpressionKeysPromise;
+}
+
+function persistSentImpressionKey(dedupKey: string): void {
+  const base = storedImpressionKeys ?? [];
+  if (base.includes(dedupKey)) return;
+  const next = [...base, dedupKey].slice(-MAX_STORED_IMPRESSIONS);
+  storedImpressionKeys = next;
+  void AsyncStorage.setItem(IMPRESSION_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+}
 
 function isSelfParticipant(
   id: string,
@@ -1551,6 +1589,9 @@ interface RecommendationState {
     explicitRunId?: string,
     force?: boolean
   ) => Promise<boolean>;
+  hydrateMissingPlaceDetailsFromDirectory: (
+    places?: RecommendationPlaceItem[]
+  ) => Promise<void>;
 
   // Scenario Toggles (QoL Demo Tools)
   toggleStaleContextScenario: () => void;
@@ -2484,7 +2525,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               filters: {
                 categories: normalizeLegacyCategories(
                   state.selectedLegacyCategories,
-                  meetup.placeType
+                  meetup.placeType ?? undefined
                 ),
                 openingFilter: state.openingFilter,
                 weatherPolicy: requestedWeatherPolicy,
@@ -2853,21 +2894,54 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   ) => {
     const state = get();
     if (!UUID_REGEX.test(state.runId)) return;
-    const dedupKey = `${state.runId}:${canonicalCandidateKey}`;
-    if (state.impressedCandidateKeys.includes(dedupKey)) return;
+    const targetRunId = state.runId;
+    const dedupKey = `${targetRunId}:${canonicalCandidateKey}`;
+    if (
+      state.impressedCandidateKeys.includes(dedupKey) ||
+      inFlightImpressionKeys.has(dedupKey)
+    ) {
+      return;
+    }
 
-    set({
-      impressedCandidateKeys: [...state.impressedCandidateKeys, dedupKey],
-    });
+    inFlightImpressionKeys.add(dedupKey);
+    let recordedOnServer = false;
     try {
-      await recommendationService.recordImpression(meetupId, state.runId, {
+      const persisted = await ensureHydratedImpressionKeys();
+      if (persisted.includes(dedupKey)) {
+        recordedOnServer = true;
+        const curr = get().impressedCandidateKeys;
+        if (!curr.includes(dedupKey)) {
+          set({ impressedCandidateKeys: [...curr, dedupKey] });
+        }
+        return;
+      }
+
+      const curr = get().impressedCandidateKeys;
+      if (!curr.includes(dedupKey)) {
+        set({ impressedCandidateKeys: [...curr, dedupKey] });
+      }
+
+      await recommendationService.recordImpression(meetupId, targetRunId, {
         eventId: generateUuidV4(),
         canonicalCandidateKey,
         rank,
         shownAt: new Date().toISOString(),
       });
-    } catch {
-      // Impressions are best-effort telemetry; do not disrupt UX
+      recordedOnServer = true;
+      persistSentImpressionKey(dedupKey);
+    } catch (err) {
+      const normalized = normalizeApiError(err);
+      // Persist dedup on server 409/500 conflicts (BUG-027) so retries never hammer duplicate inserts.
+      if (normalized.status !== undefined) {
+        recordedOnServer = true;
+        persistSentImpressionKey(dedupKey);
+      } else {
+        set((curr) => ({
+          impressedCandidateKeys: curr.impressedCandidateKeys.filter((k) => k !== dedupKey),
+        }));
+      }
+    } finally {
+      inFlightImpressionKeys.delete(dedupKey);
     }
   },
 
@@ -2987,10 +3061,15 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         if (get().runId !== targetRunId) {
           return false;
         }
-        const map: Record<string, RecommendationPlaceDetail> = {};
+        const currDetails =
+          get().placeDetailsRunId === targetRunId ? get().placeDetailsByCandidateKey : {};
+        const map: Record<string, RecommendationPlaceDetail> = { ...currDetails };
         for (const item of res.items) {
           if (item.details) {
-            map[item.canonicalCandidateKey] = item.details;
+            const existing = map[item.canonicalCandidateKey];
+            map[item.canonicalCandidateKey] = existing
+              ? { ...existing, ...item.details }
+              : item.details;
           }
         }
         set({
@@ -3029,6 +3108,101 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         placeDetailsInFlight = null;
       }
     }
+  },
+
+  hydrateMissingPlaceDetailsFromDirectory: async (explicitPlaces) => {
+    const state = get();
+    if (!state.hasServerData || !UUID_REGEX.test(state.runId)) return;
+    const targetRunId = state.runId;
+    const sourcePlaces = explicitPlaces ?? state.basePlaces;
+    if (sourcePlaces.length === 0) return;
+
+    const currentMap =
+      state.placeDetailsRunId === targetRunId ? state.placeDetailsByCandidateKey : {};
+    const pending = sourcePlaces.filter((place) => {
+      const existing = currentMap[place.canonicalCandidateKey];
+      const missingAddress = !place.address?.trim() && !existing?.formattedAddress?.trim();
+      const hasKnownOpenNow =
+        typeof place.opening.openNow === 'boolean' ||
+        typeof existing?.openNow === 'boolean';
+      const missingOpenNow = !hasKnownOpenNow;
+      if (!missingAddress && !missingOpenNow) return false;
+      if (!isGooglePlaceIdFormat(place.providerPlaceId)) return false;
+      return !directoryHydrationAttemptedKeys.has(
+        `${targetRunId}:${place.canonicalCandidateKey}`
+      );
+    });
+
+    if (pending.length === 0) return;
+    for (const p of pending) {
+      directoryHydrationAttemptedKeys.add(`${targetRunId}:${p.canonicalCandidateKey}`);
+    }
+
+    const BATCH_SIZE = 3;
+    const updates: Record<string, RecommendationPlaceDetail> = {};
+
+    for (let i = 0; i < pending.length; i += BATCH_SIZE) {
+      const chunk = pending.slice(i, i + BATCH_SIZE);
+      const settled = await Promise.allSettled(
+        chunk.map((p) => placeSearchService.getPlaceDetails(p.providerPlaceId))
+      );
+      if (get().runId !== targetRunId) return;
+
+      settled.forEach((outcome, idx) => {
+        if (outcome.status !== 'fulfilled') return;
+        const details = outcome.value;
+        const candidate = chunk[idx];
+        const prevMap =
+          get().placeDetailsRunId === targetRunId ? get().placeDetailsByCandidateKey : {};
+        const prevDetail = prevMap[candidate.canonicalCandidateKey];
+        const weekdayDescriptions = details.regularOpeningHours?.weekdayDescriptions;
+        const computedOpenNow = computeOpenNowFromWeekdayDescriptions(weekdayDescriptions);
+
+        updates[candidate.canonicalCandidateKey] = {
+          ...(prevDetail ?? {}),
+          providerPlaceId: candidate.providerPlaceId,
+          name: prevDetail?.name ?? details.displayName ?? candidate.name,
+          categories:
+            prevDetail?.categories && prevDetail.categories.length > 0
+              ? prevDetail.categories
+              : candidate.categories,
+          latitude:
+            prevDetail?.latitude ?? details.location?.latitude ?? candidate.lat,
+          longitude:
+            prevDetail?.longitude ?? details.location?.longitude ?? candidate.lng,
+          formattedAddress:
+            details.formattedAddress || prevDetail?.formattedAddress || candidate.address,
+          googleMapsUri: details.googleMapsUri ?? prevDetail?.googleMapsUri,
+          rating: typeof details.rating === 'number' ? details.rating : prevDetail?.rating,
+          userRatingCount:
+            typeof details.userRatingCount === 'number'
+              ? details.userRatingCount
+              : prevDetail?.userRatingCount,
+          ...(weekdayDescriptions && weekdayDescriptions.length > 0
+            ? { weekdayDescriptions }
+            : {}),
+          ...(details.attributions && details.attributions.length > 0
+            ? { attributions: details.attributions }
+            : {}),
+          openNow:
+            typeof prevDetail?.openNow === 'boolean' ? prevDetail.openNow : computedOpenNow,
+        };
+      });
+    }
+
+    if (get().runId !== targetRunId || Object.keys(updates).length === 0) return;
+    set((curr) => {
+      if (curr.runId !== targetRunId) return curr;
+      const baseMap =
+        curr.placeDetailsRunId === targetRunId ? curr.placeDetailsByCandidateKey : {};
+      return {
+        placeDetailsRunId: targetRunId,
+        placeDetailsByCandidateKey: {
+          ...baseMap,
+          ...updates,
+        },
+      };
+    });
   },
 
   setOpeningFilter: (openingFilter) => set({ openingFilter }),
@@ -3299,6 +3473,7 @@ export function selectComputedRecommendations(state: RecommendationState): {
     viewerFeature: ViewerFeature;
   })[];
   runWarnings: RecommendationWarningCode[];
+  openNowDataUnavailable: boolean;
 } {
   const {
     basePlaces,
@@ -3440,11 +3615,14 @@ export function selectComputedRecommendations(state: RecommendationState): {
       memberUtility: adjustedMemberUtility,
     };
 
+    const liveResolvedOpenNow =
+      typeof live?.openNow === 'boolean' ? live.openNow : place.opening.openNow;
+
     return {
       ...place,
       ...(live
         ? {
-            address: live.formattedAddress ?? place.address,
+            address: live.formattedAddress || place.address,
             categories:
               live.categories.length > 0 ? live.categories : place.categories,
             rating: typeof live.rating === 'number' ? live.rating : place.rating,
@@ -3465,7 +3643,16 @@ export function selectComputedRecommendations(state: RecommendationState): {
             ...(live.websiteUri ? { websiteUri: live.websiteUri } : {}),
             ...(live.googleMapsUri ? { googleMapsUri: live.googleMapsUri } : {}),
             ...(mergedOpeningHours ? { liveOpeningHours: mergedOpeningHours } : {}),
+            ...(live.weekdayDescriptions && live.weekdayDescriptions.length > 0
+              ? { weekdayDescriptions: live.weekdayDescriptions }
+              : {}),
+            ...(live.attributions && live.attributions.length > 0
+              ? { attributions: live.attributions }
+              : {}),
           }
+        : {}),
+      ...(liveResolvedOpenNow !== place.opening.openNow
+        ? { opening: { ...place.opening, openNow: liveResolvedOpenNow } }
         : {}),
       avgEtaSeconds,
       maxEtaSeconds,
@@ -3508,7 +3695,13 @@ export function selectComputedRecommendations(state: RecommendationState): {
     return a.rank - b.rank;
   });
 
-  return { places: sorted, runWarnings };
+  const openNowDataUnavailable =
+    openingFilter === 'OPEN_AT_REQUEST_TIME' &&
+    filtered.length === 0 &&
+    adjusted.length > 0 &&
+    adjusted.every((place) => place.opening.openNow === null);
+
+  return { places: sorted, runWarnings, openNowDataUnavailable };
 }
 
 /**
@@ -3519,5 +3712,10 @@ export function selectComputedRecommendations(state: RecommendationState): {
 const INITIAL_RECOMMENDATION_STATE = useRecommendationStore.getState();
 onLogout(() => {
   placeDetailsInFlight = null;
+  directoryHydrationAttemptedKeys.clear();
+  inFlightImpressionKeys.clear();
+  storedImpressionKeys = [];
+  hydratedImpressionKeysPromise = null;
+  void AsyncStorage.removeItem(IMPRESSION_STORAGE_KEY).catch(() => {});
   useRecommendationStore.setState(INITIAL_RECOMMENDATION_STATE, true);
 });

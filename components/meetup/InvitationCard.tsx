@@ -34,7 +34,15 @@ export function InvitationCard({ meetup, organizerName, onPress, onAccepted }: I
         ? t('time_poll.phase.voting')
         : formatMeetupDateTime(meetup.scheduledAt, locale),
     },
-    { icon: MapPin, text: t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType }) },
+    {
+      icon: MapPin,
+      text:
+        meetup.placeSelectionMode === 'DIRECT'
+          ? meetup.selectedPlace?.name || t('meetup.detail.place_mode_direct_badge')
+          : meetup.placeType
+            ? t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })
+            : t('meetup.detail.place_mode_direct_badge'),
+    },
     { icon: Users, text: t('meetup.invitation.member_count', { count: memberCount, accepted: acceptedCount }) },
   ];
 

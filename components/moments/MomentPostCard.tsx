@@ -14,6 +14,8 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Film,
   Globe2,
   Heart,
@@ -21,6 +23,7 @@ import {
   Lock,
   MessageCircle,
   MoreHorizontal,
+  Pencil,
   RefreshCw,
   Share2,
   Sparkles,
@@ -50,6 +53,10 @@ export interface MomentPostCardProps {
   onShare?: (post: MomentPost) => void;
   /** FE-34: chỉ truyền khi người xem là tác giả → hiện menu Xóa bài */
   onDelete?: (post: MomentPost) => void;
+  /** PR #23: chỉ truyền khi người xem là tác giả (server mode) → sửa nội dung / media */
+  onEdit?: (post: MomentPost) => void;
+  /** PR #23: chỉ truyền khi người xem là tác giả (server mode) → ẩn / hiện lại bài */
+  onToggleStatus?: (post: MomentPost) => void;
   /** FE-35: chỉ truyền khi người xem là tác giả → đổi quyền xem (Thành viên / Bạn bè) */
   onToggleAudience?: (post: MomentPost) => void;
   /** Phase 9.7–9.9: resolve signed 5-minute Cloudinary media URL for server attachments */
@@ -163,6 +170,8 @@ export function MomentPostCard({
   onPressComments,
   onShare,
   onDelete,
+  onEdit,
+  onToggleStatus,
   onToggleAudience,
   onResolveMediaUrl,
 }: MomentPostCardProps) {
@@ -208,6 +217,13 @@ export function MomentPostCard({
           </View>
         </View>
 
+        {post.status === 'hidden' && (
+          <Badge
+            tone="warning"
+            icon={EyeOff}
+            label={t('moments.post.hidden_badge')}
+          />
+        )}
         <Badge
           tone={post.visibility === 'meetup_and_friends' ? 'info' : 'neutral'}
           icon={post.visibility === 'meetup_and_friends' ? Globe2 : Lock}
@@ -217,7 +233,7 @@ export function MomentPostCard({
               : t('moments.visibility.meetup_only_short')
           }
         />
-        {(onDelete || onToggleAudience) && (
+        {(onDelete || onEdit || onToggleStatus || onToggleAudience) && (
           <TouchableOpacity
             onPress={() => setMenuOpen((v) => !v)}
             hitSlop={10}
@@ -232,8 +248,49 @@ export function MomentPostCard({
         )}
       </View>
 
-      {menuOpen && (onDelete || onToggleAudience) && (
+      {menuOpen && (onDelete || onEdit || onToggleStatus || onToggleAudience) && (
         <View style={[styles.menu, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
+          {onEdit && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                onEdit(post);
+              }}
+              accessibilityRole="button"
+              testID={`moment-edit-${post.id}`}
+            >
+              <Pencil size={16} color={colors.text} />
+              <Text style={[styles.menuText, { color: colors.text }]}>
+                {t('moments.post.edit')}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onToggleStatus && (
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                onToggleStatus(post);
+              }}
+              accessibilityRole="button"
+              testID={`moment-toggle-status-${post.id}`}
+            >
+              {post.status === 'hidden' ? (
+                <Eye size={16} color={colors.primary} />
+              ) : (
+                <EyeOff size={16} color={colors.warning} />
+              )}
+              <Text
+                style={[
+                  styles.menuText,
+                  { color: post.status === 'hidden' ? colors.primary : colors.warning },
+                ]}
+              >
+                {post.status === 'hidden' ? t('moments.post.unhide') : t('moments.post.hide')}
+              </Text>
+            </TouchableOpacity>
+          )}
           {onToggleAudience && (
             <TouchableOpacity
               style={styles.menuItem}

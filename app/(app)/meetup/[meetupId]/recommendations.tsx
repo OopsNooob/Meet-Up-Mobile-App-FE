@@ -67,6 +67,8 @@ import { radius } from '@/theme';
 import { getApiErrorText } from '@/utils/apiError';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
+import { useLocationStore } from '@/store/useLocationStore';
+import { usePrivacyStore } from '@/store/usePrivacyStore';
 import {
   deriveScheduleLifecycleState,
   useSchedulingStore,
@@ -197,6 +199,7 @@ export default function RecommendationScreen() {
     startNewCollectionOnServer,
     pollActiveRun,
     loadPlaceDetailsForRun,
+    hydrateMissingPlaceDetailsFromDirectory,
     rerunForUpdatedContext,
     sendImpressionToServer,
     resetAllFiltersAndScenarios,
@@ -222,7 +225,7 @@ export default function RecommendationScreen() {
     setParticipantNames(participantNamesMap, user?.id);
   }, [participantNamesMap, setParticipantNames, user?.id]);
 
-  const { places: processedPlaces, runWarnings } = useMemo(
+  const { places: processedPlaces, runWarnings, openNowDataUnavailable } = useMemo(
     () => selectComputedRecommendations(storeState),
     [storeState]
   );
@@ -703,6 +706,16 @@ export default function RecommendationScreen() {
         meetupId,
         async () => {
           if (hasServerData) {
+            if (
+              usePrivacyStore.getState().isEffectiveSharingActive() &&
+              useLocationStore.getState().permission === 'granted'
+            ) {
+              useMeetupMembershipStore.getState().markMeetupSharingActive(meetupId);
+              await useLocationStore
+                .getState()
+                .publishSingleSample({ forceMeetupId: meetupId, force: true })
+                .catch(() => null);
+            }
             const targetMode =
               explicitMode ??
               (effectiveLifecycleState === 'time_set_no_run' &&
@@ -945,6 +958,28 @@ export default function RecommendationScreen() {
     paginatedPlaces,
     recordImpressionIfNeeded,
     sendImpressionToServer,
+  ]);
+
+  // Hydrate missing addresses / openNow via GET /places/:placeId (PR #23, BUG-018/019) for organizer and members
+  useEffect(() => {
+    if (
+      !isLoading &&
+      !isApiLoading &&
+      hasServerData &&
+      runStatus === 'COMPLETED' &&
+      storeState.basePlaces.length > 0
+    ) {
+      void hydrateMissingPlaceDetailsFromDirectory(storeState.basePlaces);
+    }
+  }, [
+    isLoading,
+    isApiLoading,
+    hasServerData,
+    runStatus,
+    runId,
+    openingFilter,
+    storeState.basePlaces,
+    hydrateMissingPlaceDetailsFromDirectory,
   ]);
 
   // Fetch live Google Places details once per run view after ranked results render (in-memory only)
@@ -1352,6 +1387,31 @@ export default function RecommendationScreen() {
     </>
   );
 
+  const acceptedMemberCount = useMemo(
+    () => (activeMeetupDetail?.participants ?? []).filter((p) => p.status === 'accepted').length,
+    [activeMeetupDetail?.participants]
+  );
+  const notReadyReason: 'members' | 'locations' | null = useMemo(() => {
+    if (!hasServerData || effectiveLifecycleState !== 'time_set_no_run') return null;
+    if (acceptedMemberCount < 2) return 'members';
+    if (
+      apiError?.serverCode === 'RECOMMENDATION_INSUFFICIENT_LOCATIONS' ||
+      apiError?.serverCode === 'INSUFFICIENT_VALID_MEMBERS' ||
+      (hasCompletedInitialLoad && !isApiLoading && includedMemberCount < 2)
+    ) {
+      return 'locations';
+    }
+    return null;
+  }, [
+    hasServerData,
+    effectiveLifecycleState,
+    acceptedMemberCount,
+    includedMemberCount,
+    hasCompletedInitialLoad,
+    isApiLoading,
+    apiError?.serverCode,
+  ]);
+
   const listHeaderContent = (
     <View>
       {/* Separated Appointment Schedule Block + Travel Mode */}
@@ -1360,6 +1420,9 @@ export default function RecommendationScreen() {
         lifecycleState={effectiveLifecycleState}
         isOrganizer={effectiveIsOrganizer}
         showPrototypeTools={!isRealMeetup && !hasServerData}
+        isScheduleOverdue={isScheduleOverdue}
+        notReadyReason={notReadyReason}
+        acceptedMemberCount={acceptedMemberCount}
         preferenceStatusKind={hasServerData ? preferenceStatusKind : undefined}
         preferenceDeadlineAt={hasServerData ? preferenceDeadlineAt : undefined}
         preferenceClosedAt={hasServerData ? preferenceClosedAt : undefined}
@@ -1392,7 +1455,7 @@ export default function RecommendationScreen() {
             tone={
               preferenceStatusKind === 'closed_early'
                 ? 'success'
-                : preferenceStatusKind === 'collecting'
+                : preferenceStatusKind === 'collecting' || preferenceStatusKind === 'legacy'
                   ? 'primary'
                   : 'warning'
             }
@@ -1851,6 +1914,30 @@ export default function RecommendationScreen() {
                   message={apiErrorText?.description}
                   onRetry={handleRetryLoad}
                 />
+              </View>
+            ) : openNowDataUnavailable ? (
+              <View style={[styles.paddedSection, { gap: 10 }]}>
+                <InlineAlert
+                  tone="info"
+                  icon={Info}
+                  title={t('fe2.recommendation.open_now_unavailable_title')}
+                  message={t('fe2.recommendation.open_now_unavailable_desc')}
+                />
+                {effectiveIsOrganizer && !isMeetupClosed && finalizedCandidateKey === null && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={RefreshCw}
+                    label={t('fe2.recommendation.open_now_rerun_cta')}
+                    loading={currentSchedule.isUpdatingRecommendations}
+                    disabled={currentSchedule.isUpdatingRecommendations || isScheduleOverdue}
+                    onPress={() =>
+                      void handleUpdateRecommendations(
+                        preferenceCollectionStatus === 'LOCKED' ? 'refresh' : 'find'
+                      )
+                    }
+                  />
+                )}
               </View>
             ) : (
               <View style={styles.emptyState}>

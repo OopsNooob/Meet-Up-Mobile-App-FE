@@ -6,19 +6,22 @@ import { API_BASE_URL, apiClient } from '@/services/apiClient';
 import { useAuthStore } from '@/store/useAuthStore';
 import type {
   CreateMomentRequest,
+  DeletedMomentCommentResponse,
   DeletedResponse,
   MomentAudience,
   MomentCapabilitiesResponse,
+  MomentCommentLikeResponse,
   MomentCommentPageResponse,
   MomentCommentResponse,
   MomentMediaUrlResponse,
   MomentPageParams,
   MomentPageResponse,
   MomentPostResponse,
+  MomentPostStatus,
   ReactNativeUploadFile,
   UUID,
 } from '@/types/api';
-import type { MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
+import type { MomentComment, MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
 import { normalizeApiError } from '@/utils/apiError';
 
 async function call<T>(fn: () => Promise<T>): Promise<T> {
@@ -72,6 +75,30 @@ export function audienceToVisibility(audience: MomentAudience): MomentVisibility
   return audience === 'friends' ? 'meetup_and_friends' : 'meetup_only';
 }
 
+function appendUploadFiles(
+  formData: FormData,
+  files: (ReactNativeUploadFile | File)[]
+): void {
+  files.forEach((file, idx) => {
+    if (typeof File !== 'undefined' && file instanceof File) {
+      formData.append('files', file);
+    } else {
+      const rnFile = file as ReactNativeUploadFile;
+      const mimeType = normalizeMomentMimeType(
+        rnFile.type,
+        rnFile.type?.startsWith('video/') ? 'video' : 'image'
+      );
+      const safeName = ensureMatchingFileName(rnFile.name, mimeType, idx);
+      // Backend FilesInterceptor('files') requires exact field name 'files' in order
+      formData.append('files', {
+        uri: rnFile.uri,
+        name: safeName,
+        type: mimeType,
+      } as unknown as Blob);
+    }
+  });
+}
+
 function buildCreateMomentFormData(payload: CreateMomentRequest): FormData {
   const formData = new FormData();
   formData.append('clientRequestId', payload.clientRequestId);
@@ -85,24 +112,7 @@ function buildCreateMomentFormData(payload: CreateMomentRequest): FormData {
   }
 
   if (payload.files && payload.files.length > 0) {
-    payload.files.forEach((file, idx) => {
-      if (typeof File !== 'undefined' && file instanceof File) {
-        formData.append('files', file);
-      } else {
-        const rnFile = file as ReactNativeUploadFile;
-        const mimeType = normalizeMomentMimeType(
-          rnFile.type,
-          rnFile.type?.startsWith('video/') ? 'video' : 'image'
-        );
-        const safeName = ensureMatchingFileName(rnFile.name, mimeType, idx);
-        // Backend FilesInterceptor('files') requires exact field name 'files' in order
-        formData.append('files', {
-          uri: rnFile.uri,
-          name: safeName,
-          type: mimeType,
-        } as unknown as Blob);
-      }
-    });
+    appendUploadFiles(formData, payload.files);
   }
 
   return formData;
@@ -190,6 +200,70 @@ export const momentsService = {
     });
   },
 
+  /** PATCH /moments/:postId — update caption (empty string allowed when >= 1 attachment exists) */
+  updatePostContent(postId: UUID, content: string): Promise<MomentPostResponse> {
+    return call(async () => {
+      const { data } = await apiClient.patch<MomentPostResponse>(
+        `/moments/${encodeURIComponent(postId)}`,
+        { content: content.trim() }
+      );
+      return data;
+    });
+  },
+
+  /** PUT /moments/:postId/status — toggle published / hidden */
+  changePostStatus(postId: UUID, status: MomentPostStatus): Promise<MomentPostResponse> {
+    return call(async () => {
+      const { data } = await apiClient.put<MomentPostResponse>(
+        `/moments/${encodeURIComponent(postId)}/status`,
+        { status }
+      );
+      return data;
+    });
+  },
+
+  /** POST /moments/:postId/attachments — add photos/videos to an existing post */
+  addPostAttachments(
+    postId: UUID,
+    files: (ReactNativeUploadFile | File)[],
+    options?: { onUploadProgress?: (pct: number) => void }
+  ): Promise<MomentPostResponse> {
+    return call(async () => {
+      const formData = new FormData();
+      appendUploadFiles(formData, files);
+      const { data } = await apiClient.post<MomentPostResponse>(
+        `/moments/${encodeURIComponent(postId)}/attachments`,
+        formData,
+        {
+          timeout: 120_000,
+          headers: {
+            'Content-Type': 'multipart/form-data',
+          },
+          transformRequest: (body) => body,
+          onUploadProgress: (evt) => {
+            if (!options?.onUploadProgress) return;
+            const total = evt.total ?? 0;
+            if (total > 0) {
+              const pct = Math.min(95, Math.max(5, Math.round((evt.loaded / total) * 100)));
+              options.onUploadProgress(pct);
+            }
+          },
+        }
+      );
+      return data;
+    });
+  },
+
+  /** DELETE /moments/:postId/attachments/:attachmentId */
+  deletePostAttachment(postId: UUID, attachmentId: UUID): Promise<MomentPostResponse> {
+    return call(async () => {
+      const { data } = await apiClient.delete<MomentPostResponse>(
+        `/moments/${encodeURIComponent(postId)}/attachments/${encodeURIComponent(attachmentId)}`
+      );
+      return data;
+    });
+  },
+
   /** DELETE /moments/:postId */
   deletePost(postId: UUID): Promise<DeletedResponse> {
     return call(async () => {
@@ -237,6 +311,48 @@ export const momentsService = {
       const { data } = await apiClient.post<MomentCommentResponse>(
         `/moments/${encodeURIComponent(postId)}/comments`,
         { content: content.trim() }
+      );
+      return data;
+    });
+  },
+
+  /** PATCH /moments/comments/:commentId */
+  editComment(commentId: UUID, content: string): Promise<MomentCommentResponse> {
+    return call(async () => {
+      const { data } = await apiClient.patch<MomentCommentResponse>(
+        `/moments/comments/${encodeURIComponent(commentId)}`,
+        { content: content.trim() }
+      );
+      return data;
+    });
+  },
+
+  /** POST /moments/comments/:commentId/replies */
+  replyToComment(commentId: UUID, content: string): Promise<MomentCommentResponse> {
+    return call(async () => {
+      const { data } = await apiClient.post<MomentCommentResponse>(
+        `/moments/comments/${encodeURIComponent(commentId)}/replies`,
+        { content: content.trim() }
+      );
+      return data;
+    });
+  },
+
+  /** PUT /moments/comments/:commentId/like */
+  likeComment(commentId: UUID): Promise<MomentCommentLikeResponse> {
+    return call(async () => {
+      const { data } = await apiClient.put<MomentCommentLikeResponse>(
+        `/moments/comments/${encodeURIComponent(commentId)}/like`
+      );
+      return data;
+    });
+  },
+
+  /** DELETE /moments/comments/:commentId/like */
+  unlikeComment(commentId: UUID): Promise<MomentCommentLikeResponse> {
+    return call(async () => {
+      const { data } = await apiClient.delete<MomentCommentLikeResponse>(
+        `/moments/comments/${encodeURIComponent(commentId)}/like`
       );
       return data;
     });
@@ -299,6 +415,7 @@ export function mapMomentPostResponseToUi(
     authorAvatarUrl: dto.author?.avatarUrl ?? undefined,
     caption: dto.content ?? '',
     visibility: audienceToVisibility(dto.audience),
+    status: dto.status ?? 'published',
     createdAt: dto.createdAt,
     likeCount: dto.likeCount,
     likedByMe: Boolean(dto.likedByMe),
@@ -324,6 +441,38 @@ export function mapMomentPostResponseToUi(
         isServerBacked: true,
       };
     }),
+  };
+}
+
+export function mapMomentCommentDtoToUi(
+  dto: MomentCommentResponse | DeletedMomentCommentResponse
+): MomentComment {
+  if ('isDeleted' in dto && dto.isDeleted) {
+    return {
+      id: dto.id,
+      postId: dto.postId,
+      authorId: '',
+      authorName: '',
+      text: '',
+      createdAt: dto.createdAt,
+      parentCommentId: null,
+      likeCount: 0,
+      likedByMe: false,
+      isDeleted: true,
+    };
+  }
+  return {
+    id: dto.id,
+    postId: dto.postId,
+    authorId: dto.author?.id ?? dto.authorId,
+    authorName: dto.author?.displayName ?? 'MeetUp',
+    authorAvatarUrl: dto.author?.avatarUrl ?? undefined,
+    text: dto.content,
+    createdAt: dto.createdAt,
+    parentCommentId: dto.parentCommentId ?? null,
+    likeCount: dto.likeCount ?? 0,
+    likedByMe: Boolean(dto.likedByMe),
+    isDeleted: false,
   };
 }
 

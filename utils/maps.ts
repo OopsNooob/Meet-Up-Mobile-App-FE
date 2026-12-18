@@ -12,12 +12,16 @@ export interface MapsDestination {
   provider?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  googleMapsUri?: string | null;
 }
 
 const isGooglePlaceId = (d: MapsDestination) =>
   !!d.providerPlaceId && (!d.provider || d.provider.toLowerCase().includes('google')) && !d.providerPlaceId.startsWith('mock');
 
 export function buildDirectionsUrl(destination: MapsDestination): string {
+  if (destination.googleMapsUri && /^https?:\/\//i.test(destination.googleMapsUri.trim())) {
+    return destination.googleMapsUri.trim();
+  }
   const hasCoords = typeof destination.latitude === 'number' && typeof destination.longitude === 'number';
   const params: [string, string][] = [
     ['api', '1'],

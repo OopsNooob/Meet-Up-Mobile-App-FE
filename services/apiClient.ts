@@ -264,8 +264,16 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-apiClient.interceptors.response.use(undefined, async (err: unknown) => {
-  const error = toApiError(err);
+apiClient.interceptors.response.use(
+  (response) => {
+    networkStatus.markOnline();
+    return response;
+  },
+  async (err: unknown) => {
+    if (isAxiosError(err) && err.response) {
+      networkStatus.markOnline();
+    }
+    const error = toApiError(err);
   const config = isAxiosError(err) ? err.config : undefined;
   const handlers = authHandlers;
 

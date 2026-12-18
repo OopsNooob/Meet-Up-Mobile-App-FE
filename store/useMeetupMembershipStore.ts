@@ -15,6 +15,7 @@ interface MeetupMembershipState {
   sharingStoppedBannerDismissed: boolean;
 
   markMeetupSharingActive: (meetupId: string) => void;
+  syncActiveMeetupSharingIds: (meetupIds: string[]) => void;
   recordLinkJoinedMember: (meetupId: string, userId: string) => void;
   recordDirectInvitedMembers: (meetupId: string, userIds: string[]) => void;
   leaveAfterFinalize: (
@@ -65,6 +66,21 @@ export const useMeetupMembershipStore = create<MeetupMembershipState>((set) => (
       return {
         activeMeetupSharingIds: [...state.activeMeetupSharingIds, meetupId],
         sharingStoppedBannerDismissed: false,
+      };
+    }),
+
+  syncActiveMeetupSharingIds: (meetupIds) =>
+    set((state) => {
+      const leftSet = new Set(state.selfLeftMeetupIds);
+      const next = [...new Set(meetupIds.filter((id) => Boolean(id) && !leftSet.has(id)))];
+      if (
+        next.length === state.activeMeetupSharingIds.length &&
+        next.every((id, idx) => state.activeMeetupSharingIds[idx] === id)
+      ) {
+        return state;
+      }
+      return {
+        activeMeetupSharingIds: next,
       };
     }),
 

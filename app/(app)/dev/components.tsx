@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Redirect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { routes } from '@/constants/routes';
 import { Plus, Users } from 'lucide-react-native';
 import {
   AsyncView,
@@ -35,6 +37,11 @@ const DEMO_STATES: Record<string, AsyncState<string[]>> = {
 };
 
 export default function ComponentsGalleryScreen() {
+  if (!__DEV__) return <Redirect href={routes.tabMap} />;
+  return <ComponentsGalleryContent />;
+}
+
+function ComponentsGalleryContent() {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();

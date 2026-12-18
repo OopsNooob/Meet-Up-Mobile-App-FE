@@ -37,6 +37,7 @@ import { useFriends } from '@/hooks/useFriends';
 import { useSocket } from '@/hooks/useSocket';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { getApiErrorText, normalizeApiError } from '@/utils/apiError';
+import { getChatAttachmentRejectFeedbackKey } from '@/utils/chatAttachmentValidator';
 import {
   chatService,
   formatChatLocationText,
@@ -261,6 +262,11 @@ export default function DirectChatScreen() {
     });
   };
 
+  const existingTotalBytes = visiblePendingAttachments.reduce(
+    (sum, item) => sum + (item.bytes || 0),
+    0
+  );
+
   const handlePickLibrary = async () => {
     if (isUnfriended) return;
     const remaining = MAX_ATTACHMENTS_PER_MESSAGE - visiblePendingAttachments.length;
@@ -268,9 +274,15 @@ export default function DirectChatScreen() {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
-    const res = await pickChatImagesFromLibrary(remaining);
-    if (res.status === 'picked') appendPickedAttachments(res.items);
-    else if (res.status === 'denied') showFeedback(t('fe2.chat.permission_media_denied'));
+    const res = await pickChatImagesFromLibrary(remaining, existingTotalBytes);
+    if (res.status === 'picked') {
+      appendPickedAttachments(res.items);
+      if (res.rejectedReason) showFeedback(t(getChatAttachmentRejectFeedbackKey(res.rejectedReason)));
+    } else if (res.status === 'rejected') {
+      showFeedback(t(getChatAttachmentRejectFeedbackKey(res.reason)));
+    } else if (res.status === 'denied') {
+      showFeedback(t('fe2.chat.permission_media_denied'));
+    }
   };
 
   const handleTakePhoto = async () => {
@@ -280,8 +292,9 @@ export default function DirectChatScreen() {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
-    const res = await captureChatPhoto();
+    const res = await captureChatPhoto(existingTotalBytes);
     if (res.status === 'picked') appendPickedAttachments(res.items);
+    else if (res.status === 'rejected') showFeedback(t(getChatAttachmentRejectFeedbackKey(res.reason)));
     else if (res.status === 'denied') showFeedback(t('fe2.chat.permission_media_denied'));
   };
 
@@ -292,8 +305,13 @@ export default function DirectChatScreen() {
       showFeedback(t('fe2.chat.attachment_limit_reached'));
       return;
     }
-    const res = await pickChatDocuments(remaining);
-    if (res.status === 'picked') appendPickedAttachments(res.items);
+    const res = await pickChatDocuments(remaining, existingTotalBytes);
+    if (res.status === 'picked') {
+      appendPickedAttachments(res.items);
+      if (res.rejectedReason) showFeedback(t(getChatAttachmentRejectFeedbackKey(res.rejectedReason)));
+    } else if (res.status === 'rejected') {
+      showFeedback(t(getChatAttachmentRejectFeedbackKey(res.reason)));
+    }
   };
 
   const handleRemovePendingAttachment = (attId: string) => {
