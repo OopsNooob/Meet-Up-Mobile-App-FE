@@ -172,6 +172,10 @@ export default function NearbyScreen() {
               <Switch
                 value={optIn}
                 onValueChange={handleOptInToggle}
+                accessibilityRole="switch"
+                accessibilityLabel={t('fe2.nearby.opt_in_label')}
+                accessibilityHint={t('fe2.nearby.opt_in_sub')}
+                accessibilityState={{ checked: optIn }}
                 trackColor={{ false: colors.border, true: colors.primary }}
               />
             </View>

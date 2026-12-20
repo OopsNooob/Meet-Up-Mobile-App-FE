@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { EventSubscription } from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { router } from 'expo-router';
+import { router, useSegments } from 'expo-router';
 import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { getActiveChatTarget } from '@/utils/chatForegroundTracker';
@@ -335,7 +335,8 @@ function refreshMomentPostFromPush(postId: string | undefined) {
 
 function navigateFromNotification(data: Record<string, unknown>) {
   const type = data?.type as NotifType | undefined;
-  const notificationId = readNonEmptyId(data?.notificationId);
+  const notificationId =
+    readNonEmptyId(data?.notificationId) ?? readNonEmptyId(data?.__responseId);
   if (!type || recordDedupId(seenTappedNotifIds, notificationId)) return;
 
   const meetupId = readNonEmptyId(data?.meetupId);
@@ -409,14 +410,28 @@ let pendingNotificationData: Record<string, unknown> | null = null;
 const pendingNotificationListeners = new Set<() => void>();
 let initialColdStartChecked = false;
 
+type NotificationResponse = import('expo-notifications').NotificationResponse;
+
+/**
+ * Lấy data của push từ response. Android: push FCM do hệ thống hiển thị (app đã tắt hẳn) có thể để
+ * data trong trigger.remoteMessage.data thay vì content.data. Gắn thêm id của request để dedup
+ * khi BE không gửi notificationId (getLastNotificationResponse và listener có thể cùng báo 1 lần chạm).
+ */
+function extractResponseData(response: NotificationResponse): Record<string, unknown> | null {
+  const request = response.notification.request;
+  const contentData = request.content.data as Record<string, unknown> | null | undefined;
+  const trigger = request.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | null;
+  const data =
+    contentData && Object.keys(contentData).length > 0 ? contentData : trigger?.remoteMessage?.data;
+  if (!data) return null;
+  return { ...data, __responseId: request.identifier };
+}
+
 function queueOrNavigateNotification(data: Record<string, unknown>) {
-  const { isHydrated, accessToken } = useAuthStore.getState();
-  if (!isHydrated || !accessToken) {
-    pendingNotificationData = data;
-    pendingNotificationListeners.forEach((listener) => listener());
-    return;
-  }
-  navigateFromNotification(data);
+  // Luôn xếp hàng: usePendingNotification chỉ điều hướng khi đã đăng nhập VÀ cây (app) đã mount.
+  // Mở nguội, router.push chạy cùng lúc Stack.Protected chuyển (auth) → (app) sẽ bị reset về Bản đồ (BUG-037).
+  pendingNotificationData = data;
+  pendingNotificationListeners.forEach((listener) => listener());
 }
 
 /**
@@ -425,6 +440,8 @@ function queueOrNavigateNotification(data: Record<string, unknown>) {
  */
 export function usePendingNotification(isLoggedIn: boolean, isHydrated: boolean) {
   const [queueVersion, setQueueVersion] = useState(0);
+  const segments = useSegments();
+  const inApp = segments[0] === '(app)';
 
   useEffect(() => {
     const listener = () => setQueueVersion((v) => v + 1);
@@ -432,11 +449,17 @@ export function usePendingNotification(isLoggedIn: boolean, isHydrated: boolean)
 
     if (Notifications && !initialColdStartChecked) {
       initialColdStartChecked = true;
-      void Notifications.getLastNotificationResponseAsync().then((lastResponse) => {
-        if (!lastResponse) return;
-        const data = lastResponse.notification.request.content.data as Record<string, unknown>;
-        queueOrNavigateNotification(data);
-      });
+      try {
+        const lastResponse = Notifications.getLastNotificationResponse();
+        if (lastResponse) {
+          // Xóa để lần mở app sau không điều hướng lại theo push cũ
+          Notifications.clearLastNotificationResponse();
+          const data = extractResponseData(lastResponse);
+          if (data) queueOrNavigateNotification(data);
+        }
+      } catch (err) {
+        console.warn('[FCM] Không đọc được push đã chạm lúc mở app:', err);
+      }
     }
 
     return () => {
@@ -445,11 +468,15 @@ export function usePendingNotification(isLoggedIn: boolean, isHydrated: boolean)
   }, []);
 
   useEffect(() => {
-    if (!isHydrated || !isLoggedIn || !pendingNotificationData) return;
-    const queued = pendingNotificationData;
-    pendingNotificationData = null;
-    navigateFromNotification(queued);
-  }, [isHydrated, isLoggedIn, queueVersion]);
+    if (!isHydrated || !isLoggedIn || !inApp || !pendingNotificationData) return;
+    // Đợi 1 nhịp để navigator (app) xử lý xong chuyển nhóm rồi mới push màn đích
+    const timer = setTimeout(() => {
+      const queued = pendingNotificationData;
+      pendingNotificationData = null;
+      if (queued) navigateFromNotification(queued);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isHydrated, isLoggedIn, inApp, queueVersion]);
 }
 
 export function openSimulatedNotificationPayload(data: Record<string, unknown>) {
@@ -675,8 +702,8 @@ export function useFCM() {
 
     // 3. Background / killed state tap
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data as Record<string, unknown>;
-      queueOrNavigateNotification(data);
+      const data = extractResponseData(response);
+      if (data) queueOrNavigateNotification(data);
     });
 
     return () => {
