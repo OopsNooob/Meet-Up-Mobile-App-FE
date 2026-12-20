@@ -853,6 +853,7 @@
       "status_error": "Chưa gửi được — Chạm để thử lại",
       "share_location_btn": "Gửi vị trí",
       "attach_file_btn": "Đính kèm tệp hoặc ảnh",
+      "send_btn": "Gửi tin nhắn",
       "attachment_signed_hint": "Tệp đính kèm bảo mật",
       "attachment_open_notice": "Đang mở tệp {{name}} • Dung lượng {{size}}",
       "attachment_limit_reached": "Mỗi tin nhắn chỉ đính kèm tối đa 5 tệp.",

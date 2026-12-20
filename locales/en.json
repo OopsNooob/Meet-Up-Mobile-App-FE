@@ -853,6 +853,7 @@
       "status_error": "Failed — Tap to retry",
       "share_location_btn": "Share Location",
       "attach_file_btn": "Attach file or photo",
+      "send_btn": "Send message",
       "attachment_signed_hint": "Protected attachment",
       "attachment_open_notice": "Opening {{name}} • Size {{size}}",
       "attachment_limit_reached": "You can attach up to 5 files per message.",
