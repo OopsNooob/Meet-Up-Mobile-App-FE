@@ -427,6 +427,21 @@ function extractResponseData(response: NotificationResponse): Record<string, unk
   return { ...data, __responseId: request.identifier };
 }
 
+/**
+ * Lấy và xóa push đang chờ. Phải là hàm thường ngoài hook: React Compiler (app.json reactCompiler)
+ * coi biến module là bất biến nên trong hook nó thay `queued` bằng `pendingNotificationData`,
+ * khiến lệnh điều hướng sau `pendingNotificationData = null` không bao giờ chạy (BUG-037).
+ */
+function takePendingNotification(): Record<string, unknown> | null {
+  const queued = pendingNotificationData;
+  pendingNotificationData = null;
+  return queued;
+}
+
+function hasPendingNotification(): boolean {
+  return pendingNotificationData !== null;
+}
+
 function queueOrNavigateNotification(data: Record<string, unknown>) {
   // Luôn xếp hàng: chỉ useConsumePendingNotification (gọi trong layout nhóm (app)) mới điều hướng.
   // Mở nguội, Stack.Protected ở root chuyển (auth) → (app) sau khi getMe xong và đặt lại về Bản đồ;
@@ -487,12 +502,11 @@ export function useConsumePendingNotification() {
   }, []);
 
   useEffect(() => {
-    if (!isNavigationReady || !pendingNotificationData) return;
+    if (!isNavigationReady || !hasPendingNotification()) return;
     const sinceMount = Date.now() - mountedAt;
     const delay = Math.max(0, APP_GROUP_SETTLE_MS - sinceMount);
     const timer = setTimeout(() => {
-      const queued = pendingNotificationData;
-      pendingNotificationData = null;
+      const queued = takePendingNotification();
       if (queued) navigateFromNotification(queued);
     }, delay);
     return () => clearTimeout(timer);
