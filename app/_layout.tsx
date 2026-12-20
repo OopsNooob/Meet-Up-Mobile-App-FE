@@ -24,8 +24,8 @@ export default function RootLayout() {
   useFCM();
   // FE-28: link mời mở khi chưa đăng nhập → mở lại màn xem trước sau khi đăng nhập
   usePendingMeetupInvite(isLoggedIn, isHydrated);
-  // FE-13 / FE-32: đợi auth hydrate + đăng nhập trước khi điều hướng deep link từ push
-  usePendingNotification(isLoggedIn, isHydrated);
+  // FE-13 / FE-32: đọc push đã chạm lúc mở nguội; điều hướng ở layout (app) sau khi đăng nhập (BUG-037)
+  usePendingNotification();
 
   useEffect(() => {
     // Đọc phiên đã lưu + xác minh với server; splash che tới khi xong → vào (app) hoặc (auth)

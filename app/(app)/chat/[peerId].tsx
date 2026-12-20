@@ -685,6 +685,8 @@ export default function DirectChatScreen() {
             (!canSend || isUnfriended) && { backgroundColor: colors.border },
           ]}
           onPress={handleSend}
+          accessibilityRole="button"
+          accessibilityLabel={t('fe2.chat.send_btn')}
           disabled={!canSend || isUnfriended}
         >
           <Send size={18} color="#fff" />

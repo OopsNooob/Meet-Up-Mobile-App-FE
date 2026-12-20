@@ -768,6 +768,8 @@ export default function ChatScreen() {
         <TouchableOpacity
           style={[styles.sendBtn, (!canSend || isChatReadOnly) && { backgroundColor: colors.border }]}
           onPress={handleSend}
+          accessibilityRole="button"
+          accessibilityLabel={t('fe2.chat.send_btn')}
           disabled={!canSend || isChatReadOnly}
         >
           <Send size={18} color="#fff" />

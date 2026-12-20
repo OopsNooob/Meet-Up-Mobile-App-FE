@@ -69,7 +69,14 @@ const IMPRESSION_STORAGE_KEY = '@meetup_sent_impressions_v1';
 const MAX_STORED_IMPRESSIONS = 500;
 
 let placeDetailsInFlight: { runId: string; promise: Promise<boolean> } | null = null;
-const directoryHydrationAttemptedKeys = new Set<string>();
+/** Khóa `${runId}:${canonicalCandidateKey}` đang gọi GET /places/:placeId — tránh gọi trùng song song */
+const directoryHydrationInFlightKeys = new Set<string>();
+/**
+ * Kết quả GET /places/:placeId theo `${runId}:${canonicalCandidateKey}` (BUG-018).
+ * placeDetailsByCandidateKey bị xóa ở nhiều luồng của host (làm mới lượt gợi ý, tải lại place-details);
+ * giữ cache riêng để áp lại địa chỉ ngay mà không phải gọi lại API.
+ */
+const directoryDetailsCache = new Map<string, RecommendationPlaceDetail>();
 const inFlightImpressionKeys = new Set<string>();
 let storedImpressionKeys: string[] | null = null;
 let hydratedImpressionKeysPromise: Promise<string[]> | null = null;
@@ -331,7 +338,7 @@ function mapApiResultToPlaceItem(
     providerPlaceId: result.candidate.providerPlaceId,
     rank: result.rank,
     name: result.candidate.name,
-    address: candDetail?.formattedAddress ?? result.candidate.formattedAddress ?? '',
+    address: candDetail?.formattedAddress?.trim() || result.candidate.formattedAddress || '',
     categories:
       candDetail?.categories && candDetail.categories.length > 0
         ? candDetail.categories
@@ -3119,7 +3126,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
 
     const currentMap =
       state.placeDetailsRunId === targetRunId ? state.placeDetailsByCandidateKey : {};
-    const pending = sourcePlaces.filter((place) => {
+    const cacheKeyOf = (key: string) => `${targetRunId}:${key}`;
+    const needsHydration = sourcePlaces.filter((place) => {
       const existing = currentMap[place.canonicalCandidateKey];
       const missingAddress = !place.address?.trim() && !existing?.formattedAddress?.trim();
       const hasKnownOpenNow =
@@ -3127,67 +3135,91 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         typeof existing?.openNow === 'boolean';
       const missingOpenNow = !hasKnownOpenNow;
       if (!missingAddress && !missingOpenNow) return false;
-      if (!isGooglePlaceIdFormat(place.providerPlaceId)) return false;
-      return !directoryHydrationAttemptedKeys.has(
-        `${targetRunId}:${place.canonicalCandidateKey}`
-      );
+      return isGooglePlaceIdFormat(place.providerPlaceId);
     });
+    if (needsHydration.length === 0) return;
 
-    if (pending.length === 0) return;
+    const updates: Record<string, RecommendationPlaceDetail> = {};
+    const mergeDirectoryDetail = (
+      candidateKey: string,
+      fromDirectory: RecommendationPlaceDetail
+    ) => {
+      const prevMap =
+        get().placeDetailsRunId === targetRunId ? get().placeDetailsByCandidateKey : {};
+      const prevDetail = updates[candidateKey] ?? prevMap[candidateKey];
+      updates[candidateKey] = prevDetail
+        ? {
+            ...fromDirectory,
+            ...prevDetail,
+            formattedAddress:
+              prevDetail.formattedAddress?.trim() || fromDirectory.formattedAddress,
+            openNow:
+              typeof prevDetail.openNow === 'boolean' ? prevDetail.openNow : fromDirectory.openNow,
+          }
+        : fromDirectory;
+    };
+
+    // Đã có kết quả từ lần gọi trước (map vừa bị xóa) → áp lại ngay, không gọi API
+    const pending: RecommendationPlaceItem[] = [];
+    for (const place of needsHydration) {
+      const cached = directoryDetailsCache.get(cacheKeyOf(place.canonicalCandidateKey));
+      if (cached) {
+        const existing = currentMap[place.canonicalCandidateKey];
+        const addsSomething =
+          !existing ||
+          (!existing.formattedAddress?.trim() && !!cached.formattedAddress?.trim()) ||
+          (typeof existing.openNow !== 'boolean' && typeof cached.openNow === 'boolean');
+        if (addsSomething) mergeDirectoryDetail(place.canonicalCandidateKey, cached);
+      } else if (!directoryHydrationInFlightKeys.has(cacheKeyOf(place.canonicalCandidateKey))) {
+        pending.push(place);
+      }
+    }
     for (const p of pending) {
-      directoryHydrationAttemptedKeys.add(`${targetRunId}:${p.canonicalCandidateKey}`);
+      directoryHydrationInFlightKeys.add(cacheKeyOf(p.canonicalCandidateKey));
     }
 
     const BATCH_SIZE = 3;
-    const updates: Record<string, RecommendationPlaceDetail> = {};
+    try {
+      for (let i = 0; i < pending.length; i += BATCH_SIZE) {
+        const chunk = pending.slice(i, i + BATCH_SIZE);
+        const settled = await Promise.allSettled(
+          chunk.map((p) => placeSearchService.getPlaceDetails(p.providerPlaceId))
+        );
+        if (get().runId !== targetRunId) return;
 
-    for (let i = 0; i < pending.length; i += BATCH_SIZE) {
-      const chunk = pending.slice(i, i + BATCH_SIZE);
-      const settled = await Promise.allSettled(
-        chunk.map((p) => placeSearchService.getPlaceDetails(p.providerPlaceId))
-      );
-      if (get().runId !== targetRunId) return;
-
-      settled.forEach((outcome, idx) => {
-        if (outcome.status !== 'fulfilled') return;
-        const details = outcome.value;
-        const candidate = chunk[idx];
-        const prevMap =
-          get().placeDetailsRunId === targetRunId ? get().placeDetailsByCandidateKey : {};
-        const prevDetail = prevMap[candidate.canonicalCandidateKey];
-        const weekdayDescriptions = details.regularOpeningHours?.weekdayDescriptions;
-        const computedOpenNow = computeOpenNowFromWeekdayDescriptions(weekdayDescriptions);
-
-        updates[candidate.canonicalCandidateKey] = {
-          ...(prevDetail ?? {}),
-          providerPlaceId: candidate.providerPlaceId,
-          name: prevDetail?.name ?? details.displayName ?? candidate.name,
-          categories:
-            prevDetail?.categories && prevDetail.categories.length > 0
-              ? prevDetail.categories
-              : candidate.categories,
-          latitude:
-            prevDetail?.latitude ?? details.location?.latitude ?? candidate.lat,
-          longitude:
-            prevDetail?.longitude ?? details.location?.longitude ?? candidate.lng,
-          formattedAddress:
-            details.formattedAddress || prevDetail?.formattedAddress || candidate.address,
-          googleMapsUri: details.googleMapsUri ?? prevDetail?.googleMapsUri,
-          rating: typeof details.rating === 'number' ? details.rating : prevDetail?.rating,
-          userRatingCount:
-            typeof details.userRatingCount === 'number'
-              ? details.userRatingCount
-              : prevDetail?.userRatingCount,
-          ...(weekdayDescriptions && weekdayDescriptions.length > 0
-            ? { weekdayDescriptions }
-            : {}),
-          ...(details.attributions && details.attributions.length > 0
-            ? { attributions: details.attributions }
-            : {}),
-          openNow:
-            typeof prevDetail?.openNow === 'boolean' ? prevDetail.openNow : computedOpenNow,
-        };
-      });
+        settled.forEach((outcome, idx) => {
+          if (outcome.status !== 'fulfilled') return;
+          const details = outcome.value;
+          const candidate = chunk[idx];
+          const weekdayDescriptions = details.regularOpeningHours?.weekdayDescriptions;
+          const fromDirectory: RecommendationPlaceDetail = {
+            providerPlaceId: candidate.providerPlaceId,
+            name: details.displayName ?? candidate.name,
+            categories: candidate.categories,
+            latitude: details.location?.latitude ?? candidate.lat,
+            longitude: details.location?.longitude ?? candidate.lng,
+            formattedAddress: details.formattedAddress || candidate.address,
+            googleMapsUri: details.googleMapsUri,
+            rating: typeof details.rating === 'number' ? details.rating : undefined,
+            userRatingCount:
+              typeof details.userRatingCount === 'number' ? details.userRatingCount : undefined,
+            ...(weekdayDescriptions && weekdayDescriptions.length > 0
+              ? { weekdayDescriptions }
+              : {}),
+            ...(details.attributions && details.attributions.length > 0
+              ? { attributions: details.attributions }
+              : {}),
+            openNow: computeOpenNowFromWeekdayDescriptions(weekdayDescriptions),
+          };
+          directoryDetailsCache.set(cacheKeyOf(candidate.canonicalCandidateKey), fromDirectory);
+          mergeDirectoryDetail(candidate.canonicalCandidateKey, fromDirectory);
+        });
+      }
+    } finally {
+      // Lỗi mạng/timeout không khóa vĩnh viễn: lần hiển thị sau sẽ thử lại
+      for (const p of pending) {
+        directoryHydrationInFlightKeys.delete(cacheKeyOf(p.canonicalCandidateKey));
+      }
     }
 
     if (get().runId !== targetRunId || Object.keys(updates).length === 0) return;
@@ -3712,7 +3744,8 @@ export function selectComputedRecommendations(state: RecommendationState): {
 const INITIAL_RECOMMENDATION_STATE = useRecommendationStore.getState();
 onLogout(() => {
   placeDetailsInFlight = null;
-  directoryHydrationAttemptedKeys.clear();
+  directoryHydrationInFlightKeys.clear();
+  directoryDetailsCache.clear();
   inFlightImpressionKeys.clear();
   storedImpressionKeys = [];
   hydratedImpressionKeysPromise = null;

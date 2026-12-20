@@ -979,6 +979,7 @@ export default function RecommendationScreen() {
     runId,
     openingFilter,
     storeState.basePlaces,
+    placeDetailsRunId,
     hydrateMissingPlaceDetailsFromDirectory,
   ]);
 

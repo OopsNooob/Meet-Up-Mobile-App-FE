@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { EventSubscription } from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import { router, useSegments } from 'expo-router';
+import { router, useRootNavigationState } from 'expo-router';
 import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { getActiveChatTarget } from '@/utils/chatForegroundTracker';
@@ -427,56 +427,90 @@ function extractResponseData(response: NotificationResponse): Record<string, unk
   return { ...data, __responseId: request.identifier };
 }
 
+/**
+ * Lấy và xóa push đang chờ. Phải là hàm thường ngoài hook: React Compiler (app.json reactCompiler)
+ * coi biến module là bất biến nên trong hook nó thay `queued` bằng `pendingNotificationData`,
+ * khiến lệnh điều hướng sau `pendingNotificationData = null` không bao giờ chạy (BUG-037).
+ */
+function takePendingNotification(): Record<string, unknown> | null {
+  const queued = pendingNotificationData;
+  pendingNotificationData = null;
+  return queued;
+}
+
+function hasPendingNotification(): boolean {
+  return pendingNotificationData !== null;
+}
+
 function queueOrNavigateNotification(data: Record<string, unknown>) {
-  // Luôn xếp hàng: usePendingNotification chỉ điều hướng khi đã đăng nhập VÀ cây (app) đã mount.
-  // Mở nguội, router.push chạy cùng lúc Stack.Protected chuyển (auth) → (app) sẽ bị reset về Bản đồ (BUG-037).
+  // Luôn xếp hàng: chỉ useConsumePendingNotification (gọi trong layout nhóm (app)) mới điều hướng.
+  // Mở nguội, Stack.Protected ở root chuyển (auth) → (app) sau khi getMe xong và đặt lại về Bản đồ;
+  // router.push gọi từ root trước/cùng lúc đó bị ghi đè (BUG-037).
   pendingNotificationData = data;
   pendingNotificationListeners.forEach((listener) => listener());
 }
 
+/** Đọc push đã chạm lúc mở nguội càng sớm càng tốt (trước khi nhóm (app) mount). */
+function readColdStartNotificationOnce() {
+  if (!Notifications || initialColdStartChecked) return;
+  initialColdStartChecked = true;
+  try {
+    const lastResponse = Notifications.getLastNotificationResponse();
+    if (lastResponse) {
+      // Xóa để lần mở app sau không điều hướng lại theo push cũ
+      Notifications.clearLastNotificationResponse();
+      const data = extractResponseData(lastResponse);
+      if (data) queueOrNavigateNotification(data);
+    }
+  } catch (err) {
+    console.warn('[FCM] Không đọc được push đã chạm lúc mở app:', err);
+  }
+}
+
 /**
- * Cold-start & auth-gated notification navigation dispatcher.
- * Call in RootLayout alongside `usePendingMeetupInvite(isLoggedIn, isHydrated)`.
+ * Gọi ở RootLayout: chỉ đọc push đã chạm lúc mở nguội để xếp hàng.
+ * Việc điều hướng do useConsumePendingNotification trong layout (app) đảm nhận.
  */
-export function usePendingNotification(isLoggedIn: boolean, isHydrated: boolean) {
+export function usePendingNotification() {
+  useEffect(() => {
+    readColdStartNotificationOnce();
+  }, []);
+}
+
+/** Chờ thêm sau khi nhóm (app) vừa mount để navigator xử lý xong chuyển nhóm từ (auth). */
+const APP_GROUP_SETTLE_MS = 400;
+
+/**
+ * Gọi trong app/(app)/_layout.tsx. Layout này chỉ mount khi đã đăng nhập (Stack.Protected),
+ * nên lúc effect chạy navigator đã ở nhóm (app) → push màn đích không bị reset về Bản đồ.
+ * App chạy nền: layout đã mount từ trước → điều hướng ngay.
+ */
+export function useConsumePendingNotification() {
   const [queueVersion, setQueueVersion] = useState(0);
-  const segments = useSegments();
-  const inApp = segments[0] === '(app)';
+  const [mountedAt] = useState(() => Date.now());
+  const rootNavigationState = useRootNavigationState();
+  const isNavigationReady = Boolean(rootNavigationState?.key);
 
   useEffect(() => {
     const listener = () => setQueueVersion((v) => v + 1);
     pendingNotificationListeners.add(listener);
-
-    if (Notifications && !initialColdStartChecked) {
-      initialColdStartChecked = true;
-      try {
-        const lastResponse = Notifications.getLastNotificationResponse();
-        if (lastResponse) {
-          // Xóa để lần mở app sau không điều hướng lại theo push cũ
-          Notifications.clearLastNotificationResponse();
-          const data = extractResponseData(lastResponse);
-          if (data) queueOrNavigateNotification(data);
-        }
-      } catch (err) {
-        console.warn('[FCM] Không đọc được push đã chạm lúc mở app:', err);
-      }
-    }
-
+    // Phòng khi RootLayout chưa kịp đọc; effect bên dưới chạy sau trong cùng lượt nên thấy hàng đợi
+    readColdStartNotificationOnce();
     return () => {
       pendingNotificationListeners.delete(listener);
     };
   }, []);
 
   useEffect(() => {
-    if (!isHydrated || !isLoggedIn || !inApp || !pendingNotificationData) return;
-    // Đợi 1 nhịp để navigator (app) xử lý xong chuyển nhóm rồi mới push màn đích
+    if (!isNavigationReady || !hasPendingNotification()) return;
+    const sinceMount = Date.now() - mountedAt;
+    const delay = Math.max(0, APP_GROUP_SETTLE_MS - sinceMount);
     const timer = setTimeout(() => {
-      const queued = pendingNotificationData;
-      pendingNotificationData = null;
+      const queued = takePendingNotification();
       if (queued) navigateFromNotification(queued);
-    }, 0);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [isHydrated, isLoggedIn, inApp, queueVersion]);
+  }, [isNavigationReady, queueVersion, mountedAt]);
 }
 
 export function openSimulatedNotificationPayload(data: Record<string, unknown>) {
