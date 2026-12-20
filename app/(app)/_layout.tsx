@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ConnectivityBanner } from '@/components/common';
+import { useConsumePendingNotification } from '@/hooks/useFCM';
 import { useForegroundLocationSync } from '@/hooks/useLocation';
 import { useTheme } from '@/hooks/useTheme';
 import { ADMIN_DIRECTORY_API_ENABLED } from '@/services/adminService';
@@ -13,6 +14,8 @@ export default function AppLayout() {
   const { colors } = useTheme();
   const isAdmin = useAuthStore(selectIsAdmin);
   useForegroundLocationSync();
+  // BUG-037: điều hướng theo push đã chạm khi nhóm (app) đã mount (mở nguội không bị reset về Bản đồ)
+  useConsumePendingNotification();
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
