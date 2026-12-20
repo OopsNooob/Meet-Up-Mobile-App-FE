@@ -1,12 +1,23 @@
 import type { TFunction } from 'i18next';
-import { toMeetupError } from '@/services/meetupService';
+import { toMeetupError } from '@/utils/meetupError';
 import type { User } from '@/types/auth';
 import type { Friend, FriendUser } from '@/types/friend';
 import type { Meetup } from '@/types/meetup';
 
+const ERROR_CODE_MAP: Record<string, string> = {
+  place_not_found: 'api_errors.PLACE_NOT_FOUND.description',
+  place_lookup_unavailable: 'api_errors.PLACE_LOOKUP_UNAVAILABLE.description',
+  mode_mismatch: 'api_errors.MEETUP_PLACE_SELECTION_MODE_MISMATCH.description',
+};
+
 export function getMeetupErrorMessage(t: TFunction, err: unknown): string {
   const error = toMeetupError(err);
-  const base = error.meetupCode ? t(`meetup.errors.${error.meetupCode}`) : t(`errors.${error.code}.description`);
+  const directKey = error.meetupCode ? ERROR_CODE_MAP[error.meetupCode] : undefined;
+  const base = directKey
+    ? t(directKey)
+    : error.meetupCode
+      ? t(`meetup.errors.${error.meetupCode}`)
+      : t(`errors.${error.code}.description`);
   return error.partial ? `${t('meetup.errors.partial_saved')} ${base}` : base;
 }
 
@@ -73,7 +84,14 @@ export const formatMeetupTime = (
   });
 };
 
-export function formatRadius(meters: number, locale: string): string {
+export function isDirectMeetup(
+  meetup: Pick<Meetup, 'placeSelectionMode'> | null | undefined,
+): boolean {
+  return meetup?.placeSelectionMode === 'DIRECT';
+}
+
+export function formatRadius(meters: number | null | undefined, locale: string): string {
+  if (typeof meters !== 'number' || !Number.isFinite(meters)) return '';
   if (meters < 1000) return `${meters} m`;
   return `${(meters / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })} km`;
 }

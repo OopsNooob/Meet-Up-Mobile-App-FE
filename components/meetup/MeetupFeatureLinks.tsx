@@ -8,25 +8,32 @@ import { routes } from '@/constants/routes';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, spacing } from '@/theme';
-import type { MeetupStatus } from '@/types/meetup';
+import type { MeetupPlaceSelectionMode, MeetupStatus } from '@/types/meetup';
 import type { Href } from 'expo-router';
 
 export function MeetupFeatureLinks({
   meetupId,
   meetupStatus,
+  placeSelectionMode = 'RECOMMENDATION',
 }: {
   meetupId: string;
   meetupStatus?: MeetupStatus;
+  placeSelectionMode?: MeetupPlaceSelectionMode;
 }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const handleNavigate = useSinglePress((href: Href) => router.push(href), 500);
+  const isDirect = placeSelectionMode === 'DIRECT';
   const canOpenMoments =
     !meetupStatus || meetupStatus === 'selected' || meetupStatus === 'finished';
 
   const links: { label: string; icon: LucideIcon; href: Href }[] = [
-    { label: t('fe2.recommendation.screen_title'), icon: MapPinned, href: routes.meetupRecommendations(meetupId) },
-    { label: t('screens.meetup_vote'), icon: Vote, href: routes.meetupVote(meetupId) },
+    ...(!isDirect
+      ? [
+          { label: t('fe2.recommendation.screen_title'), icon: MapPinned, href: routes.meetupRecommendations(meetupId) },
+          { label: t('screens.meetup_vote'), icon: Vote, href: routes.meetupVote(meetupId) },
+        ]
+      : []),
     { label: t('fe2.chat.screen_title'), icon: MessageCircle, href: routes.meetupChat(meetupId) },
     ...(canOpenMoments
       ? [

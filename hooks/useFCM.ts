@@ -11,13 +11,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { EventSubscription } from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { router } from 'expo-router';
-import type { ApiError } from '@/services/apiClient';
+import { USE_MOCK_API, type ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
 import { getActiveChatTarget } from '@/utils/chatForegroundTracker';
 import { notificationService } from '@/services/notificationService';
-import { onLogout, useAuthStore } from '@/store/useAuthStore';
+import { onBeforeLogout, onLogout, useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
 import { useMeetupMembershipStore } from '@/store/useMeetupMembershipStore';
+import { useMomentsMediaStore } from '@/store/useMomentsMediaStore';
 import {
   registerOsReminderCancelHandler,
   useSchedulingStore,
@@ -28,6 +29,8 @@ import i18n from '@/locales/i18n';
 
 const DEVICE_TOKEN_ID_KEY = '@meetup_push_device_token_id_v1';
 const MAX_SEEN_NOTIFICATIONS = 200;
+const MOMENT_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // Web và Expo Go Android (SDK 53+) không hỗ trợ remote push notification
 export const isNotificationsSupported =
@@ -117,7 +120,9 @@ export type NotifType =
   | 'meetup_reminder'
   | 'meetup_cancelled'
   | 'recommendation_ready'
-  | 'nearby_detected';
+  | 'nearby_detected'
+  | 'moment.comment'
+  | 'moment.comment_reply';
 
 function getMockNotificationCopy(type: NotifType): { title: string; body: string } {
   switch (type) {
@@ -195,6 +200,12 @@ function getMockNotificationCopy(type: NotifType): { title: string; body: string
       return {
         title: i18n.t('fe2.fcm.nearby_detected_title'),
         body: i18n.t('fe2.fcm.nearby_detected_body'),
+      };
+    case 'moment.comment':
+    case 'moment.comment_reply':
+      return {
+        title: i18n.t('moments.comments.title', { count: 1 }),
+        body: i18n.t('moments.comments.placeholder'),
       };
   }
 }
@@ -315,6 +326,13 @@ function readNonEmptyId(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+function refreshMomentPostFromPush(postId: string | undefined) {
+  if (USE_MOCK_API || !postId || !MOMENT_UUID_REGEX.test(postId)) return;
+  const store = useMomentsMediaStore.getState();
+  void store.loadServerPost(postId);
+  void store.loadServerComments(postId);
+}
+
 function navigateFromNotification(data: Record<string, unknown>) {
   const type = data?.type as NotifType | undefined;
   const notificationId = readNonEmptyId(data?.notificationId);
@@ -324,6 +342,8 @@ function navigateFromNotification(data: Record<string, unknown>) {
   const placeId = readNonEmptyId(data?.placeId);
   const peerId = readNonEmptyId(data?.peerId);
   const friendId = readNonEmptyId(data?.friendId);
+  const postId = readNonEmptyId(data?.postId);
+  const commentId = readNonEmptyId(data?.commentId);
   const payloadScheduledAt = readNonEmptyId(data?.scheduledAt);
 
   if (meetupId) {
@@ -341,6 +361,7 @@ function navigateFromNotification(data: Record<string, unknown>) {
     case 'meetup.time_finalized':
     case 'meetup.time_changed':
     case 'meetup.reminder_30m':
+    case 'meetup_reminder':
     case 'meetup_cancelled':
       if (!meetupId) return;
       void useMeetupStore.getState().refreshDetail(meetupId);
@@ -356,7 +377,6 @@ function navigateFromNotification(data: Record<string, unknown>) {
       router.push(routes.meetupDetail(meetupId));
       break;
     case 'chat.meetup_message':
-    case 'meetup_reminder':
       if (!meetupId) return;
       router.push(routes.meetupChat(meetupId));
       break;
@@ -373,6 +393,12 @@ function navigateFromNotification(data: Record<string, unknown>) {
       router.push(
         friendId ? { pathname: routes.settingsNearby, params: { friendId } } : routes.settingsNearby
       );
+      break;
+    case 'moment.comment':
+    case 'moment.comment_reply':
+      if (!postId) return;
+      refreshMomentPostFromPush(postId);
+      router.push(routes.momentPost(postId, commentId));
       break;
     default:
       router.push(routes.tabMeetups);
@@ -434,17 +460,31 @@ let cachedDevicePushToken: string | null = null;
 // Chỉ hiện hộp thoại xin quyền thông báo 1 lần mỗi phiên app (BUG-023)
 let notificationPermissionPrompted = false;
 let cachedDeviceTokenId: string | null = null;
+const LOGOUT_REVOKE_TIMEOUT_MS = 5_000;
+
+async function revokeStoredDeviceTokenForLogout(): Promise<void> {
+  const targetId =
+    cachedDeviceTokenId ??
+    (await AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY).catch(() => null));
+  cachedDeviceTokenId = null;
+  await AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
+  if (!targetId || !useAuthStore.getState().accessToken) return;
+  await notificationService
+    .revokeDeviceToken(targetId, { timeout: LOGOUT_REVOKE_TIMEOUT_MS })
+    .catch(() => undefined);
+}
+
+onBeforeLogout(async (reason) => {
+  if (reason !== 'user') return;
+  await revokeStoredDeviceTokenForLogout();
+});
 
 onLogout(() => {
-  const prevId = cachedDeviceTokenId;
   cachedDeviceTokenId = null;
   pendingNotificationData = null;
   seenForegroundNotifIds.clear();
   seenTappedNotifIds.clear();
   void AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
-  if (prevId) {
-    void notificationService.revokeDeviceToken(prevId).catch(() => {});
-  }
 });
 
 // ──── Hook chính ──────────────────────────────────────────────────────────
@@ -533,6 +573,11 @@ export function useFCM() {
   }, [registeredDeviceId]);
 
   useEffect(() => {
+    if (!token) {
+      setRegisteredDeviceId(null);
+      setRegistrationError(null);
+      return;
+    }
     let active = true;
     AsyncStorage.getItem(DEVICE_TOKEN_ID_KEY)
       .then((storedId) => {
@@ -545,7 +590,7 @@ export function useFCM() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (!Notifications) return;
@@ -609,6 +654,7 @@ export function useFCM() {
 
       const type = data?.type as NotifType | undefined;
       const meetupId = readNonEmptyId(data?.meetupId);
+      const postId = readNonEmptyId(data?.postId);
       const scheduledAt = readNonEmptyId(data?.scheduledAt);
       if (type && meetupId) {
         sanitizeReminderStateIfStale(meetupId, type, scheduledAt);
@@ -621,6 +667,9 @@ export function useFCM() {
         ) {
           void useMeetupStore.getState().refreshDetail(meetupId);
         }
+      }
+      if ((type === 'moment.comment' || type === 'moment.comment_reply') && postId) {
+        refreshMomentPostFromPush(postId);
       }
     });
 

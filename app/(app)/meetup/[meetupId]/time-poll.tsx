@@ -17,7 +17,7 @@ import {
 import { MeetupErrorState } from '@/components/meetup/MeetupErrorState';
 import { TimePollPhaseBadge } from '@/components/meetup/MeetupScheduleSection';
 import { TimeOptionRow } from '@/components/meetup/TimeOptionRow';
-import { getMyMember, isMeetupActive, isMeetupOrganizer } from '@/constants/meetup';
+import { DEFAULT_MEETUP_RADIUS_M, getMyMember, isMeetupActive, isMeetupOrganizer } from '@/constants/meetup';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
 import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { useMeetupTimePoll, useNow } from '@/hooks/useMeetupTimePoll';
@@ -193,7 +193,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
               title: meetup.title,
               scheduledAt: new Date(option.startsAt),
               placeType: meetup.placeType,
-              searchRadiusM: meetup.searchRadiusM,
+              searchRadiusM: meetup.searchRadiusM ?? DEFAULT_MEETUP_RADIUS_M,
               inviteeIds: getActiveInviteeIds(meetup),
             });
             meetupService
@@ -284,7 +284,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
             testID="time-poll-save"
           />
         </View>
-        {isOrganizer && (
+        {isOrganizer && meetup.placeSelectionMode !== 'DIRECT' && (
           <Button
             label={t('time_poll.action.close_early_start')}
             icon={CalendarCheck}
@@ -309,12 +309,21 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         testID="time-poll-finalize"
       />
     ) : active && isOrganizer && phase === 'finalized' ? (
-      <Button
-        label={t('scheduling.actions.find_places')}
-        icon={Search}
-        fullWidth
-        onPress={() => router.push(routes.meetupRecommendations(meetup.id))}
-      />
+      meetup.placeSelectionMode === 'DIRECT' ? (
+        <Button
+          label={t('meetup.edit_locked.back_to_detail')}
+          icon={CalendarCheck}
+          fullWidth
+          onPress={() => router.replace(routes.meetupDetail(meetup.id))}
+        />
+      ) : (
+        <Button
+          label={t('scheduling.actions.find_places')}
+          icon={Search}
+          fullWidth
+          onPress={() => router.push(routes.meetupRecommendations(meetup.id))}
+        />
+      )
     ) : undefined;
 
   return (
@@ -377,7 +386,16 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         />
       )}
       {phase === 'finalized' && (
-        <InlineAlert tone="success" icon={CheckCircle2} title={t('time_poll.finalized_title')} message={t('time_poll.finalized_message')} />
+        <InlineAlert
+          tone="success"
+          icon={CheckCircle2}
+          title={t('time_poll.finalized_title')}
+          message={
+            meetup.placeSelectionMode === 'DIRECT'
+              ? t('time_poll.finalized_direct_message')
+              : t('time_poll.finalized_message')
+          }
+        />
       )}
 
       <View style={styles.list}>

@@ -172,6 +172,8 @@ export interface RecommendationPlaceItem {
   websiteUri?: string;
   googleMapsUri?: string;
   liveOpeningHours?: NormalizedPlaceOpeningHours;
+  weekdayDescriptions?: string[];
+  attributions?: { provider?: string; providerUri?: string }[];
   scaleLabel: ScaleLabel;
   lat: number;
   lng: number;

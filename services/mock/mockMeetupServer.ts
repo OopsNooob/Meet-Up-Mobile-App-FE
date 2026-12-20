@@ -398,7 +398,7 @@ function toRunResponse(run: MockRun, row: Row, viewerId: string): Recommendation
         formattedAddress: place.address,
         latitude: place.lat,
         longitude: place.lng,
-        categories: [row.placeType],
+        categories: row.placeType ? [row.placeType] : [],
       },
       memberEtas: accepted.map((p, i) => ({ participantId: p.userId, etaSeconds: place.eta + i * 120 })),
       viewerFeature: { participantId: viewerId, matchedTags: [], travelUtility: 0.8, preferenceUtility: 0.7, placeQualityUtility: 0.8, memberUtility: 0.77 },
@@ -607,10 +607,10 @@ function handleRecommendationRequest(
   if (sub === 'recommendations' && runId === 'candidates' && method === 'post') {
     const data: CandidateSearchResponse = {
       meetupId: row.id,
-      placeType: row.placeType,
+      placeType: row.placeType ?? 'cafe',
       searchedAround: { latitude: 10.7769, longitude: 106.7009 },
       candidates: MOCK_PLACES.map((p) => ({
-        providerPlaceId: p.providerPlaceId, name: p.name, categories: [row.placeType], latitude: p.lat, longitude: p.lng,
+        providerPlaceId: p.providerPlaceId, name: p.name, categories: [row.placeType ?? 'cafe'], latitude: p.lat, longitude: p.lng,
         formattedAddress: p.address, rating: p.rating, openingHours: { openNow: true },
       })),
     };
@@ -717,7 +717,7 @@ export function handleMeetupRequest(
           Boolean(r.scheduledAt) &&
           r.participants.some((p) => p.userId === me.id && p.status === 'accepted') &&
           (!q || matchesSearchQuery(r.title, q)) &&
-          (placeTypes.length === 0 || placeTypes.includes(r.placeType)),
+          (placeTypes.length === 0 || (Boolean(r.placeType) && placeTypes.includes(r.placeType as string))),
       )
       .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
     const items: MeetupHistoryItemResponse[] = finished.map((r) => {
@@ -753,7 +753,7 @@ export function handleMeetupRequest(
         (r) =>
           (r.organizerId === me.id || isMember(r)) &&
           (!q || matchesSearchQuery(r.title, q)) &&
-          (placeTypes.length === 0 || placeTypes.includes(r.placeType)),
+          (placeTypes.length === 0 || (Boolean(r.placeType) && placeTypes.includes(r.placeType as string))),
       );
       const offset = Number(params.offset ?? 0);
       const limit = Number(params.limit ?? 20);

@@ -45,6 +45,7 @@ import {
   type MomentFilterAuthor,
 } from '@/components/moments/MomentAuthorFilterModal';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
+import { MomentEditModal } from '@/components/moments/MomentEditModal';
 import { MomentMediaViewerModal } from '@/components/moments/MomentMediaViewerModal';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { routes, type MeetupRouteParams } from '@/constants/routes';
@@ -115,6 +116,7 @@ export default function MeetupMomentsMediaScreen() {
   const publishServerDraft = useMomentsMediaStore((s) => s.publishServerDraft);
   const toggleServerLike = useMomentsMediaStore((s) => s.toggleServerLike);
   const changeServerAudience = useMomentsMediaStore((s) => s.changeServerAudience);
+  const changeServerPostStatus = useMomentsMediaStore((s) => s.changeServerPostStatus);
   const setPostVisibility = useMomentsMediaStore((s) => s.setPostVisibility);
   const addDraftAssets = useMomentsMediaStore((s) => s.addDraftAssets);
   const addSampleMixedDraft = useMomentsMediaStore((s) => s.addSampleMixedDraft);
@@ -136,6 +138,7 @@ export default function MeetupMomentsMediaScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [simOpen, setSimOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
+  const [editingPost, setEditingPost] = useState<MomentPost | null>(null);
   const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [viewerTarget, setViewerTarget] = useState<{
@@ -292,6 +295,20 @@ export default function MeetupMomentsMediaScreen() {
     const res = await changeServerAudience(post.id, nextVisibility);
     if (res.ok) {
       toast.show(t('moments.post.audience_updated_toast'), { tone: 'success' });
+    } else if (res.error) {
+      toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+    }
+  }, 450);
+
+  const handleToggleStatus = useSinglePress(async (post: MomentPost) => {
+    if (!isServerMode) return;
+    const nextStatus = post.status === 'hidden' ? 'published' : 'hidden';
+    const res = await changeServerPostStatus(post.id, nextStatus);
+    if (res.ok) {
+      toast.show(
+        t(nextStatus === 'hidden' ? 'moments.post.hidden_toast' : 'moments.post.published_toast'),
+        { tone: 'success' },
+      );
     } else if (res.error) {
       toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
     }
@@ -630,7 +647,9 @@ export default function MeetupMomentsMediaScreen() {
                     : undefined
                 }
                 onDelete={isMine ? setPendingDelete : undefined}
+                onEdit={isMine && isServerMode ? setEditingPost : undefined}
                 onToggleAudience={isMine ? handleToggleAudience : undefined}
+                onToggleStatus={isMine && isServerMode ? handleToggleStatus : undefined}
                 onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
               />
             );
@@ -703,6 +722,11 @@ export default function MeetupMomentsMediaScreen() {
       />
 
       <MomentDeleteDialog post={pendingDelete} onClose={() => setPendingDelete(null)} />
+      <MomentEditModal
+        visible={editingPost !== null}
+        post={editingPost}
+        onClose={() => setEditingPost(null)}
+      />
 
       <MomentAuthorFilterModal
         visible={filterModalOpen}

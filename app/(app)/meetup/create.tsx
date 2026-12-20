@@ -18,6 +18,8 @@ export default function MeetupCreateScreen() {
   const [initialValues] = useState<MeetupFormValues>(() => ({
     title: '',
     scheduledAt: defaultScheduleTime(),
+    placeSelectionMode: 'RECOMMENDATION',
+    selectedPlace: null,
     placeType: null,
     searchRadiusM: DEFAULT_MEETUP_RADIUS_M,
     inviteeIds: [],

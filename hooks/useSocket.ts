@@ -7,6 +7,7 @@
 import { useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '@/services/apiClient';
+import { networkStatus } from '@/services/networkStatus';
 import { onLogout, useAuthStore } from '../store/useAuthStore';
 
 const SOCKET_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
@@ -38,10 +39,13 @@ export type SocketEvent =
   | 'VoteUpdated.v1'
   | 'MeetupFinalized'
   | 'MeetupFinalized.v1'
+  | 'MeetupFinalized.v2'
   | 'meetup:chat-message'
   | 'MeetupChatMessageCreated.v1'
   | 'direct:chat-message'
   | 'DirectChatMessageCreated.v1'
+  | 'moment:comment-created'
+  | 'MomentCommentCreated.v1'
   | 'NearbyDetected.v1';
 
 export type LocationUpdatedPayload = {
@@ -65,6 +69,8 @@ type SocketStatus = 'connected' | 'disconnected';
 
 let globalSocket: Socket | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let networkUnsubscribe: (() => void) | null = null;
+let prevIsOffline: boolean | null = null;
 let currentStatus: SocketStatus = 'disconnected';
 const statusListeners = new Set<() => void>();
 
@@ -130,6 +136,17 @@ function ensureSocketConnected() {
     });
 
     globalSocket = socket;
+    if (!networkUnsubscribe) {
+      prevIsOffline = networkStatus.getSnapshot().isOffline;
+      networkUnsubscribe = networkStatus.subscribe(() => {
+        const nextOffline = networkStatus.getSnapshot().isOffline;
+        const recovered = prevIsOffline === true && nextOffline === false;
+        prevIsOffline = nextOffline;
+        if (recovered && globalSocket && !globalSocket.connected && useAuthStore.getState().accessToken) {
+          globalSocket.connect();
+        }
+      });
+    }
     return;
   }
 
@@ -222,6 +239,11 @@ onLogout(() => disconnectSocket());
 /** Gọi khi logout để ngắt kết nối hoàn toàn */
 export function disconnectSocket() {
   stopHeartbeat();
+  if (networkUnsubscribe) {
+    networkUnsubscribe();
+    networkUnsubscribe = null;
+  }
+  prevIsOffline = null;
   if (globalSocket) {
     globalSocket.removeAllListeners();
     globalSocket.disconnect();

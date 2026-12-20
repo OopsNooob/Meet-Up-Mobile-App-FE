@@ -10,23 +10,26 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { FileX2, Lock, RotateCcw, Send, Trash2 } from 'lucide-react-native';
+import { FileX2, Heart, Lock, Pencil, Reply, RotateCcw, Send, Trash2, X } from 'lucide-react-native';
 import {
   Avatar,
   Button,
   ConfirmDialog,
   EmptyState,
   ErrorState,
+  InlineAlert,
   LoadingState,
   Screen,
   useToast,
 } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
+import { MomentEditModal } from '@/components/moments/MomentEditModal';
 import { MomentMediaViewerModal } from '@/components/moments/MomentMediaViewerModal';
 import { MomentPostCard } from '@/components/moments/MomentPostCard';
 import { routes, type MomentPostRouteParams } from '@/constants/routes';
 import { useSinglePress } from '@/hooks/useSinglePress';
+import { useSocket } from '@/hooks/useSocket';
 import { useTheme } from '@/hooks/useTheme';
 import { USE_MOCK_API } from '@/services/apiClient';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -38,6 +41,7 @@ import {
   useMomentsMediaStore,
 } from '@/store/useMomentsMediaStore';
 import { fontSize, fontWeight, iconSize, radius, spacing } from '@/theme';
+import type { MomentCommentCreatedV1 } from '@/types/api';
 import type { MomentComment, MomentMediaItem, MomentPost, MomentVisibility } from '@/types/moments';
 import { getApiErrorText } from '@/utils/apiError';
 import { formatMeetupDateTime } from '@/utils/meetup';
@@ -52,7 +56,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
  */
 export default function MomentPostScreen() {
   const { t } = useTranslation();
-  const { postId } = useLocalSearchParams<MomentPostRouteParams>();
+  const { postId, commentId } = useLocalSearchParams<MomentPostRouteParams>();
   const isServerMode = !USE_MOCK_API && Boolean(postId && UUID_REGEX.test(postId));
 
   const mockPostsByMeetupId = useMomentsMediaStore((s) => s.postsByMeetupId);
@@ -172,7 +176,7 @@ export default function MomentPostScreen() {
       );
     }
 
-    return <PostDetail post={post} isServerMode />;
+    return <PostDetail post={post} isServerMode highlightCommentId={commentId} />;
   }
 
   if (!post && (mockFeedStatus === 'idle' || mockFeedStatus === 'loading')) {
@@ -210,10 +214,18 @@ export default function MomentPostScreen() {
       </Screen>
     );
   }
-  return <PostDetail post={post} isServerMode={false} />;
+  return <PostDetail post={post} isServerMode={false} highlightCommentId={commentId} />;
 }
 
-function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: boolean }) {
+function PostDetail({
+  post,
+  isServerMode,
+  highlightCommentId,
+}: {
+  post: MomentPost;
+  isServerMode: boolean;
+  highlightCommentId?: string;
+}) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();
@@ -245,9 +257,13 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
   const loadServerComments = useMomentsMediaStore((s) => s.loadServerComments);
   const loadMoreServerComments = useMomentsMediaStore((s) => s.loadMoreServerComments);
   const addServerComment = useMomentsMediaStore((s) => s.addServerComment);
+  const replyToServerComment = useMomentsMediaStore((s) => s.replyToServerComment);
+  const editServerComment = useMomentsMediaStore((s) => s.editServerComment);
+  const toggleServerCommentLike = useMomentsMediaStore((s) => s.toggleServerCommentLike);
   const deleteServerComment = useMomentsMediaStore((s) => s.deleteServerComment);
   const toggleServerLike = useMomentsMediaStore((s) => s.toggleServerLike);
   const changeServerAudience = useMomentsMediaStore((s) => s.changeServerAudience);
+  const changeServerPostStatus = useMomentsMediaStore((s) => s.changeServerPostStatus);
   const resolveAttachmentUrl = useMomentsMediaStore((s) => s.resolveAttachmentUrl);
   const setPostVisibility = useMomentsMediaStore((s) => s.setPostVisibility);
 
@@ -256,9 +272,29 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
   const [isSending, setIsSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [viewerTarget, setViewerTarget] = useState<MomentMediaItem | null>(null);
+  const [editingPost, setEditingPost] = useState<MomentPost | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
   const [pendingDeleteComment, setPendingDeleteComment] = useState<MomentComment | null>(null);
+  const [replyTarget, setReplyTarget] = useState<MomentComment | null>(null);
+  const [editingComment, setEditingComment] = useState<MomentComment | null>(null);
   const store = useMomentsMediaStore.getState;
+  const { status: socketStatus, on, off } = useSocket();
+  const isHidden = isServerMode && post.status === 'hidden';
+
+  useEffect(() => {
+    if (!isServerMode || socketStatus !== 'connected') return;
+    const handleCommentCreated = (payload: MomentCommentCreatedV1) => {
+      if (!payload || payload.postId !== post.id) return;
+      void loadServerComments(post.id);
+      void loadServerPost(post.id);
+    };
+    on<MomentCommentCreatedV1>('moment:comment-created', handleCommentCreated);
+    on<MomentCommentCreatedV1>('MomentCommentCreated.v1', handleCommentCreated);
+    return () => {
+      off('moment:comment-created');
+      off('MomentCommentCreated.v1');
+    };
+  }, [isServerMode, socketStatus, post.id, on, off, loadServerComments, loadServerPost]);
 
   useEffect(() => {
     if (isServerMode) {
@@ -296,12 +332,61 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
     return meetupTitle ? t('moments.newsfeed.context_meetup', { title: meetupTitle }) : undefined;
   }, [isServerMode, post.meetupId, post.authorName, meetupTitle, t]);
 
+  const startReplyComment = (comment: MomentComment) => {
+    if (editingComment) {
+      setEditingComment(null);
+      setText('');
+    }
+    setReplyTarget(comment);
+  };
+
+  const startEditComment = (comment: MomentComment) => {
+    setReplyTarget(null);
+    setEditingComment(comment);
+    setText(comment.text);
+  };
+
+  const cancelComposerMode = () => {
+    if (editingComment) {
+      setEditingComment(null);
+      setText('');
+      return;
+    }
+    if (replyTarget) {
+      setReplyTarget(null);
+    }
+  };
+
   const send = useCallback(
     async (value: string) => {
       const trimmed = value.trim();
-      if (!trimmed || isSending) return;
+      if (!trimmed || isSending || isHidden) return;
       if (isServerMode) {
         setIsSending(true);
+        if (editingComment) {
+          const res = await editServerComment(post.id, editingComment.id, trimmed);
+          setIsSending(false);
+          if (res.ok) {
+            setEditingComment(null);
+            setText('');
+            toast.show(t('moments.comments.updated_toast'), { tone: 'success' });
+          } else if (res.error) {
+            toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+          }
+          return;
+        }
+        if (replyTarget) {
+          const parentId = replyTarget.parentCommentId ?? replyTarget.id;
+          const res = await replyToServerComment(post.id, parentId, trimmed);
+          setIsSending(false);
+          if (res.ok) {
+            setReplyTarget(null);
+            setText('');
+          } else if (res.error) {
+            toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+          }
+          return;
+        }
         const res = await addServerComment(post.id, trimmed);
         setIsSending(false);
         if (res.ok) {
@@ -319,7 +404,32 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
         trimmed
       );
     },
-    [isSending, isServerMode, addServerComment, post, toast, t, user, store]
+    [
+      isSending,
+      isHidden,
+      isServerMode,
+      editingComment,
+      replyTarget,
+      editServerComment,
+      replyToServerComment,
+      addServerComment,
+      post,
+      toast,
+      t,
+      user,
+      store,
+    ]
+  );
+
+  const handleToggleCommentLike = useSinglePress(
+    async (comment: MomentComment) => {
+      if (!isServerMode || comment.isDeleted || Boolean(comment.status) || isHidden) return;
+      const res = await toggleServerCommentLike(post.id, comment.id);
+      if (!res.ok && res.error) {
+        toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+      }
+    },
+    250
   );
 
   const retry = (comment: MomentComment) => {
@@ -354,6 +464,24 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
     }
   }, 450);
 
+  const handleToggleStatus = useSinglePress(async (target: MomentPost) => {
+    if (!isServerMode) return;
+    const nextStatus = target.status === 'hidden' ? 'published' : 'hidden';
+    const res = await changeServerPostStatus(target.id, nextStatus);
+    if (res.ok) {
+      if (nextStatus === 'hidden') {
+        setReplyTarget(null);
+        setEditingComment(null);
+      }
+      toast.show(
+        t(nextStatus === 'hidden' ? 'moments.post.hidden_toast' : 'moments.post.published_toast'),
+        { tone: 'success' }
+      );
+    } else if (res.error) {
+      toast.show(getApiErrorText(t, res.error).description, { tone: 'danger' });
+    }
+  }, 450);
+
   const handleConfirmDeleteComment = async () => {
     if (!pendingDeleteComment) return;
     const res = await deleteServerComment(post.id, pendingDeleteComment.id);
@@ -374,7 +502,40 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
   const isMyPost = Boolean(
     myId && post.authorId && post.authorId.toLowerCase() === myId.toLowerCase()
   );
+  const postId = post.id;
   const comments = isServerMode ? serverComments : mockComments;
+  const commentTree = useMemo(() => {
+    const byId = new Map<string, MomentComment>();
+    for (const c of comments) {
+      byId.set(c.id, c);
+    }
+    const roots: MomentComment[] = [];
+    const repliesByParentId = new Map<string, MomentComment[]>();
+    const syntheticRoots = new Set<string>();
+
+    for (const c of comments) {
+      if (!c.parentCommentId) {
+        roots.push(c);
+        continue;
+      }
+      const list = repliesByParentId.get(c.parentCommentId) ?? [];
+      list.push(c);
+      repliesByParentId.set(c.parentCommentId, list);
+      if (!byId.has(c.parentCommentId) && !syntheticRoots.has(c.parentCommentId)) {
+        syntheticRoots.add(c.parentCommentId);
+        roots.push({
+          id: c.parentCommentId,
+          postId,
+          authorId: '',
+          authorName: '',
+          text: '',
+          createdAt: c.createdAt,
+          isDeleted: true,
+        });
+      }
+    }
+    return { roots, repliesByParentId };
+  }, [comments, postId]);
   const commentsLoading = isServerMode
     ? (serverCommentsStatus === 'idle' || serverCommentsStatus === 'loading') &&
       serverComments.length === 0
@@ -403,41 +564,97 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
         />
       }
       footer={
-        <View style={styles.composer}>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder={t('moments.comments.placeholder')}
-            placeholderTextColor={colors.placeholder}
-            maxLength={COMMENT_MAX_LENGTH}
-            editable={!isSending}
-            accessibilityLabel={t('moments.comments.placeholder')}
+        isHidden ? (
+          <View
             style={[
-              styles.input,
-              { backgroundColor: colors.surfaceAlt, borderColor: colors.border, color: colors.text },
+              styles.hiddenFooter,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
             ]}
-            testID="moment-comment-input"
-          />
-          <TouchableOpacity
-            onPress={() => void send(text)}
-            disabled={!text.trim() || isSending}
-            accessibilityRole="button"
-            accessibilityLabel={t('moments.comments.send')}
-            style={[
-              styles.sendBtn,
-              { backgroundColor: text.trim() && !isSending ? colors.primary : colors.border },
-            ]}
-            testID="moment-comment-send"
           >
-            {isSending ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} />
-            ) : (
-              <Send size={iconSize.md} color={colors.onPrimary} />
+            <Text style={[styles.hiddenFooterText, { color: colors.subtext }]}>
+              {t('moments.comments.hidden_composer_note')}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.footerWrap}>
+            {(editingComment || replyTarget) && (
+              <View
+                style={[
+                  styles.modeBanner,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.modeBannerText, { color: colors.text }]} numberOfLines={1}>
+                  {editingComment
+                    ? t('moments.comments.editing_hint')
+                    : t('moments.comments.replying_to', { name: replyTarget?.authorName ?? '' })}
+                </Text>
+                <TouchableOpacity
+                  onPress={cancelComposerMode}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(
+                    editingComment ? 'moments.comments.cancel_edit' : 'moments.comments.cancel_reply'
+                  )}
+                >
+                  <X size={16} color={colors.subtext} />
+                </TouchableOpacity>
+              </View>
             )}
-          </TouchableOpacity>
-        </View>
+            <View style={styles.composer}>
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder={t('moments.comments.placeholder')}
+                placeholderTextColor={colors.placeholder}
+                maxLength={COMMENT_MAX_LENGTH}
+                editable={!isSending}
+                accessibilityLabel={t('moments.comments.placeholder')}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border, color: colors.text },
+                ]}
+                testID="moment-comment-input"
+              />
+              <TouchableOpacity
+                onPress={() => void send(text)}
+                disabled={!text.trim() || isSending}
+                accessibilityRole="button"
+                accessibilityLabel={t(editingComment ? 'moments.comments.save_edit' : 'moments.comments.send')}
+                style={[
+                  styles.sendBtn,
+                  { backgroundColor: text.trim() && !isSending ? colors.primary : colors.border },
+                ]}
+                testID="moment-comment-send"
+              >
+                {isSending ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Send size={iconSize.md} color={colors.onPrimary} />
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        )
       }
     >
+      {isHidden && (
+        <View style={styles.hiddenBannerWrap}>
+          <InlineAlert
+            tone="warning"
+            title={t('moments.post.hidden_banner_title')}
+            message={t('moments.post.hidden_banner_desc')}
+          />
+          {isMyPost && (
+            <Button
+              size="sm"
+              variant="secondary"
+              label={t('moments.post.unhide')}
+              onPress={() => void handleToggleStatus(post)}
+            />
+          )}
+        </View>
+      )}
       <MomentPostCard
         post={post}
         contextLabel={contextLabel}
@@ -450,7 +667,9 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
         onOpenMedia={handleOpenMedia}
         onShare={post.visibility === 'meetup_and_friends' ? (p) => shareMomentPost(t, p) : undefined}
         onDelete={isMyPost ? setPendingDelete : undefined}
+        onEdit={isMyPost && isServerMode ? setEditingPost : undefined}
         onToggleAudience={isMyPost ? handleToggleAudience : undefined}
+        onToggleStatus={isMyPost && isServerMode ? handleToggleStatus : undefined}
         onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
       />
 
@@ -473,76 +692,178 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
         <Text style={[styles.empty, { color: colors.subtext }]}>{t('moments.comments.empty')}</Text>
       ) : (
         <>
-          {comments.map((c) => {
-            const canDeleteComment =
-              isServerMode &&
-              Boolean(
-                myId &&
-                  (isMyPost || c.authorId.toLowerCase() === myId.toLowerCase())
+          {commentTree.roots.map((root) => {
+            const renderComment = (c: MomentComment, isReply: boolean) => {
+              const isHighlighted = Boolean(highlightCommentId && c.id === highlightCommentId);
+              if (c.isDeleted) {
+                return (
+                  <View
+                    key={c.id}
+                    style={[styles.comment, isReply ? styles.replyIndent : null]}
+                  >
+                    <View
+                      style={[
+                        styles.bubble,
+                        {
+                          backgroundColor: colors.surfaceAlt,
+                          borderColor: isHighlighted ? colors.primary : colors.border,
+                          borderWidth: isHighlighted ? 2 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.deletedCommentText, { color: colors.subtext }]}>
+                        {t('moments.comments.deleted_placeholder')}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              }
+              const isMyComment = Boolean(
+                myId && c.authorId && c.authorId.toLowerCase() === myId.toLowerCase()
               );
-            return (
-              <View key={c.id} style={styles.comment}>
-                <Avatar name={c.authorName} uri={c.authorAvatarUrl} size="sm" />
-                <View
-                  style={[
-                    styles.bubble,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: c.status === 'failed' ? colors.danger : colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.commentHeaderRow}>
-                    <Text style={[styles.author, { color: colors.text, flex: 1 }]}>
-                      {c.authorName}
+              const canDeleteComment = isServerMode && Boolean(myId && (isMyPost || isMyComment));
+              const canEditComment = isServerMode && !c.status && !isHidden && isMyComment;
+              const canInteract = isServerMode && !c.status && !isHidden;
+              const isEdited = Boolean(c.updatedAt && c.updatedAt !== c.createdAt);
+              const likeCount = c.likeCount ?? 0;
+
+              return (
+                <View key={c.id} style={[styles.comment, isReply ? styles.replyIndent : null]}>
+                  <Avatar name={c.authorName} uri={c.authorAvatarUrl} size="sm" />
+                  <View
+                    style={[
+                      styles.bubble,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor:
+                          c.status === 'failed'
+                            ? colors.danger
+                            : isHighlighted
+                              ? colors.primary
+                              : colors.border,
+                        borderWidth: isHighlighted ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.commentHeaderRow}>
+                      <Text style={[styles.author, { color: colors.text, flex: 1 }]}>
+                        {c.authorName}
+                      </Text>
+                      {canEditComment && (
+                        <TouchableOpacity
+                          onPress={() => startEditComment(c)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('moments.comments.edit')}
+                          testID={`comment-edit-${c.id}`}
+                        >
+                          <Pencil size={14} color={colors.subtext} />
+                        </TouchableOpacity>
+                      )}
+                      {canDeleteComment && (
+                        <TouchableOpacity
+                          onPress={() => setPendingDeleteComment(c)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('moments.comments.delete')}
+                          testID={`comment-delete-${c.id}`}
+                        >
+                          <Trash2 size={14} color={colors.subtext} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+                      {c.text.startsWith('moments.sample.') ? t(c.text) : c.text}
                     </Text>
-                    {canDeleteComment && (
-                      <TouchableOpacity
-                        onPress={() => setPendingDeleteComment(c)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('moments.comments.delete')}
-                        testID={`comment-delete-${c.id}`}
+                    <View style={styles.commentMetaRow}>
+                      <Text
+                        style={[
+                          styles.time,
+                          { color: c.status === 'failed' ? colors.danger : colors.placeholder },
+                        ]}
                       >
-                        <Trash2 size={14} color={colors.subtext} />
+                        {c.status === 'sending'
+                          ? t('moments.comments.sending')
+                          : c.status === 'failed'
+                            ? t('moments.comments.failed')
+                            : `${formatMeetupDateTime(c.createdAt, i18n.language)}${
+                                isEdited ? ` · ${t('moments.comments.edited_badge')}` : ''
+                              }`}
+                      </Text>
+                      {canInteract && (
+                        <View style={styles.commentActionsRow}>
+                          <TouchableOpacity
+                            onPress={() => void handleToggleCommentLike(c)}
+                            hitSlop={8}
+                            style={styles.commentActionBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel={t(
+                              c.likedByMe ? 'moments.comments.liked' : 'moments.comments.like'
+                            )}
+                            testID={`comment-like-${c.id}`}
+                          >
+                            <Heart
+                              size={13}
+                              color={c.likedByMe ? colors.danger : colors.subtext}
+                              fill={c.likedByMe ? colors.danger : 'none'}
+                            />
+                            <Text
+                              style={[
+                                styles.commentActionText,
+                                { color: c.likedByMe ? colors.danger : colors.subtext },
+                              ]}
+                            >
+                              {t(c.likedByMe ? 'moments.comments.liked' : 'moments.comments.like')}
+                              {likeCount > 0 ? ` (${likeCount})` : ''}
+                            </Text>
+                          </TouchableOpacity>
+                          {!isReply && (
+                            <TouchableOpacity
+                              onPress={() => startReplyComment(c)}
+                              hitSlop={8}
+                              style={styles.commentActionBtn}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('moments.comments.reply')}
+                              testID={`comment-reply-${c.id}`}
+                            >
+                              <Reply size={13} color={colors.subtext} />
+                              <Text style={[styles.commentActionText, { color: colors.subtext }]}>
+                                {t('moments.comments.reply')}
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                    {c.status === 'failed' && (
+                      <TouchableOpacity
+                        onPress={() => retry(c)}
+                        style={styles.retry}
+                        accessibilityRole="button"
+                        hitSlop={8}
+                      >
+                        <RotateCcw size={iconSize.sm} color={colors.primary} />
+                        <Text
+                          style={{
+                            color: colors.primary,
+                            fontSize: fontSize.sm,
+                            fontWeight: fontWeight.semibold,
+                          }}
+                        >
+                          {t('common.retry')}
+                        </Text>
                       </TouchableOpacity>
                     )}
                   </View>
-                  <Text style={{ color: colors.text, fontSize: fontSize.md }}>
-                    {c.text.startsWith('moments.sample.') ? t(c.text) : c.text}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.time,
-                      { color: c.status === 'failed' ? colors.danger : colors.placeholder },
-                    ]}
-                  >
-                    {c.status === 'sending'
-                      ? t('moments.comments.sending')
-                      : c.status === 'failed'
-                        ? t('moments.comments.failed')
-                        : formatMeetupDateTime(c.createdAt, i18n.language)}
-                  </Text>
-                  {c.status === 'failed' && (
-                    <TouchableOpacity
-                      onPress={() => retry(c)}
-                      style={styles.retry}
-                      accessibilityRole="button"
-                      hitSlop={8}
-                    >
-                      <RotateCcw size={iconSize.sm} color={colors.primary} />
-                      <Text
-                        style={{
-                          color: colors.primary,
-                          fontSize: fontSize.sm,
-                          fontWeight: fontWeight.semibold,
-                        }}
-                      >
-                        {t('common.retry')}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
+              );
+            };
+
+            const replies = commentTree.repliesByParentId.get(root.id) ?? [];
+            return (
+              <View key={root.id} style={styles.threadWrap}>
+                {renderComment(root, false)}
+                {replies.map((reply) => renderComment(reply, true))}
               </View>
             );
           })}
@@ -586,6 +907,12 @@ function PostDetail({ post, isServerMode }: { post: MomentPost; isServerMode: bo
         onDeleted={() => (router.canGoBack() ? router.back() : router.replace(routes.tabFeed))}
       />
 
+      <MomentEditModal
+        visible={editingPost !== null}
+        post={editingPost}
+        onClose={() => setEditingPost(null)}
+      />
+
       <ConfirmDialog
         visible={pendingDeleteComment !== null}
         title={t('moments.comments.delete_confirm_title')}
@@ -613,6 +940,52 @@ const styles = StyleSheet.create({
   retry: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
   loadMoreWrap: { alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
   loadMoreErr: { fontSize: fontSize.xs, textAlign: 'center' },
+  threadWrap: { gap: spacing.xs },
+  replyIndent: { marginLeft: spacing.xl },
+  deletedCommentText: { fontSize: fontSize.sm, fontStyle: 'italic' },
+  commentMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: 2,
+  },
+  commentActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  commentActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  commentActionText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+  },
+  hiddenBannerWrap: { gap: spacing.sm, marginBottom: spacing.xs },
+  hiddenFooter: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    alignItems: 'center',
+  },
+  hiddenFooterText: { fontSize: fontSize.sm, textAlign: 'center' },
+  footerWrap: { gap: spacing.xs },
+  modeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  modeBannerText: { flex: 1, fontSize: fontSize.xs, fontWeight: fontWeight.medium },
   composer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   input: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.lg, fontSize: fontSize.md },
   sendBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

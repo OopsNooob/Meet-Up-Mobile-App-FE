@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
+import { Redirect } from 'expo-router';
 import { Button, Card, Screen, useToast } from '@/components/common';
+import { routes } from '@/constants/routes';
 import { useTheme } from '@/hooks/useTheme';
 import { API_BASE_URL, getRefreshCount, toApiError, USE_MOCK_API } from '@/services/apiClient';
 import { authService } from '@/services/authService';
@@ -20,6 +22,11 @@ const PROFILE_FAILURE_LABELS: Record<MockProfileFailure, string> = {
 
 // Màn dev (không i18n): kiểm tra tay vòng đời phiên FE-01. Không hiển thị giá trị token.
 export default function DevAuthScreen() {
+  if (!__DEV__) return <Redirect href={routes.tabMap} />;
+  return <DevAuthScreenContent />;
+}
+
+function DevAuthScreenContent() {
   const { colors } = useTheme();
   const toast = useToast();
   const { user } = useAuth();

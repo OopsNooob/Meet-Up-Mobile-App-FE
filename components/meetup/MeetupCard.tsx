@@ -20,7 +20,7 @@ import { USE_MOCK_API } from '@/services/apiClient';
 import { useTimePollStore } from '@/store/useTimePollStore';
 import { fontSize, fontWeight, iconSize, spacing, type Tone } from '@/theme';
 import type { Meetup, MeetupMemberStatus } from '@/types/meetup';
-import { formatMeetupDateTime, formatRadius, isMeetupSchedulePending } from '@/utils/meetup';
+import { formatMeetupDateTime, formatRadius, isDirectMeetup, isMeetupSchedulePending } from '@/utils/meetup';
 import { getFinalizedOption, getTimePollPhase } from '@/utils/timePoll';
 import { TimePollPhaseBadge } from './MeetupScheduleSection';
 
@@ -88,9 +88,21 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
       </View>
       <View style={styles.meta}>
         <MapPin size={iconSize.sm} color={colors.subtext} />
-        <Text style={[styles.metaText, { color: colors.subtext }]}>
-          {t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })} ·{' '}
-          {t('meetup.list.within', { radius: formatRadius(meetup.searchRadiusM, locale) })}
+        <Text style={[styles.metaText, { color: colors.subtext }]} numberOfLines={1}>
+          {isDirectMeetup(meetup)
+            ? meetup.selectedPlace?.name
+              ? `${t('meetup.detail.place_mode_direct_badge')} · ${meetup.selectedPlace.name}`
+              : t('meetup.detail.place_mode_direct_badge')
+            : [
+                meetup.placeType
+                  ? t(`meetup.place_types.${meetup.placeType}`, { defaultValue: meetup.placeType })
+                  : null,
+                formatRadius(meetup.searchRadiusM, locale)
+                  ? t('meetup.list.within', { radius: formatRadius(meetup.searchRadiusM, locale) })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
         </Text>
       </View>
     </Card>
