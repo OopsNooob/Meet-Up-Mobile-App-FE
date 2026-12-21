@@ -50,33 +50,31 @@ if (!Notifications) {
   });
 }
 
-function shouldSuppressForegroundChatBanner(data: Record<string, unknown> | undefined): boolean {
+function isActiveChatTarget(data: Record<string, unknown> | undefined): boolean {
   if (!data) return false;
   const type = typeof data.type === 'string' ? data.type : undefined;
   const active = getActiveChatTarget();
   if (!active || !type) return false;
+  return (
+    (type === 'chat.meetup_message' &&
+      active.type === 'meetup' &&
+      typeof data.meetupId === 'string' &&
+      data.meetupId === active.meetupId) ||
+    (type === 'chat.direct_message' &&
+      active.type === 'direct' &&
+      typeof data.peerId === 'string' &&
+      data.peerId === active.peerId)
+  );
+}
 
-  if (
-    type === 'chat.meetup_message' &&
-    active.type === 'meetup' &&
-    typeof data.meetupId === 'string' &&
-    data.meetupId === active.meetupId
-  ) {
-    active.refreshLatest();
-    return true;
-  }
+function shouldSuppressForegroundChatBanner(data: Record<string, unknown> | undefined): boolean {
+  if (!isActiveChatTarget(data)) return false;
+  getActiveChatTarget()?.refreshLatest();
+  return true;
+}
 
-  if (
-    type === 'chat.direct_message' &&
-    active.type === 'direct' &&
-    typeof data.peerId === 'string' &&
-    data.peerId === active.peerId
-  ) {
-    active.refreshLatest();
-    return true;
-  }
-
-  return false;
+function getCurrentDeviceLocale(): 'vi' | 'en' {
+  return i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'vi';
 }
 
 // ──── Cấu hình handler notification khi app ở foreground ──────────────────
@@ -565,6 +563,7 @@ export function useFCM() {
         return null;
       }
       const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+      const locale = getCurrentDeviceLocale();
       try {
         let existingId = cachedDeviceTokenId;
         if (!existingId) {
@@ -578,6 +577,7 @@ export function useFCM() {
             const updated = await notificationService.updateDeviceToken(existingId, {
               token: pushToken,
               platform,
+              locale,
             });
             resId = updated.id;
           } catch (updateErr) {
@@ -590,6 +590,7 @@ export function useFCM() {
             const created = await notificationService.registerDeviceToken({
               token: pushToken,
               platform,
+              locale,
             });
             resId = created.id;
           }
@@ -597,6 +598,7 @@ export function useFCM() {
           const created = await notificationService.registerDeviceToken({
             token: pushToken,
             platform,
+            locale,
           });
           resId = created.id;
         }
@@ -654,6 +656,19 @@ export function useFCM() {
   }, [token]);
 
   useEffect(() => {
+    if (!token) return;
+    const handleLanguageChanged = () => {
+      if (cachedDevicePushToken && useAuthStore.getState().accessToken) {
+        void registerTokenWithBackend(cachedDevicePushToken);
+      }
+    };
+    i18n.on('languageChanged', handleLanguageChanged);
+    return () => {
+      i18n.off('languageChanged', handleLanguageChanged);
+    };
+  }, [token, registerTokenWithBackend]);
+
+  useEffect(() => {
     if (!Notifications) return;
 
     // 1. Xin quyền + lấy native FCM/APNs device push token
@@ -709,7 +724,13 @@ export function useFCM() {
 
     // 2. Foreground notification
     notifListener.current = Notifications.addNotificationReceivedListener((notification) => {
-      const data = notification.request.content.data as Record<string, unknown>;
+      const request = notification.request;
+      const contentData = request.content.data as Record<string, unknown> | null | undefined;
+      const trigger = request.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | null;
+      const data =
+        contentData && Object.keys(contentData).length > 0
+          ? contentData
+          : trigger?.remoteMessage?.data ?? {};
       const notifId = readNonEmptyId(data?.notificationId);
       if (recordDedupId(seenForegroundNotifIds, notifId)) return;
 

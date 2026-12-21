@@ -1184,6 +1184,7 @@ export type SchedulingAndChatPushData =
 export interface RegisterDeviceTokenRequest {
   token:string;
   platform:'android'|'ios';
+  locale?:'vi'|'en';
 }
 export type UpdateDeviceTokenRequest = RegisterDeviceTokenRequest;
 export interface DeviceTokenMutationResponse { id:UUID }

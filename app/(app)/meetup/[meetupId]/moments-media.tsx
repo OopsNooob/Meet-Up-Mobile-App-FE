@@ -32,7 +32,9 @@ import {
   ErrorState,
   InlineAlert,
   PaginationFooter,
+  TextActionSheet,
   useToast,
+  type TextActionTarget,
 } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MediaUploadProgressList } from '@/components/moments/MediaUploadProgressList';
@@ -139,6 +141,7 @@ export default function MeetupMomentsMediaScreen() {
   const [simOpen, setSimOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
   const [editingPost, setEditingPost] = useState<MomentPost | null>(null);
+  const [textActionTarget, setTextActionTarget] = useState<TextActionTarget | null>(null);
   const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [viewerTarget, setViewerTarget] = useState<{
@@ -651,6 +654,7 @@ export default function MeetupMomentsMediaScreen() {
                 onToggleAudience={isMine ? handleToggleAudience : undefined}
                 onToggleStatus={isMine && isServerMode ? handleToggleStatus : undefined}
                 onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
+                onLongPressCaption={setTextActionTarget}
               />
             );
           }}
@@ -738,6 +742,11 @@ export default function MeetupMomentsMediaScreen() {
           setFilterModalOpen(false);
         }}
         onClose={() => setFilterModalOpen(false)}
+      />
+
+      <TextActionSheet
+        target={textActionTarget}
+        onClose={() => setTextActionTarget(null)}
       />
     </KeyboardAvoidingView>
   );
