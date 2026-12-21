@@ -8,6 +8,7 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Image,
   Modal,
   Linking,
@@ -27,9 +28,11 @@ import {
   MapPin,
   X,
 } from 'lucide-react-native';
+import { useToast } from '@/components/common';
 import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
 import { downloadChatAttachmentToDevice } from '@/services/chatMediaService';
+import { hasChatMessageActions, openChatLink, splitChatTextWithLinks } from '@/utils/chatLinks';
 
 export type MessageStatus = 'sent' | 'pending' | 'error';
 
@@ -68,6 +71,7 @@ export type ChatMessage = {
 type Props = {
   message: ChatMessage;
   onRetry?: (messageId: string) => void;
+  onLongPress?: (message: ChatMessage) => void;
 };
 
 function formatTime(date: Date): string {
@@ -81,9 +85,10 @@ function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-export function ChatBubble({ message, onRetry }: Props) {
+export function ChatBubble({ message, onRetry, onLongPress }: Props) {
   const { t } = useTranslation();
   const { colors } = useTheme();
+  const toast = useToast();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const [previewImage, setPreviewImage] = useState<ChatAttachmentItem | null>(null);
@@ -128,19 +133,38 @@ export function ChatBubble({ message, onRetry }: Props) {
   }, 500);
 
   const hasText = message.text.trim().length > 0;
+  const textSegments = useMemo(
+    () => (hasText ? splitChatTextWithLinks(message.text) : []),
+    [hasText, message.text]
+  );
+  const canLongPress = Boolean(onLongPress) && hasChatMessageActions(message);
   const attachments = message.attachments ?? [];
+
+  const handleLongPress = useSinglePress(() => {
+    if (canLongPress) onLongPress?.(message);
+  }, 350);
+
+  const handlePressLink = useSinglePress(async (url: string) => {
+    const ok = await openChatLink(url);
+    if (!ok) {
+      toast.show(t('fe2.chat.link_open_error'), { tone: 'danger' });
+    }
+  }, 500);
 
   return (
     <View style={[styles.wrapper, message.isOwn ? styles.wrapperOwn : styles.wrapperOther]}>
       {!message.isOwn && (
         <Text style={styles.senderName}>{message.userName}</Text>
       )}
-      <View
-        style={[
+      <Pressable
+        delayLongPress={300}
+        onLongPress={canLongPress ? handleLongPress : undefined}
+        style={({ pressed }) => [
           styles.bubble,
           message.isOwn
             ? { backgroundColor: colors.ownBubble, borderBottomRightRadius: 4 }
             : { backgroundColor: colors.otherBubble, borderBottomLeftRadius: 4 },
+          pressed && canLongPress && styles.bubblePressed,
         ]}
       >
         {attachments.length > 0 && (
@@ -333,6 +357,8 @@ export function ChatBubble({ message, onRetry }: Props) {
               },
             ]}
             onPress={() => message.location && handleOpenLocationMap(message.location)}
+            delayLongPress={300}
+            onLongPress={canLongPress ? handleLongPress : undefined}
             activeOpacity={0.85}
           >
             <View style={styles.locationHeader}>
@@ -422,7 +448,24 @@ export function ChatBubble({ message, onRetry }: Props) {
               { color: message.isOwn ? colors.ownBubbleText : colors.otherBubbleText },
             ]}
           >
-            {message.text}
+            {textSegments.map((seg, idx) =>
+              seg.type === 'link' ? (
+                <Text
+                  key={`${idx}-${seg.url}`}
+                  style={[
+                    styles.linkText,
+                    { color: message.isOwn ? colors.ownBubbleText : colors.primary },
+                  ]}
+                  onPress={() => handlePressLink(seg.url)}
+                  onLongPress={canLongPress ? handleLongPress : undefined}
+                  accessibilityRole="link"
+                >
+                  {seg.text}
+                </Text>
+              ) : (
+                seg.text
+              )
+            )}
           </Text>
         )}
 
@@ -458,7 +501,7 @@ export function ChatBubble({ message, onRetry }: Props) {
             </Text>
           </View>
         ) : null}
-      </View>
+      </Pressable>
 
       <View style={[styles.footer, message.isOwn && styles.footerOwn]}>
         <Text style={[styles.time, { color: colors.placeholder }]}>
@@ -559,6 +602,7 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
     wrapperOther: { alignSelf: 'flex-start', alignItems: 'flex-start' },
     senderName: { fontSize: 11, color: c.placeholder, marginBottom: 2, marginLeft: 4 },
     bubble: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
+    bubblePressed: { opacity: 0.88 },
     attachmentList: { gap: 6, minWidth: 210 },
     imageAttachmentWrap: {
       borderRadius: 12,
@@ -656,6 +700,7 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       fontWeight: '700',
     },
     text: { fontSize: 14, lineHeight: 20 },
+    linkText: { textDecorationLine: 'underline', fontWeight: '600' },
     inlineNoticeRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
     inlineNotice: { fontSize: 11, fontWeight: '600', flexShrink: 1 },
     footer: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingHorizontal: 4 },

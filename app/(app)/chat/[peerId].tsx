@@ -28,6 +28,7 @@ import {
   MessageStatus,
 } from '@/components/meetup/ChatBubble';
 import { ChatAttachmentSheet } from '@/components/meetup/ChatAttachmentSheet';
+import { ChatMessageActionSheet } from '@/components/meetup/ChatMessageActionSheet';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { PaginationHeader } from '@/components/common/PaginationHeader';
 import { EmptyState, ErrorState } from '@/components/common/StateViews';
@@ -83,6 +84,7 @@ export default function DirectChatScreen() {
   const [inputText, setInputText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachmentItem[]>([]);
   const [sheetVisible, setSheetVisible] = useState(false);
+  const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -577,7 +579,13 @@ export default function DirectChatScreen() {
                 description={t('fe2.direct_chat.empty_desc', { name: peerName })}
               />
             }
-            renderItem={({ item }) => <ChatBubble message={item} onRetry={handleRetry} />}
+            renderItem={({ item }) => (
+              <ChatBubble
+                message={item}
+                onRetry={handleRetry}
+                onLongPress={setActionMessage}
+              />
+            )}
             contentContainerStyle={styles.list}
           />
         </>
@@ -699,6 +707,11 @@ export default function DirectChatScreen() {
         onPickLibrary={handlePickLibrary}
         onTakePhoto={handleTakePhoto}
         onPickDocument={handlePickDocument}
+      />
+
+      <ChatMessageActionSheet
+        message={actionMessage}
+        onClose={() => setActionMessage(null)}
       />
     </KeyboardAvoidingView>
   );

@@ -904,7 +904,19 @@
       "attachment_unsupported_type": "Unsupported file format. Only images (JPG, PNG, GIF, WEBP), documents (PDF, Word, Excel, PowerPoint, TXT, CSV, MD), and archives (ZIP, RAR, 7Z, TAR, GZ) are allowed.",
       "attachment_file_too_large": "Each attachment must be 10 MB or smaller.",
       "attachment_total_too_large": "Total attachment size per message cannot exceed 25 MB.",
-      "attachment_empty_file": "Empty files cannot be sent."
+      "attachment_empty_file": "Empty files cannot be sent.",
+      "action_sheet_title": "Message options",
+      "action_copy_text": "Copy text",
+      "action_copy_text_sub": "Copy full message text to clipboard",
+      "action_copy_location": "Copy location",
+      "action_copy_link": "Copy link",
+      "action_open_link": "Open link",
+      "action_open_in_app_link": "Open in app",
+      "copied_toast": "Message copied",
+      "copied_link_toast": "Link copied",
+      "copied_location_toast": "Location copied",
+      "copy_failed_toast": "Could not copy to clipboard right now.",
+      "link_open_error": "Could not open this link."
     },
     "direct_chat": {
       "screen_title": "Direct Message",

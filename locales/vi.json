@@ -904,7 +904,19 @@
       "attachment_unsupported_type": "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận ảnh (JPG, PNG, GIF, WEBP), tài liệu (PDF, Word, Excel, PowerPoint, TXT, CSV, MD) và tệp nén (ZIP, RAR, 7Z, TAR, GZ).",
       "attachment_file_too_large": "Mỗi tệp đính kèm không được vượt quá 10 MB.",
       "attachment_total_too_large": "Tổng dung lượng tệp trong một tin nhắn không được vượt quá 25 MB.",
-      "attachment_empty_file": "Tệp đính kèm rỗng và không thể gửi."
+      "attachment_empty_file": "Tệp đính kèm rỗng và không thể gửi.",
+      "action_sheet_title": "Tùy chọn tin nhắn",
+      "action_copy_text": "Sao chép nội dung",
+      "action_copy_text_sub": "Lưu toàn bộ nội dung tin nhắn vào bộ nhớ tạm",
+      "action_copy_location": "Sao chép vị trí",
+      "action_copy_link": "Sao chép liên kết",
+      "action_open_link": "Mở liên kết",
+      "action_open_in_app_link": "Mở liên kết trong ứng dụng",
+      "copied_toast": "Đã sao chép nội dung tin nhắn",
+      "copied_link_toast": "Đã sao chép liên kết",
+      "copied_location_toast": "Đã sao chép vị trí",
+      "copy_failed_toast": "Không thể sao chép vào bộ nhớ tạm lúc này.",
+      "link_open_error": "Không thể mở liên kết này."
     },
     "direct_chat": {
       "screen_title": "Trò chuyện riêng",
