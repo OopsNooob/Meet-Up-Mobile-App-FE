@@ -5,7 +5,7 @@
  *   - Xử lý notification ở foreground (chặn banner lặp khi đang mở đúng màn chat)
  *   - Deep link điều hướng có chờ auth hydrate xong + dedup theo notificationId
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { EventSubscription } from 'expo-notifications';
@@ -50,33 +50,168 @@ if (!Notifications) {
   });
 }
 
-function shouldSuppressForegroundChatBanner(data: Record<string, unknown> | undefined): boolean {
+function isActiveChatTarget(data: Record<string, unknown> | undefined): boolean {
   if (!data) return false;
   const type = typeof data.type === 'string' ? data.type : undefined;
   const active = getActiveChatTarget();
   if (!active || !type) return false;
+  return (
+    (type === 'chat.meetup_message' &&
+      active.type === 'meetup' &&
+      typeof data.meetupId === 'string' &&
+      data.meetupId === active.meetupId) ||
+    (type === 'chat.direct_message' &&
+      active.type === 'direct' &&
+      typeof data.peerId === 'string' &&
+      data.peerId === active.peerId)
+  );
+}
 
-  if (
-    type === 'chat.meetup_message' &&
-    active.type === 'meetup' &&
-    typeof data.meetupId === 'string' &&
-    data.meetupId === active.meetupId
-  ) {
-    active.refreshLatest();
-    return true;
+function shouldSuppressForegroundChatBanner(data: Record<string, unknown> | undefined): boolean {
+  if (!isActiveChatTarget(data)) return false;
+  getActiveChatTarget()?.refreshLatest();
+  return true;
+}
+
+function getCurrentDeviceLocale(): 'vi' | 'en' {
+  return i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'vi';
+}
+
+function getLocalizedPushCopy(
+  type: NotifType | undefined,
+  fallbackTitle: string | null | undefined,
+  fallbackBody: string | null | undefined
+): { title: string; body: string } {
+  switch (type) {
+    case 'meetup_invite':
+    case 'meetup.invited':
+      return {
+        title: i18n.t('fe2.push.meetup_invited_title'),
+        body: i18n.t('fe2.push.meetup_invited_body'),
+      };
+    case 'meetup.updated':
+      return {
+        title: i18n.t('fe2.push.meetup_updated_title'),
+        body: i18n.t('fe2.push.meetup_updated_body'),
+      };
+    case 'meetup.time_confirmed':
+    case 'meetup.time_finalized':
+      return {
+        title: i18n.t('fe2.push.meetup_time_confirmed_title'),
+        body: i18n.t('fe2.push.meetup_time_confirmed_body'),
+      };
+    case 'meetup.schedule_changed':
+    case 'meetup.time_changed':
+      return {
+        title: i18n.t('fe2.push.meetup_schedule_changed_title'),
+        body: i18n.t('fe2.push.meetup_schedule_changed_body'),
+      };
+    case 'meetup.reminder_30m':
+    case 'meetup.reminder':
+    case 'meetup_reminder':
+      return {
+        title: i18n.t('fe2.push.meetup_reminder_title'),
+        body: i18n.t('fe2.push.meetup_reminder_body'),
+      };
+    case 'meetup.finalized':
+    case 'meetup_finalized':
+      return {
+        title: i18n.t('fe2.push.meetup_finalized_title'),
+        body: i18n.t('fe2.push.meetup_finalized_body'),
+      };
+    case 'meetup.cancelled':
+    case 'meetup_cancelled':
+      return {
+        title: i18n.t('fe2.push.meetup_cancelled_title'),
+        body: i18n.t('fe2.push.meetup_cancelled_body'),
+      };
+    case 'chat.meetup_message':
+      return {
+        title: i18n.t('fe2.push.chat_meetup_message_title'),
+        body: i18n.t('fe2.push.chat_meetup_message_body'),
+      };
+    case 'chat.direct_message':
+      return {
+        title: i18n.t('fe2.push.chat_direct_message_title'),
+        body: i18n.t('fe2.push.chat_direct_message_body'),
+      };
+    case 'nearby.friend':
+    case 'nearby_detected':
+      return {
+        title: i18n.t('fe2.push.nearby_friend_title'),
+        body: i18n.t('fe2.push.nearby_friend_body'),
+      };
+    case 'moment.comment':
+      return {
+        title: i18n.t('fe2.push.moment_comment_title'),
+        body: i18n.t('fe2.push.moment_comment_body'),
+      };
+    case 'moment.comment_reply':
+      return {
+        title: i18n.t('fe2.push.moment_comment_reply_title'),
+        body: i18n.t('fe2.push.moment_comment_reply_body'),
+      };
+    default:
+      return {
+        title: fallbackTitle || i18n.t('fe2.push.default_title'),
+        body: fallbackBody || i18n.t('fe2.push.default_body'),
+      };
   }
+}
 
-  if (
-    type === 'chat.direct_message' &&
-    active.type === 'direct' &&
-    typeof data.peerId === 'string' &&
-    data.peerId === active.peerId
-  ) {
-    active.refreshLatest();
-    return true;
-  }
+export type ForegroundBannerItem = {
+  id: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+};
 
-  return false;
+let currentForegroundBanner: ForegroundBannerItem | null = null;
+const foregroundBannerListeners = new Set<() => void>();
+
+function publishForegroundBanner(item: ForegroundBannerItem) {
+  currentForegroundBanner = item;
+  foregroundBannerListeners.forEach((listener) => listener());
+}
+
+function dismissForegroundBanner(id?: string) {
+  if (!currentForegroundBanner) return;
+  if (id && currentForegroundBanner.id !== id) return;
+  currentForegroundBanner = null;
+  foregroundBannerListeners.forEach((listener) => listener());
+}
+
+function getCurrentForegroundBanner(): ForegroundBannerItem | null {
+  return currentForegroundBanner;
+}
+
+function subscribeForegroundBanner(listener: () => void): () => void {
+  foregroundBannerListeners.add(listener);
+  return () => {
+    foregroundBannerListeners.delete(listener);
+  };
+}
+
+/**
+ * Hook tiêu thụ banner thông báo đẩy trong app (an toàn với React Compiler).
+ * Tách riêng khỏi `takePendingNotification` (BUG-037).
+ */
+export function useForegroundPushBanner() {
+  const banner = useSyncExternalStore(
+    subscribeForegroundBanner,
+    getCurrentForegroundBanner,
+    () => null
+  );
+  const dismiss = useCallback((id?: string) => {
+    dismissForegroundBanner(id);
+  }, []);
+  const open = useCallback(() => {
+    const active = getCurrentForegroundBanner();
+    if (!active) return;
+    dismissForegroundBanner(active.id);
+    queueOrNavigateNotification(active.data);
+  }, []);
+  return { banner, dismiss, open };
 }
 
 // ──── Cấu hình handler notification khi app ở foreground ──────────────────
@@ -94,7 +229,8 @@ Notifications?.setNotificationHandler({
     return {
       shouldPlaySound: true,
       shouldSetBadge: true,
-      shouldShowBanner: true,
+      // Hiển thị bằng ForegroundPushBanner trong app để tránh 2 banner đè nhau
+      shouldShowBanner: false,
       shouldShowList: true,
     };
   },
@@ -543,6 +679,7 @@ onBeforeLogout(async (reason) => {
 onLogout(() => {
   cachedDeviceTokenId = null;
   pendingNotificationData = null;
+  dismissForegroundBanner();
   seenForegroundNotifIds.clear();
   seenTappedNotifIds.clear();
   void AsyncStorage.removeItem(DEVICE_TOKEN_ID_KEY).catch(() => undefined);
@@ -565,6 +702,7 @@ export function useFCM() {
         return null;
       }
       const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+      const locale = getCurrentDeviceLocale();
       try {
         let existingId = cachedDeviceTokenId;
         if (!existingId) {
@@ -578,6 +716,7 @@ export function useFCM() {
             const updated = await notificationService.updateDeviceToken(existingId, {
               token: pushToken,
               platform,
+              locale,
             });
             resId = updated.id;
           } catch (updateErr) {
@@ -590,6 +729,7 @@ export function useFCM() {
             const created = await notificationService.registerDeviceToken({
               token: pushToken,
               platform,
+              locale,
             });
             resId = created.id;
           }
@@ -597,6 +737,7 @@ export function useFCM() {
           const created = await notificationService.registerDeviceToken({
             token: pushToken,
             platform,
+            locale,
           });
           resId = created.id;
         }
@@ -654,6 +795,19 @@ export function useFCM() {
   }, [token]);
 
   useEffect(() => {
+    if (!token) return;
+    const handleLanguageChanged = () => {
+      if (cachedDevicePushToken && useAuthStore.getState().accessToken) {
+        void registerTokenWithBackend(cachedDevicePushToken);
+      }
+    };
+    i18n.on('languageChanged', handleLanguageChanged);
+    return () => {
+      i18n.off('languageChanged', handleLanguageChanged);
+    };
+  }, [token, registerTokenWithBackend]);
+
+  useEffect(() => {
     if (!Notifications) return;
 
     // 1. Xin quyền + lấy native FCM/APNs device push token
@@ -709,7 +863,13 @@ export function useFCM() {
 
     // 2. Foreground notification
     notifListener.current = Notifications.addNotificationReceivedListener((notification) => {
-      const data = notification.request.content.data as Record<string, unknown>;
+      const request = notification.request;
+      const contentData = request.content.data as Record<string, unknown> | null | undefined;
+      const trigger = request.trigger as { remoteMessage?: { data?: Record<string, unknown> } } | null;
+      const data =
+        contentData && Object.keys(contentData).length > 0
+          ? contentData
+          : trigger?.remoteMessage?.data ?? {};
       const notifId = readNonEmptyId(data?.notificationId);
       if (recordDedupId(seenForegroundNotifIds, notifId)) return;
 
@@ -731,6 +891,15 @@ export function useFCM() {
       }
       if ((type === 'moment.comment' || type === 'moment.comment_reply') && postId) {
         refreshMomentPostFromPush(postId);
+      }
+      if (!isActiveChatTarget(data)) {
+        const copy = getLocalizedPushCopy(type, request.content.title, request.content.body);
+        publishForegroundBanner({
+          id: notifId ?? request.identifier,
+          title: copy.title,
+          body: copy.body,
+          data: { ...data, __responseId: request.identifier },
+        });
       }
     });
 

@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ConnectivityBanner } from '@/components/common';
+import { ConnectivityBanner, ForegroundPushBanner } from '@/components/common';
 import { useConsumePendingNotification } from '@/hooks/useFCM';
 import { useForegroundLocationSync } from '@/hooks/useLocation';
 import { useTheme } from '@/hooks/useTheme';
@@ -86,6 +86,8 @@ export default function AppLayout() {
       </Stack>
       {/* FE-19: báo mất mạng / mất realtime cho mọi màn đã đăng nhập */}
       <ConnectivityBanner />
+      {/* FE-13/32: banner thông báo đẩy trong app khi nhận push ở foreground */}
+      <ForegroundPushBanner />
     </View>
   );
 }

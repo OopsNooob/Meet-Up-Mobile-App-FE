@@ -952,6 +952,35 @@
       "chat_direct_message_title": "Tin nhắn trực tiếp mới",
       "chat_direct_message_body": "Bạn có tin nhắn mới từ bạn bè. Chạm để xem và trả lời."
     },
+    "push": {
+      "meetup_invited_title": "Lời mời meetup",
+      "meetup_invited_body": "Bạn vừa được mời tham gia một meetup.",
+      "meetup_updated_title": "Meetup đã cập nhật",
+      "meetup_updated_body": "Thông tin meetup của bạn vừa thay đổi.",
+      "meetup_time_confirmed_title": "Đã chốt giờ meetup",
+      "meetup_time_confirmed_body": "Mở meetup để xem giờ hẹn đã xác nhận.",
+      "meetup_schedule_changed_title": "Đã đổi giờ meetup",
+      "meetup_schedule_changed_body": "Mở meetup để xem giờ hẹn mới.",
+      "meetup_reminder_title": "Meetup sắp bắt đầu",
+      "meetup_reminder_body": "Mở meetup để xem thời gian và địa điểm.",
+      "meetup_finalized_title": "Đã chốt địa điểm meetup",
+      "meetup_finalized_body": "Địa điểm chính thức của meetup đã được chốt.",
+      "meetup_cancelled_title": "Meetup đã bị hủy",
+      "meetup_cancelled_body": "Meetup của bạn đã bị hủy.",
+      "chat_meetup_message_title": "Tin nhắn mới trong nhóm meetup",
+      "chat_meetup_message_body": "Mở cuộc trò chuyện để đọc tin nhắn.",
+      "chat_direct_message_title": "Tin nhắn mới",
+      "chat_direct_message_body": "Mở cuộc trò chuyện để đọc tin nhắn.",
+      "nearby_friend_title": "Bạn bè ở gần",
+      "nearby_friend_body": "Có bạn bè đang ở gần. Bạn có thể tạo meetup mới.",
+      "moment_comment_title": "Bình luận mới",
+      "moment_comment_body": "Có người vừa bình luận bài viết của bạn.",
+      "moment_comment_reply_title": "Phản hồi mới",
+      "moment_comment_reply_body": "Có người vừa phản hồi bình luận của bạn.",
+      "default_title": "Thông báo mới",
+      "default_body": "Chạm để mở chi tiết trong MeetUp.",
+      "dismiss_a11y": "Đóng thông báo"
+    },
     "ai_explanation": {
       "screen_title": "Vì sao gợi ý địa điểm này?",
       "loading": "Đang tổng hợp lý do...",
@@ -1894,7 +1923,11 @@
       "link_invalid_title": "Link mời không còn hiệu lực",
       "link_invalid_message": "Liên kết mời không tồn tại, đã hết hạn, bị thu hồi hoặc meetup đã bị hủy/đóng. Hãy liên hệ người tạo meetup để kiểm tra hoặc xin link mới.",
       "meetup_closed_title": "Meetup không còn nhận thành viên",
-      "meetup_closed_message": "Meetup này đã bị hủy, đã chốt địa điểm hoặc đã kết thúc."
+      "meetup_closed_message": "Meetup này đã hết hạn nhận lời mời hoặc không còn nhận thành viên mới.",
+      "meetup_cancelled_title": "Meetup đã bị hủy",
+      "meetup_cancelled_message": "Người tổ chức đã hủy meetup này nên bạn không thể tham gia qua link mời.",
+      "meetup_finalized_title": "Meetup đã chốt địa điểm",
+      "meetup_finalized_message": "Meetup này đã chốt địa điểm hoặc đã kết thúc nên không còn nhận thành viên mới."
     }
   },
   "friend_qr": {

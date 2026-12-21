@@ -952,6 +952,35 @@
       "chat_direct_message_title": "New direct message",
       "chat_direct_message_body": "You received a new direct message from a friend. Tap to read and reply."
     },
+    "push": {
+      "meetup_invited_title": "Meetup invitation",
+      "meetup_invited_body": "You have been invited to a meetup.",
+      "meetup_updated_title": "Meetup updated",
+      "meetup_updated_body": "Your meetup details have changed.",
+      "meetup_time_confirmed_title": "Meetup time confirmed",
+      "meetup_time_confirmed_body": "Open the meetup to see the confirmed time.",
+      "meetup_schedule_changed_title": "Meetup time changed",
+      "meetup_schedule_changed_body": "Open the meetup to see the new time.",
+      "meetup_reminder_title": "Your meetup is coming up",
+      "meetup_reminder_body": "Open the meetup to see the time and location.",
+      "meetup_finalized_title": "Meetup finalized",
+      "meetup_finalized_body": "A place has been finalized for your meetup.",
+      "meetup_cancelled_title": "Meetup cancelled",
+      "meetup_cancelled_body": "Your meetup has been cancelled.",
+      "chat_meetup_message_title": "New meetup message",
+      "chat_meetup_message_body": "Open the chat to read the message.",
+      "chat_direct_message_title": "New message",
+      "chat_direct_message_body": "Open the chat to read the message.",
+      "nearby_friend_title": "Friend nearby",
+      "nearby_friend_body": "A friend is nearby. You can create a new meetup.",
+      "moment_comment_title": "New comment",
+      "moment_comment_body": "Someone commented on your post.",
+      "moment_comment_reply_title": "New reply",
+      "moment_comment_reply_body": "Someone replied to your comment.",
+      "default_title": "New notification",
+      "default_body": "Tap to open details in MeetUp.",
+      "dismiss_a11y": "Dismiss notification"
+    },
     "ai_explanation": {
       "screen_title": "Why this suggestion?",
       "loading": "Summarizing highlights...",
@@ -1894,7 +1923,11 @@
       "link_invalid_title": "This invite link no longer works",
       "link_invalid_message": "This invite link does not exist, has expired, was revoked, or the meetup was cancelled/closed. Ask the organizer to check or share a new link.",
       "meetup_closed_title": "This meetup is no longer accepting members",
-      "meetup_closed_message": "The meetup was cancelled, already picked a place, or has finished."
+      "meetup_closed_message": "The invitation deadline has passed or this meetup is no longer accepting new members.",
+      "meetup_cancelled_title": "This meetup was cancelled",
+      "meetup_cancelled_message": "The organizer cancelled this meetup, so this invite link can no longer be used.",
+      "meetup_finalized_title": "This meetup has already finalized a place",
+      "meetup_finalized_message": "This meetup already selected a place or has finished and is no longer accepting new members."
     }
   },
   "friend_qr": {

@@ -94,7 +94,12 @@ export default function MeetupInviteScreen() {
   }
 
   if (preview.status === 'error') {
-    if (preview.kind === 'link_invalid' || preview.kind === 'meetup_closed') {
+    if (
+      preview.kind === 'link_invalid' ||
+      preview.kind === 'meetup_cancelled' ||
+      preview.kind === 'meetup_finalized' ||
+      preview.kind === 'meetup_closed'
+    ) {
       return (
         <Screen>
           <InvalidLink title={preview.title} description={preview.description} onBack={leave} />
@@ -110,7 +115,12 @@ export default function MeetupInviteScreen() {
 
   const { data } = preview;
   const expired = new Date(data.expiresAt).getTime() <= openedAt;
-  const blocked = expired || acceptError?.kind === 'link_invalid' || acceptError?.kind === 'meetup_closed';
+  const blocked =
+    expired ||
+    acceptError?.kind === 'link_invalid' ||
+    acceptError?.kind === 'meetup_cancelled' ||
+    acceptError?.kind === 'meetup_finalized' ||
+    acceptError?.kind === 'meetup_closed';
 
   return (
     <Screen
@@ -199,5 +209,5 @@ const styles = StyleSheet.create({
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
   centerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, textAlign: 'center' },
   centerText: { fontSize: fontSize.sm, textAlign: 'center', lineHeight: fontSize.sm * 1.5 },
-  centerAction: { marginTop: spacing.md },
+  centerAction: { marginTop: spacing.md, alignSelf: 'center' },
 });
