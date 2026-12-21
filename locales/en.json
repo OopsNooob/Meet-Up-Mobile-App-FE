@@ -964,35 +964,6 @@
       "chat_direct_message_title": "New direct message",
       "chat_direct_message_body": "You received a new direct message from a friend. Tap to read and reply."
     },
-    "push": {
-      "meetup_invited_title": "Meetup invitation",
-      "meetup_invited_body": "You have been invited to a meetup.",
-      "meetup_updated_title": "Meetup updated",
-      "meetup_updated_body": "Your meetup details have changed.",
-      "meetup_time_confirmed_title": "Meetup time confirmed",
-      "meetup_time_confirmed_body": "Open the meetup to see the confirmed time.",
-      "meetup_schedule_changed_title": "Meetup time changed",
-      "meetup_schedule_changed_body": "Open the meetup to see the new time.",
-      "meetup_reminder_title": "Your meetup is coming up",
-      "meetup_reminder_body": "Open the meetup to see the time and location.",
-      "meetup_finalized_title": "Meetup finalized",
-      "meetup_finalized_body": "A place has been finalized for your meetup.",
-      "meetup_cancelled_title": "Meetup cancelled",
-      "meetup_cancelled_body": "Your meetup has been cancelled.",
-      "chat_meetup_message_title": "New meetup message",
-      "chat_meetup_message_body": "Open the chat to read the message.",
-      "chat_direct_message_title": "New message",
-      "chat_direct_message_body": "Open the chat to read the message.",
-      "nearby_friend_title": "Friend nearby",
-      "nearby_friend_body": "A friend is nearby. You can create a new meetup.",
-      "moment_comment_title": "New comment",
-      "moment_comment_body": "Someone commented on your post.",
-      "moment_comment_reply_title": "New reply",
-      "moment_comment_reply_body": "Someone replied to your comment.",
-      "default_title": "New notification",
-      "default_body": "Tap to open details in MeetUp.",
-      "dismiss_a11y": "Dismiss notification"
-    },
     "ai_explanation": {
       "screen_title": "Why this suggestion?",
       "loading": "Summarizing highlights...",
@@ -1101,7 +1072,21 @@
     "close": "Close",
     "clear_search": "Clear search",
     "clear_filters": "Clear filters",
-    "all": "All"
+    "all": "All",
+    "text_actions": {
+      "sheet_title": "Content options",
+      "comment_sheet_title": "Comment options",
+      "post_sheet_title": "Post options",
+      "copy_text": "Copy text",
+      "copy_text_sub": "Copy full text to clipboard",
+      "copy_link": "Copy link",
+      "open_link": "Open link",
+      "open_in_app_link": "Open in app",
+      "copied_toast": "Copied to clipboard",
+      "copied_link_toast": "Link copied",
+      "copy_failed_toast": "Could not copy to clipboard right now.",
+      "link_open_error": "Could not open this link."
+    }
   },
   "status": {
     "live": "Live",

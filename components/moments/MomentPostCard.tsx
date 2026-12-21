@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -30,7 +31,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react-native';
-import { Avatar, Badge, Card } from '@/components/common';
+import { Avatar, Badge, Card, LinkedText, type TextActionTarget } from '@/components/common';
 import { MomentVideoPlayer } from '@/components/moments/MomentVideoPlayer';
 import { useSinglePress } from '@/hooks/useSinglePress';
 import { useTheme } from '@/hooks/useTheme';
@@ -61,6 +62,8 @@ export interface MomentPostCardProps {
   onToggleAudience?: (post: MomentPost) => void;
   /** Phase 9.7–9.9: resolve signed 5-minute Cloudinary media URL for server attachments */
   onResolveMediaUrl?: (attachmentId: string, forceRefresh?: boolean) => Promise<string | null>;
+  /** Nhấn giữ nội dung bài viết (caption) để mở menu sao chép / mở liên kết */
+  onLongPressCaption?: (target: TextActionTarget) => void;
 }
 
 function ServerPhotoFrame({
@@ -174,6 +177,7 @@ export function MomentPostCard({
   onToggleStatus,
   onToggleAudience,
   onResolveMediaUrl,
+  onLongPressCaption,
 }: MomentPostCardProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
@@ -200,6 +204,16 @@ export function MomentPostCard({
 
   const activeMedia = post.media[activeSlideIndex] ?? post.media[0];
   const hasVideo = post.media.some((m) => m.kind === 'video');
+  const captionDisplay = post.caption.startsWith('moments.sample.') ? t(post.caption) : post.caption;
+  const canCopyCaption = Boolean(onLongPressCaption) && captionDisplay.trim().length > 0;
+  const handleLongPressCaption = useSinglePress(() => {
+    if (!canCopyCaption) return;
+    onLongPressCaption?.({
+      authorName: post.authorName,
+      text: captionDisplay,
+      title: t('common.text_actions.post_sheet_title'),
+    });
+  }, 350);
 
   return (
     <Card style={styles.card}>
@@ -474,11 +488,17 @@ export function MomentPostCard({
 
       {/* Caption Overlay / Pill */}
       {post.caption.length > 0 && (
-        <View style={styles.captionPill}>
-          <Text style={[styles.captionText, { color: colors.text }]}>
-            {post.caption.startsWith('moments.sample.') ? t(post.caption) : post.caption}
-          </Text>
-        </View>
+        <Pressable
+          delayLongPress={300}
+          onLongPress={canCopyCaption ? handleLongPressCaption : undefined}
+          style={({ pressed }) => [styles.captionPill, pressed && canCopyCaption && styles.captionPressed]}
+        >
+          <LinkedText
+            text={captionDisplay}
+            style={[styles.captionText, { color: colors.text }]}
+            onLongPress={canCopyCaption ? handleLongPressCaption : undefined}
+          />
+        </Pressable>
       )}
 
       {/* Footer Actions + Prototype Video State Controls */}
@@ -752,6 +772,9 @@ const styles = StyleSheet.create({
   // Caption là chữ thường của bài (không nền/khung) để không bị nhầm với ô nhập bình luận
   captionPill: {
     paddingHorizontal: spacing.xxs,
+  },
+  captionPressed: {
+    opacity: 0.85,
   },
   captionText: {
     fontSize: fontSize.md,
