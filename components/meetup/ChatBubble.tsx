@@ -28,7 +28,7 @@ import {
   MapPin,
   X,
 } from 'lucide-react-native';
-import { useToast } from '@/components/common';
+import { Avatar, useToast } from '@/components/common';
 import { useTheme } from '../../hooks/useTheme';
 import { useSinglePress } from '../../hooks/useSinglePress';
 import { downloadChatAttachmentToDevice } from '@/services/chatMediaService';
@@ -60,6 +60,7 @@ export type ChatMessage = {
   clientMessageId?: string;
   userId: string;
   userName: string;
+  userAvatarUrl?: string | null;
   text: string;
   timestamp: Date;
   status: MessageStatus;
@@ -70,6 +71,10 @@ export type ChatMessage = {
 
 type Props = {
   message: ChatMessage;
+  displayName?: string;
+  avatarUri?: string | null;
+  showAvatar?: boolean;
+  showSenderName?: boolean;
   onRetry?: (messageId: string) => void;
   onLongPress?: (message: ChatMessage) => void;
 };
@@ -85,11 +90,22 @@ function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-export function ChatBubble({ message, onRetry, onLongPress }: Props) {
+export function ChatBubble({
+  message,
+  displayName,
+  avatarUri,
+  showAvatar = true,
+  showSenderName = true,
+  onRetry,
+  onLongPress,
+}: Props) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const toast = useToast();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+
+  const resolvedName = displayName ?? message.userName;
+  const resolvedAvatarUri = avatarUri !== undefined ? avatarUri : message.userAvatarUrl;
 
   const [previewImage, setPreviewImage] = useState<ChatAttachmentItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -141,7 +157,13 @@ export function ChatBubble({ message, onRetry, onLongPress }: Props) {
   const attachments = message.attachments ?? [];
 
   const handleLongPress = useSinglePress(() => {
-    if (canLongPress) onLongPress?.(message);
+    if (canLongPress) {
+      onLongPress?.({
+        ...message,
+        userName: resolvedName,
+        userAvatarUrl: resolvedAvatarUri,
+      });
+    }
   }, 350);
 
   const handlePressLink = useSinglePress(async (url: string) => {
@@ -151,10 +173,12 @@ export function ChatBubble({ message, onRetry, onLongPress }: Props) {
     }
   }, 500);
 
-  return (
-    <View style={[styles.wrapper, message.isOwn ? styles.wrapperOwn : styles.wrapperOther]}>
-      {!message.isOwn && (
-        <Text style={styles.senderName}>{message.userName}</Text>
+  const bubbleContent = (
+    <>
+      {!message.isOwn && showSenderName && (
+        <Text style={styles.senderName} numberOfLines={1}>
+          {resolvedName}
+        </Text>
       )}
       <Pressable
         delayLongPress={300}
@@ -591,6 +615,23 @@ export function ChatBubble({ message, onRetry, onLongPress }: Props) {
           ) : null}
         </View>
       </Modal>
+    </>
+  );
+
+  if (message.isOwn) {
+    return <View style={[styles.wrapper, styles.wrapperOwn]}>{bubbleContent}</View>;
+  }
+
+  return (
+    <View style={[styles.incomingRow, !showAvatar && styles.incomingRowGrouped]}>
+      <View style={styles.avatarCol}>
+        {showAvatar ? (
+          <Avatar name={resolvedName} uri={resolvedAvatarUri} size="sm" />
+        ) : (
+          <View style={styles.avatarSpacer} />
+        )}
+      </View>
+      <View style={styles.incomingContent}>{bubbleContent}</View>
     </View>
   );
 }
@@ -599,19 +640,29 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
   StyleSheet.create({
     wrapper: { marginVertical: 4, maxWidth: '82%', gap: 2 },
     wrapperOwn: { alignSelf: 'flex-end', alignItems: 'flex-end' },
-    wrapperOther: { alignSelf: 'flex-start', alignItems: 'flex-start' },
+    incomingRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      width: '100%',
+      marginVertical: 4,
+    },
+    incomingRowGrouped: { marginVertical: 2 },
+    avatarCol: { width: 32, alignItems: 'center', marginTop: 2 },
+    avatarSpacer: { width: 32 },
+    incomingContent: { flexShrink: 1, maxWidth: '82%', alignItems: 'flex-start', gap: 2 },
     senderName: { fontSize: 11, color: c.placeholder, marginBottom: 2, marginLeft: 4 },
     bubble: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
     bubblePressed: { opacity: 0.88 },
-    attachmentList: { gap: 6, minWidth: 210 },
+    attachmentList: { gap: 6, minWidth: 200 },
     imageAttachmentWrap: {
       borderRadius: 12,
       overflow: 'hidden',
       borderWidth: 1,
     },
     attachmentImagePreview: {
-      width: 220,
-      height: 155,
+      width: 212,
+      height: 150,
       backgroundColor: '#111827',
     },
     imageMetaBar: {
@@ -656,7 +707,7 @@ const makeStyles = (c: ReturnType<typeof import('../../hooks/useTheme').useTheme
       fontSize: 10,
     },
     locationCard: {
-      minWidth: 220,
+      minWidth: 205,
       borderRadius: 12,
       borderWidth: 1,
       padding: 10,

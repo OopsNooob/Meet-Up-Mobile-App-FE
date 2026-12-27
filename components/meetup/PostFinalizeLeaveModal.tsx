@@ -109,7 +109,7 @@ function PostFinalizeLeaveBody({
               variant="ghost"
               onPress={onClose}
               disabled={step === 'submitting'}
-              style={styles.flexBtn}
+              style={styles.cancelBtn}
             />
             <Button
               label={
@@ -121,7 +121,7 @@ function PostFinalizeLeaveBody({
               icon={LogOut}
               loading={step === 'submitting'}
               onPress={handleConfirm}
-              style={styles.flexBtn}
+              style={styles.confirmBtn}
               testID="leave-after-finalize-confirm"
             />
           </View>
@@ -142,14 +142,14 @@ function PostFinalizeLeaveBody({
               label={t('common.close')}
               variant="ghost"
               onPress={onClose}
-              style={styles.flexBtn}
+              style={styles.cancelBtn}
             />
             <Button
               label={t('fe2.common.retry')}
               variant="primary"
               icon={RefreshCw}
               onPress={handleRetry}
-              style={styles.flexBtn}
+              style={styles.confirmBtn}
               testID="leave-after-finalize-retry"
             />
           </View>
@@ -189,11 +189,11 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'center',
-    padding: spacing.xl,
+    padding: spacing.lg,
   },
   dialog: {
     borderRadius: radius.xl,
-    padding: spacing.xl,
+    padding: spacing.lg,
     gap: spacing.md,
   },
   headerRow: {
@@ -228,8 +228,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
-  flexBtn: {
+  cancelBtn: {
+    minHeight: 46,
+    paddingHorizontal: spacing.md,
+    flexShrink: 0,
+  },
+  confirmBtn: {
     flex: 1,
     minHeight: 46,
+    paddingHorizontal: spacing.md,
   },
 });

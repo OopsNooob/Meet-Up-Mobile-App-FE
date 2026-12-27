@@ -1,3 +1,4 @@
+import type { MeetupTravelMode } from './api';
 import type { PreferenceLevel } from './domain';
 
 export type { PreferenceLevel } from './domain';
@@ -46,6 +47,10 @@ export type MyMeetupPreference = {
   hasExplicitMeetupPreference: boolean;
   /** Mức chi tối đa của riêng mình (VND). null = không đặt */
   budgetVnd: number | null;
+  /** Ngưỡng thời gian di chuyển tối đa một chiều (giây, 1..10800). null = không giới hạn */
+  maxTravelSeconds: number | null;
+  /** Phương tiện di chuyển cá nhân. null = chưa chọn (engine mặc định xe máy) */
+  travelMode: MeetupTravelMode | null;
   tags: MeetupMemberPreference[];
 };
 
@@ -74,7 +79,14 @@ export type PreferenceSelection = Readonly<Record<string, PreferenceLevel>>;
  * - `manual_fallback`: AI tắt / lỗi / quá lượt → phiên kết thúc, chọn thủ công.
  */
 export type PreferenceDraftMode = 'clarification' | 'proposal' | 'manual_fallback';
-export type PreferenceDraftClarification = 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
+export type PreferenceDraftClarification =
+  | 'none'
+  | 'activity'
+  | 'budget'
+  | 'budget_scope'
+  | 'travel_limit'
+  | 'travel_mode'
+  | 'unsupported';
 
 export type PreferenceDraft = {
   suggestionId: string;
@@ -87,6 +99,10 @@ export type PreferenceDraft = {
   budgetVnd: number | null;
   /** keep = không đổi ngân sách đang có */
   budgetAction: 'keep' | 'set' | 'clear';
+  maxTravelSeconds: number | null;
+  travelLimitAction: 'keep' | 'set' | 'clear';
+  travelMode: MeetupTravelMode | null;
+  travelModeAction: 'keep' | 'set' | 'clear';
   /** Có khi `mode = 'manual_fallback'`: disabled, rate_limited, turn_limit, unsupported_constraint, … */
   fallbackReason?: string;
   /** Catalog tag server dùng cho bản nháp — để đổi activityTagId → tagCode */

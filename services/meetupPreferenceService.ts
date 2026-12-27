@@ -6,6 +6,7 @@ import type {
   MeetupPreferenceSummaryResponse,
   MeetupPreferenceTagResponse,
   MeetupPreferenceWriteScope,
+  MeetupTravelMode,
   SetMeetupPreferencesRequest,
   SuggestMeetupPreferencesRequest,
   SuggestMeetupPreferencesResponse,
@@ -86,16 +87,22 @@ const toDraft = (dto: SuggestMeetupPreferencesResponse): PreferenceDraft => ({
   preferences: (dto.preferences ?? []).map(({ activityTagId, level }) => ({ activityTagId, level })),
   budgetVnd: dto.budgetVnd ?? null,
   budgetAction: dto.budgetAction,
+  maxTravelSeconds: dto.maxTravelSeconds ?? null,
+  travelLimitAction: dto.travelLimitAction ?? 'keep',
+  travelMode: dto.travelMode ?? null,
+  travelModeAction: dto.travelModeAction ?? 'keep',
   ...(dto.fallbackReason ? { fallbackReason: dto.fallbackReason } : {}),
   availableTags: (dto.availableTags ?? []).map(({ activityTagId, tagCode, displayName }) => ({ id: activityTagId, code: tagCode, displayName })),
 });
 
-const toMine =(dto: MeetupMemberPreferenceResponse): MyMeetupPreference => ({
+const toMine = (dto: MeetupMemberPreferenceResponse): MyMeetupPreference => ({
   meetupId: dto.meetupId,
   participantId: dto.participantId,
   userId: dto.userId,
   hasExplicitMeetupPreference: dto.hasExplicitMeetupPreference,
   budgetVnd: dto.budgetVnd ?? null,
+  maxTravelSeconds: dto.maxTravelSeconds ?? null,
+  travelMode: dto.travelMode ?? null,
   tags: (dto.tags ?? []).map(toTag),
 });
 
@@ -123,6 +130,7 @@ export const meetupPreferenceService = {
   /**
    * Thay toàn bộ sở thích của mình trong meetup.
    * `budgetVnd`: số = đặt, null = xóa ngân sách. `draft`: lưu từ bản nháp AI (BE kiểm tra bản nháp còn hợp lệ).
+   * `travel`: chỉ gửi field khác `undefined` (omit = giữ giá trị cũ, `null` = xóa).
    */
   saveMine(
     meetupId: string,
@@ -130,13 +138,18 @@ export const meetupPreferenceService = {
     budgetVnd: number | null,
     draft?: PreferenceDraftLink | null,
     scope: MeetupPreferenceWriteScope = {},
+    travel?: { maxTravelSeconds?: number | null; travelMode?: MeetupTravelMode | null },
   ): Promise<MyMeetupPreference> {
     return call(async () => {
-      // Không gửi maxTravelSeconds/travelMode → BE giữ giá trị đã lưu (omit = preserve, FE2 chỉnh phương tiện)
+      const hasValidMaxTravel =
+        travel?.maxTravelSeconds !== undefined &&
+        (travel.maxTravelSeconds === null || travel.maxTravelSeconds > 0);
       const body: SetMeetupPreferencesRequest = {
         ...scope,
         preferences: [...preferences],
         budgetVnd,
+        ...(hasValidMaxTravel ? { maxTravelSeconds: travel?.maxTravelSeconds } : {}),
+        ...(travel?.travelMode !== undefined ? { travelMode: travel.travelMode } : {}),
         ...(draft ? { aiSuggestionId: draft.suggestionId, aiSuggestionRevision: draft.revision } : {}),
       };
       return toMine((await apiClient.put<MeetupMemberPreferenceResponse>(MEETUP_PREFERENCE_PATHS.mine(meetupId), body)).data);
