@@ -76,8 +76,13 @@ export default function ChatScreen() {
 
   const normalizedMeetupId = normalizeId(meetupId);
   const currentUserId = useAuthStore((s) => s.user?.id ?? 'u1');
+  const currentUserAvatarUrl = useAuthStore((s) => s.user?.avatarUrl ?? null);
   const normalizedCurrentUserId = normalizeId(currentUserId);
   const { friends } = useFriends();
+  const friendsById = useMemo(
+    () => new Map(friends.map((f) => [normalizeId(f.user.id), f.user])),
+    [friends]
+  );
   const storeState = useRecommendationStore();
   const meetupDetail = useMeetupStore((s) =>
     Object.values(s.details).find((d) => normalizeId(d.id) === normalizedMeetupId)
@@ -154,15 +159,24 @@ export default function ChatScreen() {
   const didInitialScrollRef = useRef(false);
   const { status: socketStatus, on, off, joinMeetup } = useSocket();
 
-  const resolveSenderName = useCallback(
+  const resolveSenderProfile = useCallback(
     (senderId: string) => {
-      if (normalizeId(senderId) === normalizedCurrentUserId) return currentUserName;
       const targetId = normalizeId(senderId);
-      const friendMatch = friends.find((f) => normalizeId(f.user.id) === targetId);
-      if (friendMatch) return friendMatch.user.name;
-      return `#${senderId.slice(0, 6)}`;
+      if (targetId === normalizedCurrentUserId) {
+        return { name: currentUserName, avatarUrl: currentUserAvatarUrl };
+      }
+      const friendMatch = friendsById.get(targetId);
+      if (friendMatch) {
+        return { name: friendMatch.name, avatarUrl: friendMatch.avatarUrl ?? null };
+      }
+      return { name: `#${senderId.slice(0, 6)}`, avatarUrl: null };
     },
-    [normalizedCurrentUserId, currentUserName, friends]
+    [normalizedCurrentUserId, currentUserName, currentUserAvatarUrl, friendsById]
+  );
+
+  const resolveSenderName = useCallback(
+    (senderId: string) => resolveSenderProfile(senderId).name,
+    [resolveSenderProfile]
   );
 
   const {
@@ -660,13 +674,28 @@ export default function ChatScreen() {
                 description={t('fe2.chat.empty_desc')}
               />
             }
-            renderItem={({ item }) => (
-              <ChatBubble
-                message={item}
-                onRetry={handleRetry}
-                onLongPress={setActionMessage}
-              />
-            )}
+            renderItem={({ item, index }) => {
+              const prev = index > 0 ? messages[index - 1] : null;
+              const isGrouped = Boolean(
+                prev &&
+                  !item.isOwn &&
+                  !prev.isOwn &&
+                  normalizeId(prev.userId) === normalizeId(item.userId) &&
+                  Math.abs(item.timestamp.getTime() - prev.timestamp.getTime()) <= 5 * 60 * 1000
+              );
+              const profile = resolveSenderProfile(item.userId);
+              return (
+                <ChatBubble
+                  message={item}
+                  displayName={profile.name}
+                  avatarUri={profile.avatarUrl}
+                  showAvatar={!isGrouped}
+                  showSenderName={!isGrouped}
+                  onRetry={handleRetry}
+                  onLongPress={setActionMessage}
+                />
+              );
+            }}
             contentContainerStyle={styles.list}
           />
         </>

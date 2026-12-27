@@ -29,6 +29,7 @@ import {
 } from '@/components/meetup/ChatBubble';
 import { ChatAttachmentSheet } from '@/components/meetup/ChatAttachmentSheet';
 import { ChatMessageActionSheet } from '@/components/meetup/ChatMessageActionSheet';
+import { Avatar } from '@/components/common/Avatar';
 import { InlineAlert } from '@/components/common/InlineAlert';
 import { PaginationHeader } from '@/components/common/PaginationHeader';
 import { EmptyState, ErrorState } from '@/components/common/StateViews';
@@ -79,6 +80,7 @@ export default function DirectChatScreen() {
     forbiddenPeerId === normalizedPeerId ||
     (friendsState.status === 'success' && !matchedFriend);
   const peerName = paramPeerName || matchedFriend?.user.name || `#${peerId.slice(0, 6)}`;
+  const peerAvatarUrl = matchedFriend?.user.avatarUrl ?? null;
   const currentUserName = t('fe2.common.you');
 
   const [inputText, setInputText] = useState('');
@@ -451,6 +453,17 @@ export default function DirectChatScreen() {
       <Stack.Screen
         options={{
           title: peerName,
+          headerTitle: () => (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 220 }}>
+              <Avatar name={peerName} uri={peerAvatarUrl} size="sm" />
+              <Text
+                style={{ fontSize: 16, fontWeight: '700', color: colors.text, flexShrink: 1 }}
+                numberOfLines={1}
+              >
+                {peerName}
+              </Text>
+            </View>
+          ),
           headerRight: isUnfriended
             ? undefined
             : () => (
@@ -579,13 +592,27 @@ export default function DirectChatScreen() {
                 description={t('fe2.direct_chat.empty_desc', { name: peerName })}
               />
             }
-            renderItem={({ item }) => (
-              <ChatBubble
-                message={item}
-                onRetry={handleRetry}
-                onLongPress={setActionMessage}
-              />
-            )}
+            renderItem={({ item, index }) => {
+              const prev = index > 0 ? messages[index - 1] : null;
+              const isGrouped = Boolean(
+                prev &&
+                  !item.isOwn &&
+                  !prev.isOwn &&
+                  normalizeId(prev.userId) === normalizeId(item.userId) &&
+                  Math.abs(item.timestamp.getTime() - prev.timestamp.getTime()) <= 5 * 60 * 1000
+              );
+              return (
+                <ChatBubble
+                  message={item}
+                  displayName={item.isOwn ? currentUserName : peerName}
+                  avatarUri={item.isOwn ? null : peerAvatarUrl}
+                  showAvatar={!isGrouped}
+                  showSenderName={!isGrouped}
+                  onRetry={handleRetry}
+                  onLongPress={setActionMessage}
+                />
+              );
+            }}
             contentContainerStyle={styles.list}
           />
         </>

@@ -14,7 +14,7 @@ export interface AvatarProps {
 const FALLBACK_TONES: Tone[] = ['primary', 'success', 'warning', 'info', 'purple', 'danger'];
 
 export function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const words = name.trim().replace(/^#+/, '').trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return '?';
   const first = words[0][0];
   const last = words.length > 1 ? words[words.length - 1][0] : '';
@@ -29,7 +29,8 @@ function toneFor(name: string): Tone {
 
 export function Avatar({ name, uri, size = 'md', style }: AvatarProps) {
   const { colors } = useTheme();
-  const [failed, setFailed] = useState(false);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const failed = Boolean(uri && failedUri === uri);
   const dimension = avatarSize[size];
   const box = { width: dimension, height: dimension, borderRadius: dimension / 2 };
 
@@ -39,7 +40,7 @@ export function Avatar({ name, uri, size = 'md', style }: AvatarProps) {
         source={{ uri }}
         style={[box, style as object]}
         contentFit="cover"
-        onError={() => setFailed(true)}
+        onError={() => setFailedUri(uri ?? null)}
         accessibilityLabel={name}
       />
     );

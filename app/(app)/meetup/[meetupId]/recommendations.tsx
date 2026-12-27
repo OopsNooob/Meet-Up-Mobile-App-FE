@@ -166,6 +166,7 @@ export default function RecommendationScreen() {
     weatherPolicyEffective,
     sortBy,
     myTravelMode,
+    myMaxTravelSeconds,
     isLoadingMyTravelMode,
     isSavingTravelMode,
     travelModeError,
@@ -191,7 +192,7 @@ export default function RecommendationScreen() {
     toggleLegacyCategory,
     setMemberTravelMode,
     loadMyTravelModeFromServer,
-    updateMyTravelModeOnServer,
+    updateMyTravelPreferenceOnServer,
     loadRecommendationsForMeetup,
     refreshRecommendationRun,
     reopenPreferenceCollectionOnServer,
@@ -501,22 +502,23 @@ export default function RecommendationScreen() {
     [setWeatherPolicy, hasServerData, triggerFilterSkeleton]
   );
 
-  const handleSelectMyTravelMode = useCallback(
-    async (mode: TravelMode) => {
+  const handleSaveMyTravelPreference = useCallback(
+    async (input: { travelMode: TravelMode | null; maxTravelSeconds: number | null }) => {
       if (isRealMeetup) {
-        const res = await updateMyTravelModeOnServer(meetupId, mode);
+        const res = await updateMyTravelPreferenceOnServer(meetupId, input);
         if (res.ok) {
-          toast.show(t('fe2.travel_mode.saved_toast'), { tone: 'success' });
+          toast.show(t('fe2.travel_mode.saved_preference_toast'), { tone: 'success' });
         }
-        return;
+        return res;
       }
-      setMemberTravelMode(currentViewerId, mode);
+      setMemberTravelMode(currentViewerId, input.travelMode ?? 'TWO_WHEELER');
       triggerFilterSkeleton();
+      return { ok: true };
     },
     [
       isRealMeetup,
       meetupId,
-      updateMyTravelModeOnServer,
+      updateMyTravelPreferenceOnServer,
       toast,
       t,
       setMemberTravelMode,
@@ -1112,7 +1114,8 @@ export default function RecommendationScreen() {
 
   const isMeetupClosed =
     activeMeetupDetail?.status === 'cancelled' || activeMeetupDetail?.status === 'finished';
-  const effectiveWeatherPolicy: WeatherPolicy = hasServerData
+  const hasActiveRun = hasServerData && Boolean(runId) && runStatus !== 'IDLE';
+  const effectiveWeatherPolicy: WeatherPolicy = hasActiveRun
     ? weatherPolicyEffective
     : weatherPolicy;
   const hasPendingWeatherPolicyChange =
@@ -1124,7 +1127,7 @@ export default function RecommendationScreen() {
     weatherPolicy !== weatherPolicyRequested;
   const weatherPolicyPillInfo = useMemo(() => {
     if (
-      hasServerData &&
+      hasActiveRun &&
       weatherPolicyRequested === 'FILTER_OUTDOOR' &&
       weatherPolicyEffective === 'WARN_ONLY'
     ) {
@@ -1153,28 +1156,33 @@ export default function RecommendationScreen() {
       bg: colors.warningLight,
       fg: colors.warning,
     };
-  }, [hasServerData, weatherPolicyRequested, weatherPolicyEffective, effectiveWeatherPolicy, colors, t]);
+  }, [hasActiveRun, weatherPolicyRequested, weatherPolicyEffective, effectiveWeatherPolicy, colors, t]);
   const showPreferenceRoundBar =
     hasServerData && !isMeetupClosed && finalizedCandidateKey === null;
 
-  const myServerTravelMode: TravelMode = useMemo(() => {
+  const myServerParticipant = useMemo(
+    () =>
+      participants?.find(
+        (p) =>
+          (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
+          p.id.toLowerCase() === currentViewerId.toLowerCase()
+      ),
+    [participants, authUserId, currentViewerId]
+  );
+
+  const myServerTravelMode: TravelMode | null = useMemo(() => {
     if (!isRealMeetup) {
-      return memberTravelModes[currentViewerId] ?? 'TWO_WHEELER';
+      return memberTravelModes[currentViewerId] ?? null;
     }
-    const participantMode = participants?.find(
-      (p) =>
-        (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
-        p.id.toLowerCase() === currentViewerId.toLowerCase()
-    )?.travelMode;
-    return myTravelMode ?? participantMode ?? 'TWO_WHEELER';
-  }, [
-    isRealMeetup,
-    memberTravelModes,
-    currentViewerId,
-    myTravelMode,
-    participants,
-    authUserId,
-  ]);
+    return myTravelMode ?? myServerParticipant?.travelMode ?? null;
+  }, [isRealMeetup, memberTravelModes, currentViewerId, myTravelMode, myServerParticipant]);
+
+  const myServerMaxTravelSeconds: number | null = useMemo(() => {
+    if (!isRealMeetup) {
+      return myMaxTravelSeconds;
+    }
+    return myMaxTravelSeconds ?? myServerParticipant?.maxTravelSeconds ?? null;
+  }, [isRealMeetup, myMaxTravelSeconds, myServerParticipant]);
 
   const canEditTravelMode = useMemo(() => {
     if (!isRealMeetup) return true;
@@ -2126,12 +2134,13 @@ export default function RecommendationScreen() {
         visible={travelModalVisible}
         onClose={() => setTravelModalVisible(false)}
         currentMode={myServerTravelMode}
+        currentMaxTravelSeconds={myServerMaxTravelSeconds}
         canEdit={canEditTravelMode}
         lockedReasonText={!canEditTravelMode ? t('fe2.travel_mode.locked_notice') : undefined}
         isLoading={isLoadingMyTravelMode}
         isSaving={isSavingTravelMode}
         error={travelModeError}
-        onSelectMode={handleSelectMyTravelMode}
+        onSaveTravelPreference={handleSaveMyTravelPreference}
         routingPreference={effectiveRoutingPreference}
         requestedRoutingPreference={requestedRoutingPreference}
         hasRunData={Boolean(runId)}

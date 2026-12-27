@@ -127,3 +127,31 @@ export function draftToSelection(
   }
   return selection;
 }
+
+/** Giới hạn BE cho `maxTravelSeconds` (nguyên 1..10800 giây = 1..180 phút; tuyệt đối không gửi 0). */
+export const MAX_TRAVEL_SECONDS = 10_800;
+export const MIN_TRAVEL_MINUTES = 1;
+export const MAX_TRAVEL_MINUTES = 180;
+export const TRAVEL_MINUTE_PRESETS = [15, 20, 30, 45, 60] as const;
+
+export function parseTravelMinutesInput(text: string): number | null {
+  const digits = text.replace(/\D/g, '');
+  return digits === '' ? null : Number(digits);
+}
+
+export function formatTravelMinutes(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '';
+  return String(Math.max(MIN_TRAVEL_MINUTES, Math.round(seconds / 60)));
+}
+
+export function travelMinutesToSeconds(minutes: number | null): number | null {
+  if (minutes === null) return null;
+  return minutes * 60;
+}
+
+export function validateTravelMinutes(minutes: number | null): 'too_small' | 'too_large' | null {
+  if (minutes === null) return null;
+  if (minutes < MIN_TRAVEL_MINUTES) return 'too_small';
+  if (minutes > MAX_TRAVEL_MINUTES) return 'too_large';
+  return null;
+}

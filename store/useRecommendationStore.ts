@@ -14,6 +14,7 @@ import type {
   CreateRecommendationRunRequest,
   LegacyRecommendationCategory,
   MeetupDetailResponse,
+  MeetupTravelMode,
   RecommendationFeedbackEventType,
   RecommendationPlaceDetail,
   RecommendationResultResponse,
@@ -1463,6 +1464,7 @@ interface RecommendationState {
 
   // Travel Mode & Traffic (FE-24)
   myTravelMode: TravelMode | null;
+  myMaxTravelSeconds: number | null;
   isLoadingMyTravelMode: boolean;
   isSavingTravelMode: boolean;
   travelModeError: ApiError | null;
@@ -1529,7 +1531,16 @@ interface RecommendationState {
 
   // Real Backend API Actions
   clearTravelModeError: () => void;
+  syncMyTravelPreferenceLocal: (
+    meetupId: string,
+    travelMode: MeetupTravelMode | null,
+    maxTravelSeconds: number | null
+  ) => void;
   loadMyTravelModeFromServer: (meetupId: string) => Promise<void>;
+  updateMyTravelPreferenceOnServer: (
+    meetupId: string,
+    input: { travelMode: MeetupTravelMode | null; maxTravelSeconds: number | null }
+  ) => Promise<{ ok: boolean; error?: ApiError }>;
   updateMyTravelModeOnServer: (
     meetupId: string,
     mode: TravelMode
@@ -1665,6 +1676,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
   sortBy: 'rank',
 
   myTravelMode: null,
+  myMaxTravelSeconds: null,
   isLoadingMyTravelMode: false,
   isSavingTravelMode: false,
   travelModeError: null,
@@ -1822,6 +1834,39 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
 
   clearTravelModeError: () => set({ travelModeError: null }),
 
+  syncMyTravelPreferenceLocal: (
+    meetupId: string,
+    travelMode: MeetupTravelMode | null,
+    maxTravelSeconds: number | null
+  ) =>
+    set((state) => {
+      if (state.activeMeetupId?.toLowerCase() !== meetupId.toLowerCase()) {
+        return {};
+      }
+      const viewerId = useAuthStore.getState().user?.id ?? state.currentViewerId;
+      const effectiveMode: TravelMode = travelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
+      return {
+        myTravelMode: travelMode,
+        myMaxTravelSeconds: maxTravelSeconds,
+        memberTravelModes: {
+          ...state.memberTravelModes,
+          [viewerId]: effectiveMode,
+          ...(state.currentViewerId ? { [state.currentViewerId]: effectiveMode } : {}),
+        },
+        activeMeetupDetail: state.activeMeetupDetail
+          ? {
+              ...state.activeMeetupDetail,
+              participants: state.activeMeetupDetail.participants.map((p) =>
+                p.userId.toLowerCase() === viewerId.toLowerCase() ||
+                p.id.toLowerCase() === state.currentViewerId.toLowerCase()
+                  ? { ...p, travelMode, maxTravelSeconds }
+                  : p
+              ),
+            }
+          : state.activeMeetupDetail,
+      };
+    }),
+
   loadMyTravelModeFromServer: async (meetupId: string) => {
     if (!UUID_REGEX.test(meetupId)) return;
     set({ isLoadingMyTravelMode: true, travelModeError: null });
@@ -1831,7 +1876,8 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       const mode: TravelMode = pref.travelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
       set((state) => ({
         isLoadingMyTravelMode: false,
-        myTravelMode: pref.travelMode ?? 'TWO_WHEELER',
+        myTravelMode: pref.travelMode ?? null,
+        myMaxTravelSeconds: pref.maxTravelSeconds ?? null,
         memberTravelModes: {
           ...state.memberTravelModes,
           [viewerId]: mode,
@@ -1845,7 +1891,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
     }
   },
 
-  updateMyTravelModeOnServer: async (meetupId: string, mode: TravelMode) => {
+  updateMyTravelPreferenceOnServer: async (
+    meetupId: string,
+    input: { travelMode: MeetupTravelMode | null; maxTravelSeconds: number | null }
+  ) => {
     if (!UUID_REGEX.test(meetupId)) {
       return { ok: false };
     }
@@ -1862,31 +1911,36 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             .filter((tag) => tag.source === 'meetup_input')
             .map((tag) => ({ activityTagId: tag.activityTagId, level: tag.level }))
         : [];
+      const sanitizedMaxTravelSeconds =
+        input.maxTravelSeconds === null
+          ? null
+          : Math.min(10_800, Math.max(1, Math.round(input.maxTravelSeconds)));
 
       const updated = await recommendationService.saveMyMeetupPreferences(meetupId, {
         preferences: explicitPrefs,
         budgetVnd: currentPref.budgetVnd ?? null,
-        ...(currentPref.maxTravelSeconds !== undefined
-          ? { maxTravelSeconds: currentPref.maxTravelSeconds }
-          : {}),
-        travelMode: mode,
+        maxTravelSeconds: sanitizedMaxTravelSeconds,
+        travelMode: input.travelMode,
         expectedCollectionCycle,
         expectedPreferenceRound,
       });
 
       const viewerId = updated.userId || useAuthStore.getState().user?.id || get().currentViewerId;
       const participantEntityId = updated.participantId || get().currentViewerId;
-      const resolvedMode: TravelMode = updated.travelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
+      const savedTravelMode: MeetupTravelMode | null = updated.travelMode ?? null;
+      const savedMaxTravelSeconds: number | null = updated.maxTravelSeconds ?? null;
+      const effectiveMode: TravelMode = savedTravelMode === 'DRIVE' ? 'DRIVE' : 'TWO_WHEELER';
 
       set((curr) => ({
         isSavingTravelMode: false,
         travelModeError: null,
-        myTravelMode: resolvedMode,
+        myTravelMode: savedTravelMode,
+        myMaxTravelSeconds: savedMaxTravelSeconds,
         memberTravelModes: {
           ...curr.memberTravelModes,
-          [viewerId]: resolvedMode,
-          ...(participantEntityId ? { [participantEntityId]: resolvedMode } : {}),
-          ...(curr.currentViewerId ? { [curr.currentViewerId]: resolvedMode } : {}),
+          [viewerId]: effectiveMode,
+          ...(participantEntityId ? { [participantEntityId]: effectiveMode } : {}),
+          ...(curr.currentViewerId ? { [curr.currentViewerId]: effectiveMode } : {}),
         },
         activeMeetupDetail: curr.activeMeetupDetail
           ? {
@@ -1894,7 +1948,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
               participants: curr.activeMeetupDetail.participants.map((p) =>
                 p.userId.toLowerCase() === viewerId.toLowerCase() ||
                 p.id.toLowerCase() === participantEntityId.toLowerCase()
-                  ? { ...p, travelMode: resolvedMode }
+                  ? { ...p, travelMode: savedTravelMode, maxTravelSeconds: savedMaxTravelSeconds }
                   : p
               ),
             }
@@ -1906,7 +1960,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             memberEtas: place.memberEtas.map((m) =>
               m.participantId.toLowerCase() === participantEntityId.toLowerCase() ||
               m.participantId.toLowerCase() === viewerId.toLowerCase()
-                ? { ...m, travelMode: resolvedMode }
+                ? { ...m, travelMode: effectiveMode }
                 : m
             ),
             ...(prevViewer
@@ -1915,7 +1969,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
                     ...place.viewerFeaturesByMember,
                     [curr.currentViewerId]: {
                       ...prevViewer,
-                      travelMode: resolvedMode,
+                      travelMode: effectiveMode,
                     },
                   },
                 }
@@ -1943,6 +1997,12 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       return { ok: false, error: normalized };
     }
   },
+
+  updateMyTravelModeOnServer: async (meetupId: string, mode: TravelMode) =>
+    get().updateMyTravelPreferenceOnServer(meetupId, {
+      travelMode: mode,
+      maxTravelSeconds: get().myMaxTravelSeconds,
+    }),
 
   loadRecommendationsForMeetup: async (meetupId: string, explicitRunId?: string) => {
     const prev = get();
@@ -1975,6 +2035,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             weatherPolicyRequested: 'WARN_ONLY',
             weatherPolicyEffective: 'WARN_ONLY',
             myTravelMode: null,
+            myMaxTravelSeconds: null,
             travelModeError: null,
             basePlaces: [],
             meetupMembers: [],
@@ -2044,12 +2105,13 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
             false,
             null
           );
-        const idleTravelMode =
-          meetup.participants.find(
-            (p) =>
-              (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
-              p.id.toLowerCase() === idleViewerId.toLowerCase()
-          )?.travelMode ?? null;
+        const idleParticipant = meetup.participants.find(
+          (p) =>
+            (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
+            p.id.toLowerCase() === idleViewerId.toLowerCase()
+        );
+        const idleTravelMode = idleParticipant?.travelMode ?? null;
+        const idleMaxTravelSeconds = idleParticipant?.maxTravelSeconds ?? null;
         set({
           activeMeetupId: meetupId,
           activeViewerUserId: authUserId ?? null,
@@ -2080,6 +2142,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           weatherPolicyEffective: 'WARN_ONLY',
           contextStatus: 'CURRENT_CONTEXT',
           myTravelMode: idleTravelMode,
+          myMaxTravelSeconds: idleMaxTravelSeconds,
           currentViewerId: idleViewerId,
           basePlaces: [],
           votedCandidateKey: null,
@@ -2142,12 +2205,13 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
           )
         : [];
 
-      const callerTravelModeFromMeetup =
-        meetup.participants.find(
-          (p) =>
-            (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
-            p.id.toLowerCase() === (viewerParticipantId ?? '').toLowerCase()
-        )?.travelMode ?? null;
+      const callerParticipantFromMeetup = meetup.participants.find(
+        (p) =>
+          (authUserId && p.userId.toLowerCase() === authUserId.toLowerCase()) ||
+          p.id.toLowerCase() === (viewerParticipantId ?? '').toLowerCase()
+      );
+      const callerTravelModeFromMeetup = callerParticipantFromMeetup?.travelMode ?? null;
+      const callerMaxTravelFromMeetup = callerParticipantFromMeetup?.maxTravelSeconds ?? null;
 
       const myVotedKey =
         run.myVoteRecommendationPlaceId !== undefined
@@ -2208,6 +2272,7 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
         weatherPolicyRequested: run.weatherPolicyRequested ?? 'WARN_ONLY',
         weatherPolicyEffective: run.weatherPolicyEffective ?? 'WARN_ONLY',
         myTravelMode: callerTravelModeFromMeetup,
+        myMaxTravelSeconds: callerMaxTravelFromMeetup,
         currentViewerId: viewerParticipantId,
         basePlaces: mappedPlaces,
         votedCandidateKey: myVotedKey,

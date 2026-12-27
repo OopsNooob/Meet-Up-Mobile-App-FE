@@ -1,8 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Ban, Flag, Info, Lock, RotateCcw, Save, ShieldCheck, Sparkles, UserRound, Wallet, type LucideIcon } from 'lucide-react-native';
+import {
+  Ban,
+  Bike,
+  Car,
+  Clock,
+  Flag,
+  Info,
+  Lock,
+  Navigation,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react-native';
 import {
   Button,
   Card,
@@ -27,22 +43,30 @@ import { loadProfilePrefill, useMyMeetupPreference, type MyMeetupPreferenceData 
 import { useTheme } from '@/hooks/useTheme';
 import { getPreferenceWriteScope, MAX_BUDGET_VND, meetupPreferenceService, toPreferenceError } from '@/services/meetupPreferenceService';
 import { useAuthStore } from '@/store/useAuthStore';
-import { fontSize, fontWeight, iconSize, spacing } from '@/theme';
+import { useRecommendationStore } from '@/store/useRecommendationStore';
+import { fontSize, fontWeight, iconSize, radius, spacing } from '@/theme';
+import type { MeetupTravelMode } from '@/types/api';
 import type { MeetupDetail, MeetupError, MeetupStatus } from '@/types/meetup';
 import type { ActivityTag, PreferenceDraft, PreferenceDraftLink, PreferenceSelection } from '@/types/preference';
 import { getMeetupErrorMessage } from '@/utils/meetup';
 import {
   draftToSelection,
   formatBudgetVnd,
+  formatTravelMinutes,
   fromSelection,
   isSameSelection,
   parseBudgetInput,
+  parseTravelMinutesInput,
   toMeetupPreferenceInputs,
   toSelection,
+  TRAVEL_MINUTE_PRESETS,
+  travelMinutesToSeconds,
+  validateTravelMinutes,
 } from '@/utils/preferences';
 
 /** Đủ chữ số cho MAX_BUDGET_VND (10 số) — chặn nhập dài hơn để Number() không mất chính xác */
 const MAX_BUDGET_DIGITS = String(MAX_BUDGET_VND).length;
+const MAX_TRAVEL_MINUTE_DIGITS = 3;
 
 /**
  * FE-09 — sở thích tạm thời + ngân sách của mình cho MỘT meetup.
@@ -157,6 +181,23 @@ function PreferenceForm({
   /** Ngân sách đã lưu trên server — mốc so sánh như `baseline` */
   const [baselineBudget, setBaselineBudget] = useState<number | null>(data.preference.budgetVnd);
   const [budgetText, setBudgetText] = useState(() => formatBudgetVnd(data.preference.budgetVnd));
+  /** Phương tiện cá nhân (TWO_WHEELER | DRIVE | null) */
+  const [baselineTravelMode, setBaselineTravelMode] = useState<MeetupTravelMode | null>(
+    data.preference.travelMode,
+  );
+  const [travelMode, setTravelMode] = useState<MeetupTravelMode | null>(data.preference.travelMode);
+  const [travelModeTouchedByAi, setTravelModeTouchedByAi] = useState(false);
+  /** Ngưỡng thời gian đi tối đa một chiều (giây trên BE, phút trên UI) */
+  const [baselineMaxTravelSeconds, setBaselineMaxTravelSeconds] = useState<number | null>(
+    data.preference.maxTravelSeconds,
+  );
+  const [baselineTravelMinutesText, setBaselineTravelMinutesText] = useState(() =>
+    formatTravelMinutes(data.preference.maxTravelSeconds),
+  );
+  const [travelMinutesText, setTravelMinutesText] = useState(() =>
+    formatTravelMinutes(data.preference.maxTravelSeconds),
+  );
+  const [maxTravelTouchedByAi, setMaxTravelTouchedByAi] = useState(false);
   /** Form đang mang bản nháp AI → gửi kèm khi lưu */
   const [draftLink, setDraftLink] = useState<PreferenceDraftLink | null>(null);
   const [saving, setSaving] = useState(false);
@@ -170,10 +211,32 @@ function PreferenceForm({
 
   const budget = parseBudgetInput(budgetText);
   const budgetError = budget !== null && budget > MAX_BUDGET_VND ? t('meetup.preferences.budget.too_large') : null;
-  const changed = !isSameSelection(selection, baseline) || budget !== baselineBudget;
+  const parsedTravelMinutes = parseTravelMinutesInput(travelMinutesText);
+  const travelMinutesIssue = validateTravelMinutes(parsedTravelMinutes);
+  const travelMinutesError =
+    travelMinutesIssue === 'too_small'
+      ? t('meetup.preferences.travel_limit.too_small')
+      : travelMinutesIssue === 'too_large'
+        ? t('meetup.preferences.travel_limit.too_large')
+        : null;
+  const resolvedMaxTravelSeconds =
+    travelMinutesText === baselineTravelMinutesText && !maxTravelTouchedByAi
+      ? baselineMaxTravelSeconds
+      : travelMinutesIssue
+        ? null
+        : travelMinutesToSeconds(parsedTravelMinutes);
+  const travelModeChanged = travelMode !== baselineTravelMode;
+  const maxTravelChanged =
+    travelMinutesText !== baselineTravelMinutesText ||
+    resolvedMaxTravelSeconds !== baselineMaxTravelSeconds;
+  const changed =
+    !isSameSelection(selection, baseline) ||
+    budget !== baselineBudget ||
+    travelModeChanged ||
+    maxTravelChanged;
   // Bị khóa thì không còn gì "chưa lưu" để cảnh báo
   const dirty = editable && changed;
-  const canSave = editable && !saving && !resetting && !budgetError && (changed || !hasExplicit);
+  const canSave = editable && !saving && !resetting && !budgetError && !travelMinutesError && (changed || !hasExplicit);
 
   useEffect(
     () =>
@@ -202,6 +265,25 @@ function PreferenceForm({
     setSubmitError(null);
   };
 
+  const updateTravelMinutes = (text: string) => {
+    const digits = text.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, MAX_TRAVEL_MINUTE_DIGITS);
+    setTravelMinutesText(digits);
+    setMaxTravelTouchedByAi(false);
+    setSubmitError(null);
+  };
+
+  const selectTravelPreset = (minutes: number | null) => {
+    setTravelMinutesText(minutes === null ? '' : String(minutes));
+    setMaxTravelTouchedByAi(false);
+    setSubmitError(null);
+  };
+
+  const selectTravelMode = (next: MeetupTravelMode | null) => {
+    setTravelMode(next);
+    setTravelModeTouchedByAi(false);
+    setSubmitError(null);
+  };
+
   /** AI đã đủ thông tin → điền vào form (chưa lưu). `preferences: []` = giữ mặc định hồ sơ → không đụng phần tag. */
   const applyDraft = (draft: PreferenceDraft) => {
     const merged = [...tags];
@@ -217,12 +299,28 @@ function PreferenceForm({
     }
     if (draft.budgetAction === 'set') setBudgetText(formatBudgetVnd(draft.budgetVnd));
     if (draft.budgetAction === 'clear') setBudgetText('');
+    if (draft.travelModeAction === 'set') {
+      setTravelMode(draft.travelMode);
+      setTravelModeTouchedByAi(true);
+    }
+    if (draft.travelModeAction === 'clear') {
+      setTravelMode(null);
+      setTravelModeTouchedByAi(true);
+    }
+    if (draft.travelLimitAction === 'set') {
+      setTravelMinutesText(formatTravelMinutes(draft.maxTravelSeconds));
+      setMaxTravelTouchedByAi(true);
+    }
+    if (draft.travelLimitAction === 'clear') {
+      setTravelMinutesText('');
+      setMaxTravelTouchedByAi(true);
+    }
     setDraftLink({ suggestionId: draft.suggestionId, revision: draft.revision });
     setSubmitError(null);
   };
 
   const save = async () => {
-    if (savingRef.current || !editable || budgetError) return;
+    if (savingRef.current || !editable || budgetError || travelMinutesError) return;
     const { inputs, missing } = toMeetupPreferenceInputs(selection, tags);
     if (missing.length > 0) {
       setSubmitError(t('meetup.preferences.tags_unavailable'));
@@ -232,11 +330,36 @@ function PreferenceForm({
     setSaving(true);
     setSubmitError(null);
     try {
-      const result = await meetupPreferenceService.saveMine(meetup.id, inputs, budget, draftLink, getPreferenceWriteScope(meetup));
+      const travelPatch: { maxTravelSeconds?: number | null; travelMode?: MeetupTravelMode | null } = {};
+      if (travelModeChanged || travelModeTouchedByAi) {
+        travelPatch.travelMode = travelMode;
+      }
+      if (maxTravelChanged || maxTravelTouchedByAi) {
+        travelPatch.maxTravelSeconds = resolvedMaxTravelSeconds;
+      }
+      const result = await meetupPreferenceService.saveMine(
+        meetup.id,
+        inputs,
+        budget,
+        draftLink,
+        getPreferenceWriteScope(meetup),
+        travelPatch,
+      );
       const savedSelection = toSelection(result.tags);
+      const savedMinutesText = formatTravelMinutes(result.maxTravelSeconds);
       setBaselineBudget(result.budgetVnd);
       setBudgetText(formatBudgetVnd(result.budgetVnd));
+      setBaselineTravelMode(result.travelMode);
+      setTravelMode(result.travelMode);
+      setTravelModeTouchedByAi(false);
+      setBaselineMaxTravelSeconds(result.maxTravelSeconds);
+      setBaselineTravelMinutesText(savedMinutesText);
+      setTravelMinutesText(savedMinutesText);
+      setMaxTravelTouchedByAi(false);
       setDraftLink(null);
+      useRecommendationStore
+        .getState()
+        .syncMyTravelPreferenceLocal(meetup.id, result.travelMode, result.maxTravelSeconds);
       setTags((prev) => {
         const known = new Set(prev.map((tag) => tag.code));
         return [
@@ -373,7 +496,11 @@ function PreferenceForm({
           writeScope={getPreferenceWriteScope(meetup)}
           disabled={saving || resetting}
           onProposal={applyDraft}
-          onSessionReset={() => setDraftLink(null)}
+          onSessionReset={() => {
+            setDraftLink(null);
+            setTravelModeTouchedByAi(false);
+            setMaxTravelTouchedByAi(false);
+          }}
           onStaleState={onStaleState}
         />
       )}
@@ -428,6 +555,159 @@ function PreferenceForm({
         )}
       </Card>
 
+      <Card style={styles.card} testID="meetup-preference-travel-mode">
+        <View style={styles.sourceRow}>
+          <Navigation size={iconSize.sm} color={colors.subtext} />
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {t('meetup.preferences.travel_mode.title')}
+          </Text>
+        </View>
+        {editable ? (
+          <>
+            <View style={styles.choiceRow}>
+              {(
+                [
+                  { value: null, label: t('meetup.preferences.travel_mode.unset'), icon: null },
+                  { value: 'TWO_WHEELER', label: t('meetup.preferences.travel_mode.two_wheeler'), icon: Bike },
+                  { value: 'DRIVE', label: t('meetup.preferences.travel_mode.drive'), icon: Car },
+                ] as const
+              ).map((option) => {
+                const active = travelMode === option.value;
+                const Icon = option.icon;
+                return (
+                  <TouchableOpacity
+                    key={option.value ?? 'unset'}
+                    style={[
+                      styles.choiceBtn,
+                      {
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.primaryLight : colors.surfaceAlt,
+                      },
+                      (saving || resetting) && styles.choiceDisabled,
+                    ]}
+                    disabled={saving || resetting}
+                    onPress={() => selectTravelMode(option.value)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                  >
+                    {Icon && (
+                      <Icon size={16} color={active ? colors.primary : colors.subtext} />
+                    )}
+                    <Text
+                      style={[
+                        styles.choiceBtnText,
+                        { color: active ? colors.primary : colors.text },
+                        active && styles.choiceBtnTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {option.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Text style={[styles.hint, { color: colors.subtext }]}>
+              {t('meetup.preferences.travel_mode.hint')}
+            </Text>
+          </>
+        ) : (
+          <Text style={[styles.hint, { color: colors.subtext }]}>
+            {baselineTravelMode === 'DRIVE'
+              ? t('meetup.preferences.travel_mode.drive')
+              : baselineTravelMode === 'TWO_WHEELER'
+                ? t('meetup.preferences.travel_mode.two_wheeler')
+                : t('meetup.preferences.travel_mode.readonly_unset')}
+          </Text>
+        )}
+      </Card>
+
+      <Card style={styles.card} testID="meetup-preference-max-travel">
+        <View style={styles.sourceRow}>
+          <Clock size={iconSize.sm} color={colors.subtext} />
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {t('meetup.preferences.travel_limit.title')}
+          </Text>
+        </View>
+        {editable ? (
+          <>
+            <View style={styles.chipWrap}>
+              <TouchableOpacity
+                style={[
+                  styles.presetChip,
+                  {
+                    borderColor: travelMinutesText === '' ? colors.primary : colors.border,
+                    backgroundColor: travelMinutesText === '' ? colors.primaryLight : colors.surfaceAlt,
+                  },
+                  (saving || resetting) && styles.choiceDisabled,
+                ]}
+                disabled={saving || resetting}
+                onPress={() => selectTravelPreset(null)}
+              >
+                <Text
+                  style={[
+                    styles.presetChipText,
+                    { color: travelMinutesText === '' ? colors.primary : colors.subtext },
+                    travelMinutesText === '' && styles.choiceBtnTextActive,
+                  ]}
+                >
+                  {t('meetup.preferences.travel_limit.unlimited')}
+                </Text>
+              </TouchableOpacity>
+              {TRAVEL_MINUTE_PRESETS.map((minutes) => {
+                const active = parsedTravelMinutes === minutes && !travelMinutesIssue;
+                return (
+                  <TouchableOpacity
+                    key={minutes}
+                    style={[
+                      styles.presetChip,
+                      {
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.primaryLight : colors.surfaceAlt,
+                      },
+                      (saving || resetting) && styles.choiceDisabled,
+                    ]}
+                    disabled={saving || resetting}
+                    onPress={() => selectTravelPreset(minutes)}
+                  >
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        { color: active ? colors.primary : colors.subtext },
+                        active && styles.choiceBtnTextActive,
+                      ]}
+                    >
+                      {t('meetup.preferences.travel_limit.minutes_chip', { minutes })}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TextField
+              value={travelMinutesText}
+              onChangeText={updateTravelMinutes}
+              placeholder={t('meetup.preferences.travel_limit.placeholder')}
+              keyboardType="number-pad"
+              inputMode="numeric"
+              maxLength={MAX_TRAVEL_MINUTE_DIGITS}
+              editable={!saving && !resetting}
+              accessibilityLabel={t('meetup.preferences.travel_limit.title')}
+              error={travelMinutesError}
+              hint={t('meetup.preferences.travel_limit.hint')}
+              testID="meetup-preference-max-travel-input"
+            />
+          </>
+        ) : (
+          <Text style={[styles.hint, { color: colors.subtext }]}>
+            {baselineMaxTravelSeconds === null
+              ? t('meetup.preferences.travel_limit.none')
+              : t('meetup.preferences.travel_limit.value', {
+                  minutes: formatTravelMinutes(baselineMaxTravelSeconds),
+                })}
+          </Text>
+        )}
+      </Card>
+
       {editable && (
         <Button
           label={t('meetup.preferences.reset_from_profile')}
@@ -471,4 +751,29 @@ const styles = StyleSheet.create({
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   hint: { fontSize: fontSize.sm, lineHeight: fontSize.sm * 1.4, flexShrink: 1 },
+  choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  choiceBtn: {
+    flexGrow: 1,
+    flexBasis: '28%',
+    minWidth: 96,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+  },
+  choiceBtnText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
+  choiceBtnTextActive: { fontWeight: fontWeight.bold },
+  choiceDisabled: { opacity: 0.55 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  presetChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  presetChipText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
 });

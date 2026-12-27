@@ -599,8 +599,8 @@ export interface SuggestMeetupPreferencesResponse {
   travelMode?: MeetupTravelMode | null;
   travelLimitAction?: 'keep' | 'set' | 'clear';
   travelModeAction?: 'keep' | 'set' | 'clear';
-  /** BE v8.8 also supports `'travel_limit' | 'travel_mode'` when FE1 extends `PreferenceDraftClarification`. */
-  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'unsupported';
+  /** BE v8.8 supports `'travel_limit' | 'travel_mode'` for travel draft clarifications. */
+  clarification: 'none' | 'activity' | 'budget' | 'budget_scope' | 'travel_limit' | 'travel_mode' | 'unsupported';
   saved: false;
   availableTags: {
     activityTagId: number;
