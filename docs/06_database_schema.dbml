@@ -1,10 +1,12 @@
   // MeetUp Backend database schema
   // Import this file at https://dbdiagram.io/ to view the ERD.
   // Database: PostgreSQL + PostGIS. Current user locations stay in Redis with TTL.
+  // Includes section 9.1 time polls and nullable meetup time, schedule revisions,
+  // reminders, and the Moments tables described in the backend contract.
 
   Project MeetUp_Backend {
     database_type: 'PostgreSQL'
-    Note: 'Schema for the agreed project scope. Budget filter and Google priceLevel are intentionally excluded.'
+    Note: 'Meetup member budgets are stored as user inputs. Budget ranking/filter algorithm remains separately owned.'
   }
 
   Enum friendship_status {
@@ -50,12 +52,31 @@
     dismissed
   }
 
+  Enum moment_audience {
+    members
+    friends
+  }
+
+  Enum moment_post_status {
+    uploading
+    ready
+    deleted
+  }
+
+  Enum moment_attachment_kind {
+    photo
+    video
+  }
+
   Table user_accounts {
     id uuid [pk]
     email varchar(255) [not null, unique]
+    role varchar(20) [not null, default: 'user', note: 'Only user/admin. Provision admin through controlled database operations; never from public signup.']
     password_hash varchar(255) // Null for an account that only uses Google OAuth.
     display_name varchar(100) [not null]
     avatar_url varchar(1000)
+    public_handle varchar(128) [unique, note: 'Nullable stable QR handle. It is opaque and never an internal account ID.']
+    public_handle_disabled_at timestamptz [note: 'Non-null means handle must not resolve. Rotate replaces public_handle and clears this value.']
     is_locked boolean [not null, default: false]
     locked_reason varchar(500)
     last_login_at timestamptz
@@ -128,7 +149,9 @@
 
   Table activity_tags {
     id smallint [pk]
-    code varchar(50) [not null, unique] // food, coffee, movie, mall, park, entertainment
+    code varchar(50) [not null, unique] // stable product code
+    parent_activity_tag_id smallint [ref: > activity_tags.id, note: 'Nullable, two-tier catalog']
+    aliases text[] [not null, note: 'Optional Vietnamese catalog hints']
     display_name varchar(100) [not null]
     is_active boolean [not null, default: true]
   }
@@ -152,6 +175,7 @@
     sharing_expires_at timestamptz [note: 'Null = no time limit; required null when off.']
     use_approximate_location boolean [not null, default: false]
     nearby_feature_enabled boolean [not null, default: false]
+    friend_live_location_enabled boolean [not null, default: false, note: 'Explicit owner opt-in for ephemeral friend live-location fan-out.']
     selected_friend_ids uuid[] [not null, note: 'Empty unless selected_friends; 1..100 unique other account IDs. Accepted friendship rechecked on every access.']
     updated_at timestamptz [not null]
   }
@@ -161,11 +185,23 @@
     organizer_id uuid [not null]
     title varchar(150) [not null]
     description varchar(1000)
-    scheduled_at timestamptz [not null]
+    scheduled_at timestamptz [note: 'Null while time is pending; required for selected/finished meetups.']
+    schedule_revision integer [not null, default: 0]
+    collection_cycle integer [not null, default: 1]
+    preference_deadline_at timestamptz [note: 'Response deadline of the current preference round. Null for legacy rounds.']
+    preference_closed_at timestamptz [note: 'Explicit early closure of the current preference round. Cleared on reopen.']
+    invitation_deadline_at timestamptz [not null, note: 'Must be at or before scheduled_at when the official time exists.']
     vote_deadline_at timestamptz
-    search_radius_m integer [not null]
+    search_radius_m integer [note: 'Required for RECOMMENDATION; null for DIRECT.']
+    place_type varchar(100) [note: 'Recommendation category; null for DIRECT.']
+    place_selection_mode varchar(20) [not null, default: 'RECOMMENDATION', note: 'RECOMMENDATION or DIRECT, fixed at creation.']
+    direct_place jsonb [note: 'DIRECT only. Stores provider GOOGLE_PLACES and placeId. No Google presentation fields.']
     status meetup_status [not null, default: 'draft']
+    preference_collection_status varchar(10) [not null, default: 'COLLECTING', note: 'LOCKED iff active recommendation run ID is set.']
+    preference_round integer [not null, default: 1]
+    active_recommendation_run_id uuid
     chosen_recommendation_place_id uuid
+    chosen_run_id uuid
     chosen_by_id uuid
     chosen_at timestamptz
     cancelled_at timestamptz
@@ -179,6 +215,92 @@
     }
   }
 
+  Table meetup_time_polls {
+    id uuid [pk]
+    meetup_id uuid [not null]
+    collection_cycle integer [not null, default: 1]
+    start_request_id uuid
+    start_request_hash varchar(64)
+    deadline_at timestamptz [not null]
+    chosen_option_id uuid
+    closed_at timestamptz
+    finalization_request_hash varchar(64) [note: 'Canonical retry identity after finalization. Combined early close also binds the action and preference round.']
+
+    Indexes {
+      (id, meetup_id) [unique]
+      (meetup_id, collection_cycle) [unique]
+      (meetup_id, start_request_id) [unique]
+    }
+  }
+
+  Table meetup_time_options {
+    id uuid [pk]
+    poll_id uuid [not null]
+    scheduled_at timestamptz [not null]
+
+    Indexes {
+      (poll_id, id) [unique]
+      (poll_id, scheduled_at) [unique]
+    }
+  }
+
+  Table meetup_time_votes {
+    poll_id uuid [not null]
+    meetup_id uuid [not null]
+    participant_id uuid [not null]
+    option_id uuid [not null]
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (poll_id, participant_id, option_id) [pk]
+    }
+    Note: 'History is retained. The organizer projection counts only votes from currently accepted participants.'
+  }
+
+  Table meetup_preference_history {
+    meetup_id uuid [not null]
+    participant_id uuid [not null]
+    collection_cycle integer [not null]
+    input jsonb [not null]
+    latest_confirmation jsonb
+
+    Indexes {
+      (meetup_id, participant_id, collection_cycle) [pk]
+    }
+    Note: 'Archived explicit input and latest confirmation of a participant from a prior collection.'
+  }
+
+  Ref: meetup_preference_history.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]
+  Ref: meetup_time_polls.meetup_id > meetup_sessions.id [delete: cascade]
+  Ref: meetup_time_options.poll_id > meetup_time_polls.id [delete: cascade]
+  Ref: meetup_time_polls.(id, chosen_option_id) > meetup_time_options.(poll_id, id)
+  Ref: meetup_time_votes.(poll_id, meetup_id) > meetup_time_polls.(id, meetup_id) [delete: cascade]
+  Ref: meetup_time_votes.(poll_id, option_id) > meetup_time_options.(poll_id, id) [delete: cascade]
+  Ref: meetup_time_votes.(meetup_id, participant_id) > meetup_participants.(meetup_id, id) [delete: cascade]
+
+  // BE-33 durable invite-link state. Raw token is never persisted.
+  Table meetup_invite_links {
+    id uuid [pk]
+    meetup_id uuid [not null]
+    created_by_id uuid [not null]
+    token_hash char(64) [not null, unique, note: 'SHA-256 lookup fingerprint, never raw token.']
+    expires_at timestamptz [not null]
+    revoked_at timestamptz
+    revoked_by_id uuid
+    use_count integer [not null, default: 0, note: 'Increments only when a distinct actor first becomes accepted through this link.']
+    last_used_at timestamptz
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null]
+
+    Indexes {
+      (meetup_id, revoked_at)
+      (expires_at)
+      (created_by_id, created_at)
+    }
+
+    Note: 'A non-revoked, non-expired link permits multiple distinct actors. create(revokePrevious=true) revokes active links and creates the replacement in one transaction.'
+  }
+
   Table meetup_participants {
     id uuid [pk]
     meetup_id uuid [not null]
@@ -188,9 +310,14 @@
     responded_at timestamptz
     joined_at timestamptz
     left_at timestamptz
+    latest_preference_confirmation jsonb [note: 'Private receipt for the latest AI confirmation only.']
+    travel_mode varchar [note: 'Actor-only declared mode, nullable; CHECK TWO_WHEELER or DRIVE. Runtime default TWO_WHEELER.']
+    max_travel_seconds integer [note: 'Actor-only preference, nullable; CHECK 1..10800 seconds, pilot bound.']
+    budget_vnd integer [note: 'Optional per-member meetup budget in VND; CHECK 0..2147483647 (PostgreSQL int32 range). Passed into recommendation context.']
 
     Indexes {
       (meetup_id, user_id) [unique]
+      (meetup_id, id) [unique]
       (user_id, status)
     }
   }
@@ -209,17 +336,114 @@
   }
 
   Table recommendation_runs {
+    preference_fingerprint char(64)
+    preference_round integer [note: 'Null for historical runs without a round.']
+    round_preference_snapshot jsonb [note: 'Private effective tags, actor limits, accepted membership, retrieval plan and optional shadow version.']
     id uuid [pk]
     meetup_id uuid [not null]
+    request_id uuid [not null]
+    payload_hash char(64) [not null]
     requested_by_id uuid [not null]
-    route_strategy route_strategy [not null]
-    valid_member_count integer [not null]
-    status varchar(30) [not null] // pending, completed, failed
-    failure_reason varchar(500)
+    requested_k smallint [not null]
+    status varchar(20) [not null, note: 'RUNNING, COMPLETED, FAILED']
+    failure_code varchar(100)
+    ranking_strategy varchar(50) [not null]
+    algorithm_version varchar(100) [not null]
+    config_version varchar(100) [not null]
+    feature_schema_version varchar(100) [not null]
+    provider_mapping_version varchar(100) [not null]
+    provider_request_options_version varchar(100) [not null]
+    opening_filter varchar(40) [not null, note: 'ANY, OPEN_AT_REQUEST_TIME, OPEN_AT_SCHEDULED_TIME']
+    opening_evaluator_version varchar(100) [not null]
+    routing_preference_requested varchar(30) [not null, note: 'TRAFFIC_UNAWARE or TRAFFIC_AWARE']
+    routing_preference_effective varchar(30) [not null, note: 'May fall back to TRAFFIC_UNAWARE for the whole matrix.']
+    weather_policy_requested varchar(30) [not null, note: 'OFF, WARN_ONLY, FILTER_OUTDOOR']
+    weather_policy_effective varchar(30) [not null]
+    weather_policy_version varchar(100) [not null]
+    closing_policy_version varchar(100) [not null]
+    requested_at timestamptz [not null]
+    scheduled_at_snapshot timestamptz [not null]
+    schedule_revision_snapshot integer [note: 'Null for runs persisted before versioned schedules.']
+    collection_cycle_snapshot integer [note: 'Null for runs persisted before versioned collections.']
+    effective_k smallint
+    warnings jsonb [not null, default: `'[]'::jsonb`]
+    random_seed varchar(100)
+    route_batch_count integer
+    route_element_count integer
     created_at timestamptz [not null]
     completed_at timestamptz
 
-    Note: 'Do not store individual current coordinates. The run only records strategy and result metadata.'
+    Indexes {
+      (meetup_id, request_id) [unique, name: 'uq_recommendation_runs_request']
+      (meetup_id, id) [unique, name: 'uq_recommendation_runs_meetup_id_id']
+      (meetup_id, created_at) [name: 'idx_recommendation_runs_meetup_created']
+    }
+
+    Note: 'Step 1 run/idempotency metadata. Do not store individual member coordinates.'
+  }
+
+  Table recommendation_candidates {
+    id uuid [pk]
+    run_id uuid [not null]
+    canonical_candidate_key varchar(300) [not null]
+    provider varchar(50) [not null]
+    provider_place_id varchar(255) [not null]
+    name varchar(255) [not null]
+    latitude double [not null, note: 'Provider place coordinate, -90..90; never a member coordinate.']
+    longitude double [not null, note: 'Provider place coordinate, -180..180; never a member coordinate.']
+    provider_types jsonb [not null]
+    source_categories jsonb [not null]
+    source_pages jsonb [not null]
+    taxonomy_evidence jsonb [note: 'Private E1a actual types, provenance, exposure and food applicability. Null for baseline runs.']
+    normalized_tags jsonb [not null, default: `'[]'::jsonb`]
+    rating_0_to_5 double
+    user_rating_count integer
+    filter_status varchar(20) [not null, note: 'ELIGIBLE or FILTERED']
+    filter_reason varchar(100)
+    final_rank smallint
+    group_utility double
+    candidate_least_misery_utility double
+    pareto_level integer
+    inclusion_probability double
+    avg_eta_seconds double
+    max_eta_seconds double
+    eta_range_seconds double
+    scheduled_opening_status varchar(20) [note: 'OPEN, CLOSED, UNKNOWN; null when scheduled opening policy is not used.']
+    opening_evidence jsonb
+    weather_evidence jsonb [note: 'Normalized forecast evidence; no member location.']
+    closing_evidence jsonb [note: 'Versioned scheduled closing risk/penalty evidence.']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (run_id, canonical_candidate_key) [unique, name: 'uq_recommendation_candidate']
+      (run_id, filter_status) [name: 'idx_recommendation_candidates_run_status']
+      (run_id, final_rank) [unique, name: 'uq_recommendation_candidates_run_rank', note: 'Partial unique index where final_rank is not null.']
+    }
+  }
+
+  Table recommendation_member_features {
+    id uuid [pk]
+    run_id uuid [not null]
+    candidate_id uuid [not null]
+    participant_id uuid [not null]
+    canonical_candidate_key varchar(300) [not null]
+    eta_seconds double [not null]
+    distance_meters double [not null]
+    static_duration_seconds double [note: 'Provider metric/explanation only; never used by utility.']
+    matched_tags jsonb [not null]
+    missing_flags jsonb [not null]
+    travel_utility double [not null]
+    preference_utility double [not null]
+    place_quality_utility double [not null]
+    member_utility double [not null]
+    ranking_utility double [not null, note: 'U_rank after closing penalty; member_utility remains U_base.']
+    route_status varchar(20) [not null, note: 'Step 2 persists only OK route features.']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (run_id, participant_id, canonical_candidate_key) [unique, name: 'uq_recommendation_member_feature']
+      (run_id, candidate_id) [name: 'idx_recommendation_member_features_run_candidate']
+    }
   }
 
   // External place data persisted only when it is shown in a recommendation or saved as a favorite.
@@ -246,21 +470,31 @@
 
   Table recommendation_places {
     id uuid [pk]
-    recommendation_run_id uuid [not null]
-    place_snapshot_id uuid [not null]
+    run_id uuid [not null]
+    candidate_id uuid [not null]
+    canonical_candidate_key varchar(300) [not null]
     rank smallint [not null]
-    score numeric(12, 4) [not null]
-    avg_eta_seconds integer [not null]
-    max_eta_seconds integer [not null]
-    preference_penalty numeric(12, 4) [not null, default: 0]
-    rating_adjustment numeric(12, 4) [not null, default: 0]
-    rule_explanation varchar(1000)
+    group_utility double [not null]
+    candidate_least_misery_utility double [not null]
+    pareto_level integer [not null]
+    inclusion_probability double
+    avg_eta_seconds double [not null]
+    max_eta_seconds double [not null]
+    eta_range_seconds double [not null]
+    scheduled_opening_status varchar(20) [note: 'OPEN, CLOSED, UNKNOWN; null when scheduled opening policy is not used.']
+    opening_evidence jsonb
+    weather_evidence jsonb [note: 'Normalized forecast evidence used before routing.']
+    closing_evidence jsonb [note: 'Versioned scheduled closing risk/penalty evidence.']
+    explanation jsonb [not null, note: 'Deterministic summaryCode, sourced/unit-tagged facts and warnings from the persisted snapshot.']
     created_at timestamptz [not null]
 
     Indexes {
-      (recommendation_run_id, rank) [unique]
-      (recommendation_run_id, place_snapshot_id) [unique]
+      (run_id, rank) [unique, name: 'uq_recommendation_places_run_rank']
+      (run_id, candidate_id) [unique, name: 'uq_recommendation_places_candidate']
+      (id, run_id) [unique, name: 'uq_recommendation_places_id_run']
     }
+
+    Note: 'Step 3 aggregate result snapshot. One row per fully ranked candidate; API projects only rank <= effective_k.'
   }
 
   Table recommendation_place_etas {
@@ -278,13 +512,14 @@
   Table votes {
     id uuid [pk]
     meetup_id uuid [not null]
+    run_id uuid [not null]
     recommendation_place_id uuid [not null]
     meetup_participant_id uuid [not null]
     created_at timestamptz [not null]
     updated_at timestamptz [not null]
 
     Indexes {
-      (meetup_id, meetup_participant_id) [unique]
+      (run_id, meetup_participant_id) [unique, name: 'uq_votes_run_participant']
       (recommendation_place_id)
     }
   }
@@ -292,51 +527,235 @@
   Table favorite_places {
     id uuid [pk]
     user_id uuid [not null]
-    place_snapshot_id uuid [not null]
+    provider varchar(50) [not null]
+    provider_place_id varchar(255) [not null]
+    canonical_candidate_key varchar(300) [not null]
+    place_name varchar(255) [not null]
     created_at timestamptz [not null]
 
     Indexes {
-      (user_id, place_snapshot_id) [unique]
+      (user_id, canonical_candidate_key) [unique]
+      (user_id, created_at)
     }
+    Note: 'Contains only a small candidate snapshot. Never stores route history or exact user coordinates.'
   }
 
-  Enum chat_message_kind {
-    text
-    media
-    mixed
-    system
+  Table chat_conversations {
+    id uuid [pk]
+    type varchar(20) [not null, note: 'direct or meetup']
+    meetup_id uuid
+    direct_user_a_id uuid
+    direct_user_b_id uuid
+    last_message_id uuid
+    last_message_at timestamptz
+    created_at timestamptz [not null]
+
+    Indexes {
+      meetup_id [unique, name: 'uq_chat_conversations_meetup']
+      (direct_user_a_id, direct_user_b_id) [unique, name: 'uq_chat_conversations_direct_pair']
+      (last_message_at, id)
+    }
+
+    Note: 'Unified direct/meetup conversation. A direct pair is canonical user A < user B and is created lazily on the first valid send. A meetup conversation is created atomically with the meetup. Shape and partial uniqueness are enforced by PostgreSQL.'
   }
 
-  Enum chat_media_type {
-    image
-    video
-    audio
-    file
+  Table chat_conversation_members {
+    conversation_id uuid [not null]
+    user_id uuid [not null]
+    joined_at timestamptz [not null]
+    left_at timestamptz
+    history_visible_until timestamptz
+    last_read_message_id uuid
+    last_read_at timestamptz
+
+    Indexes {
+      (conversation_id, user_id) [pk]
+      (user_id, left_at, conversation_id)
+    }
+
+    Note: 'Direct members remain for retained read-only history after unfriend/block. Meetup membership is synchronized from meetup_participants; newly accepted members can read the complete earlier history, while former members stop at history_visible_until = left_at.'
   }
 
-  Table meetup_chat_messages {
+  Table chat_messages {
+    id uuid [pk]
+    conversation_id uuid [not null]
+    sender_user_id uuid [not null]
+    client_message_id uuid [not null]
+    text_content varchar(2000) [not null, default: '']
+    sent_at timestamptz [not null]
+
+    Indexes {
+      (conversation_id, sender_user_id, client_message_id) [unique]
+      (conversation_id, sent_at, id)
+    }
+
+    Note: 'Immutable message shared by direct and meetup chat. client_message_id makes mobile retries idempotent. A deferred constraint requires text or at least one normalized attachment; a database trigger is the final send-authorization guard.'
+  }
+
+  Table chat_message_attachments {
+    id uuid [pk]
+    message_id uuid [not null]
+    storage_provider varchar(30) [not null]
+    storage_key varchar(500) [not null]
+    resource_type varchar(20) [not null]
+    format varchar(30) [not null]
+    original_file_name varchar(180) [not null]
+    mime_type varchar(150) [not null]
+    bytes bigint [not null]
+    sort_order smallint [not null]
+    created_at timestamptz [not null]
+
+    Indexes {
+      (message_id, sort_order) [unique]
+      (storage_provider, storage_key) [unique]
+    }
+
+    Note: 'Private Cloudinary metadata only. Never store file bytes, public URLs, short-lived signed URLs or antivirus/quarantine state. Storage keys are deterministic per conversation/clientMessageId/file index/content fingerprint.'
+  }
+
+  // Moments migrations: CreateMoments1792450000000,
+  // ExtendMomentsInteractions1792460000000, AddMomentPublicationStatus1792470000000.
+  // PostgreSQL partial predicates and descending index keys are documented in
+  // index notes. PostgreSQL migrations define the physical indexes and use
+  // non-deferrable foreign keys for Moments.
+  Table moment_posts {
     id uuid [pk]
     meetup_id uuid [not null]
-    sender_participant_id uuid [not null]
-    message_kind chat_message_kind [not null, default: 'text']
-    text_content varchar(2000)
-    sent_at timestamptz [not null]
-    edited_at timestamptz
+    author_id uuid [not null]
+    client_request_id uuid [not null]
+    request_hash varchar(64) [not null]
+    content varchar(2000)
+    audience moment_audience [not null, default: 'members']
+    status moment_post_status [not null, default: 'uploading']
+    publication_status varchar(16) [not null, default: 'published', note: 'Visibility state is separate from audience and upload status. Existing rows default to published.']
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null]
     deleted_at timestamptz
 
     Indexes {
-      (meetup_id, sent_at)
+      (author_id, client_request_id) [unique, name: 'uq_moment_author_request']
+      (meetup_id, created_at, id) [name: 'idx_moment_meetup_feed', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
+      (author_id, created_at, id) [name: 'idx_moment_author_feed', note: 'Partial index WHERE status = ready AND audience = friends; order uses created_at DESC, id DESC.']
+      (publication_status, created_at, id) [name: 'idx_moment_publication_status', note: 'Partial index WHERE status = ready; order uses created_at DESC, id DESC.']
+    }
+
+    checks {
+      `publication_status IN ('published', 'hidden')` [name: 'moment_posts_publication_status_check']
+    }
+
+    Note: 'Post deletion is soft via status/deleted_at. A hidden post remains in the album of its author while they are an accepted meetup member. Other viewers only see published posts.'
+  }
+
+  Table moment_attachments {
+    id uuid [pk]
+    post_id uuid [not null]
+    position integer [not null]
+    kind moment_attachment_kind [not null]
+    storage_key varchar(512) [not null]
+    resource_type varchar(16) [not null]
+    format varchar(32) [not null]
+    mime_type varchar(100) [not null]
+    byte_size integer [not null]
+    duration_seconds numeric(9,3)
+    thumbnail_url text
+    created_at timestamptz [not null]
+
+    Indexes {
+      (post_id, position) [unique, name: 'uq_moment_attachment_position']
+    }
+
+    checks {
+      `resource_type IN ('image', 'video')` [name: 'moment_attachments_resource_type_check']
+      `byte_size > 0` [name: 'moment_attachments_byte_size_check']
+    }
+
+    Note: 'Stores private media metadata only. Storage keys and provider URLs are never returned to clients.'
+  }
+
+  Table moment_reactions {
+    post_id uuid [not null]
+    user_id uuid [not null]
+    reaction varchar(16) [not null, default: 'like']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (post_id, user_id) [pk]
+    }
+
+    checks {
+      `reaction = 'like'` [name: 'moment_reactions_reaction_check']
     }
   }
 
-  Table user_devices {
+  Table moment_comments {
     id uuid [pk]
+    post_id uuid [not null]
+    author_id uuid [not null]
+    content varchar(1000) [not null, note: 'Soft deletion clears this to an empty string. The API returns null for a deleted parent placeholder.']
+    parent_comment_id uuid [note: 'Null for root comments. The application permits replies to active roots in the same post. Soft deletion preserves this link.']
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null, default: `now()`]
+    deleted_at timestamptz
+
+    Indexes {
+      (post_id, created_at, id) [name: 'idx_moment_comments_page', note: 'Partial index WHERE deleted_at IS NULL.']
+      (parent_comment_id, created_at, id) [name: 'idx_moment_comment_replies', note: 'Partial index WHERE deleted_at IS NULL.']
+    }
+
+    Note: 'A soft-deleted root remains a placeholder while it has an active reply. Active replies retain parent_comment_id. Only active comments and replies count toward commentCount. The self-FK sets parent_comment_id to null on a physical delete.'
+  }
+
+  Table moment_comment_reactions {
+    comment_id uuid [not null]
     user_id uuid [not null]
-    fcm_token varchar(500) [not null, unique]
-    platform varchar(20) [not null, default: 'android']
-    last_seen_at timestamptz [not null]
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (comment_id, user_id) [pk]
+    }
+  }
+
+  Table moment_media_cleanup {
+    id bigserial [pk]
+    storage_key varchar(512) [not null]
+    resource_type varchar(16) [not null]
+    format varchar(32) [not null]
+    attempts integer [not null, default: 0]
+    next_attempt_at timestamptz [not null, default: `now()`]
+    last_error varchar(500)
+    created_at timestamptz [not null, default: `now()`]
+
+    Indexes {
+      (storage_key, resource_type) [unique, name: 'uq_moment_cleanup_asset']
+    }
+
+    checks {
+      `resource_type IN ('image', 'video')` [name: 'moment_media_cleanup_resource_type_check']
+    }
+
+    Note: 'Durable retry queue for deleting private media after failed uploads or post/attachment deletion.'
+  }
+
+  Table device_tokens {
+    id uuid [pk]
+    user_account_id uuid [not null]
+    token_ciphertext text [not null] // AES-256-GCM envelope; never store plaintext FCM token.
+    token_fingerprint char(64) [not null, unique] // HMAC-SHA-256 lookup value, not the token.
+    platform varchar(10) [not null] // android or ios
+    locale varchar(10) [not null, default: 'en'] // vi or en
     revoked_at timestamptz
     created_at timestamptz [not null]
+    updated_at timestamptz [not null]
+
+    Indexes {
+      (user_account_id, revoked_at)
+    }
+
+    checks {
+      `locale IN ('vi', 'en')` [name: 'chk_device_tokens_locale']
+    }
+
+    Note: 'BE-07 active FCM device tokens. Account deletion cascades to this table.'
   }
 
   Table notification_campaigns {
@@ -353,92 +772,87 @@
     created_at timestamptz [not null]
   }
 
-  Table notification_deliveries {
-    id uuid [pk]
-    recipient_user_id uuid [not null]
-    device_id uuid
-    notification_campaign_id uuid
-    meetup_id uuid
-    notification_event varchar(50) [not null] // e.g. meetup_invitation, place_selected, nearby_friend
-    title varchar(150) [not null]
-    body varchar(500) [not null]
-    data_json jsonb
-  delivery_status varchar(30) [not null, default: 'pending'] // pending, sent, failed
-    sent_at timestamptz
-    read_at timestamptz
-    failure_reason varchar(500)
-    created_at timestamptz [not null]
-
-    Indexes {
-      (recipient_user_id, read_at)
-      (meetup_id, notification_event)
-    }
-  }
-
-  Table chat_message_attachments {
-    id uuid [pk]
-    chat_message_id uuid [not null]
-    media_type chat_media_type [not null]
-    storage_key varchar(1000) [not null]
-    original_file_name varchar(255)
-    mime_type varchar(100) [not null]
-    byte_size bigint [not null]
-    width_px integer
-    height_px integer
-    duration_seconds integer
-    upload_status varchar(30) [not null, default: 'pending']
-    created_at timestamptz [not null]
-
-    Note: 'Future media support. The binary file stays in object storage, not PostgreSQL.'
-  }
-
   Table outbox_events {
     id uuid [pk]
-    aggregate_type varchar(50) [not null]
-    aggregate_id uuid [not null]
-    event_type varchar(100) [not null]
-    payload_json jsonb [not null]
+    event_name varchar(100) [not null]
+    destination varchar(20) [not null] // realtime or push
+    recipient_ids uuid[] [not null]
+    payload jsonb [not null]
     occurred_at timestamptz [not null]
-    available_at timestamptz [not null]
-    published_at timestamptz
+    status varchar(20) [not null, default: 'pending'] // pending, delivered, failed
     attempt_count integer [not null, default: 0]
-    last_error varchar(1000)
-
-    Indexes {
-      (published_at, available_at)
-      (aggregate_type, aggregate_id)
-    }
-
-    Note: 'Written in the same transaction as a domain change. A worker publishes it to Socket.IO, FCM or other consumers.'
-  }
-
-  Table ai_explanation_cache {
-    id uuid [pk]
-    recommendation_run_id uuid [not null]
-    input_hash varchar(64) [not null, unique]
-    explanation varchar(1500) [not null]
-    source varchar(30) [not null] // ai or rule_fallback
-    expires_at timestamptz
+    last_error varchar(500)
+    delivered_at timestamptz
+    deliver_after timestamptz [not null, default: `now()`]
     created_at timestamptz [not null]
 
-    Note: 'Only receives aggregate ETA, ranking and preference data. No coordinates, GPS history or real name.'
+    Indexes {
+      (status, created_at)
+    }
+
+    Note: 'Written with the business transaction. SQL also defines a due-pending partial index and a unique push reminder index on meetupId and scheduleRevision. MomentCommentCreated.v1 uses this existing table for realtime and push notifications; no separate Moment notification table is added.'
   }
 
-  Table nearby_preferences {
-    user_id uuid [pk]
-    radius_m integer [not null, default: 1000]
-    cooldown_minutes integer [not null, default: 120]
-    updated_at timestamptz [not null]
-  }
-
-  // user_a_id and user_b_id are stored in sorted UUID order.
-  Table nearby_suggestion_cooldowns {
-    user_a_id uuid [not null]
-    user_b_id uuid [not null]
-    last_suggested_at timestamptz [not null]
+  Table notification_deliveries {
+    outbox_event_id uuid [not null, ref: > outbox_events.id]
+    device_id uuid [not null]
+    status varchar(16) [not null] // pending, delivered, disabled, invalid_token
+    claim_id uuid
+    claim_until timestamptz
 
     Indexes {
-      (user_a_id, user_b_id) [pk]
+      (outbox_event_id, device_id) [pk]
+    }
+
+    Note: 'Per-device FCM delivery and claim state. Renamed in 1792440000000. Outbox deletion cascades; device revocation preserves the result.'
+  }
+
+  Table recommendation_impressions {
+    event_id uuid [pk]
+    run_id uuid [not null]
+    meetup_participant_id uuid [not null]
+    canonical_candidate_key varchar(300) [not null]
+    rank smallint [not null]
+    payload_hash char(64) [not null]
+    shown_at timestamptz [not null]
+    created_at timestamptz [not null]
+
+    Indexes {
+      (run_id, meetup_participant_id, canonical_candidate_key) [unique]
+      (run_id, meetup_participant_id)
+    }
+
+    Note: 'BE-24 immutable display receipt. event_id is idempotent; payload hash rejects same ID with different content. No coordinates or member feature payload.'
+  }
+
+  Table recommendation_feedback_events {
+    event_id uuid [pk]
+    run_id uuid [not null]
+    meetup_participant_id uuid
+    event_type varchar(30) [not null]
+    canonical_candidate_key varchar(300)
+    from_canonical_candidate_key varchar(300)
+    payload_hash char(64) [not null]
+    occurred_at timestamptz [not null]
+    metadata jsonb [not null, default: '{}']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (run_id, meetup_participant_id, occurred_at)
+      (run_id, event_type, occurred_at)
+    }
+
+    Note: 'BE-24 post-display feedback ledger. Candidate not shown to the actor remains unknown, not a negative label.'
+  }
+
+  Table recommendation_run_holds {
+    run_id uuid [not null]
+    reason varchar(20) [not null, note: 'replay | evaluation | export | legal_hold']
+    created_at timestamptz [not null]
+
+    Indexes {
+      (run_id, reason) [pk]
+      (reason, run_id) [name: 'idx_recommendation_run_holds_reason']
     }
   }
 
@@ -455,12 +869,16 @@
 
   Table audit_logs {
     id uuid [pk]
-    actor_id uuid
+    actor_id uuid [not null]
     action varchar(100) [not null]
-    subject_type varchar(50) [not null]
-    subject_id uuid
-    metadata_json jsonb
+    subject_type varchar(100) [not null]
+    subject_id uuid [not null]
+    metadata_json jsonb [not null, default: '{}']
     created_at timestamptz [not null]
+
+    Indexes {
+      (subject_type, subject_id, created_at)
+    }
 
     Note: 'Security and admin audit only. Do not store exact location, refresh token or sensitive AI payload.'
   }
@@ -478,6 +896,9 @@
   Ref: user_accounts.id < privacy_settings.user_id
   Ref: user_accounts.id < meetup_sessions.organizer_id
   Ref: user_accounts.id < meetup_sessions.chosen_by_id
+  Ref: meetup_sessions.id < meetup_invite_links.meetup_id
+  Ref: user_accounts.id < meetup_invite_links.created_by_id
+  Ref: user_accounts.id < meetup_invite_links.revoked_by_id
   Ref: meetup_sessions.id < meetup_participants.meetup_id
   Ref: user_accounts.id < meetup_participants.user_id
   Ref: user_accounts.id < meetup_participants.invited_by_id
@@ -485,36 +906,58 @@
   Ref: activity_tags.id < meetup_participant_preferences.activity_tag_id
   Ref: meetup_sessions.id < recommendation_runs.meetup_id
   Ref: user_accounts.id < recommendation_runs.requested_by_id
-  Ref: recommendation_runs.id < recommendation_places.recommendation_run_id
-  Ref: place_snapshots.id < recommendation_places.place_snapshot_id
+  Ref: recommendation_runs.id < recommendation_candidates.run_id [delete: cascade]
+  Ref: recommendation_runs.id < recommendation_member_features.run_id [delete: cascade]
+  Ref: recommendation_candidates.id < recommendation_member_features.candidate_id [delete: cascade]
+  Ref: meetup_participants.id < recommendation_member_features.participant_id
+  Ref: recommendation_runs.id < recommendation_places.run_id [delete: cascade]
+  Ref: recommendation_candidates.id < recommendation_places.candidate_id [delete: cascade]
   Ref: recommendation_places.id < recommendation_place_etas.recommendation_place_id
   Ref: meetup_participants.id < recommendation_place_etas.meetup_participant_id
-  Ref: recommendation_places.id < meetup_sessions.chosen_recommendation_place_id
-  Ref: meetup_sessions.id < votes.meetup_id
-  Ref: recommendation_places.id < votes.recommendation_place_id
-Ref: meetup_participants.id < votes.meetup_participant_id
-  Ref: user_accounts.id < favorite_places.user_id
-  Ref: place_snapshots.id < favorite_places.place_snapshot_id
-  Ref: meetup_sessions.id < meetup_chat_messages.meetup_id
-Ref: meetup_participants.id < meetup_chat_messages.sender_participant_id
-  Ref: meetup_chat_messages.id < chat_message_attachments.chat_message_id
-  Ref: user_accounts.id < user_devices.user_id
+  Ref: meetup_sessions.(id, chosen_run_id) < recommendation_runs.(meetup_id, id)
+  Ref: votes.(meetup_id, run_id) > recommendation_runs.(meetup_id, id)
+  Ref: votes.(recommendation_place_id, run_id) > recommendation_places.(id, run_id)
+    Ref: recommendation_runs.id < recommendation_impressions.run_id [delete: cascade]
+    Ref: meetup_participants.id < recommendation_impressions.meetup_participant_id
+    Ref: recommendation_impressions.(run_id, canonical_candidate_key) > recommendation_candidates.(run_id, canonical_candidate_key)
+    Ref: recommendation_runs.id < recommendation_feedback_events.run_id [delete: cascade]
+    Ref: meetup_participants.id < recommendation_feedback_events.meetup_participant_id
+    Ref: recommendation_feedback_events.(run_id, canonical_candidate_key) > recommendation_candidates.(run_id, canonical_candidate_key)
+    Ref: recommendation_feedback_events.(run_id, from_canonical_candidate_key) > recommendation_candidates.(run_id, canonical_candidate_key)
+    Ref: recommendation_runs.id < recommendation_run_holds.run_id [delete: cascade]
+  Ref: votes.(meetup_id, meetup_participant_id) > meetup_participants.(meetup_id, id)
+  Ref: user_accounts.id < favorite_places.user_id [delete: cascade]
+  Ref: meetup_sessions.id < chat_conversations.meetup_id
+  Ref: user_accounts.id < chat_conversations.direct_user_a_id
+  Ref: user_accounts.id < chat_conversations.direct_user_b_id
+  Ref: chat_conversations.id < chat_conversation_members.conversation_id
+  Ref: user_accounts.id < chat_conversation_members.user_id
+  Ref: chat_messages.id < chat_conversation_members.last_read_message_id
+  Ref: chat_conversations.id < chat_messages.conversation_id
+  Ref: user_accounts.id < chat_messages.sender_user_id
+  Ref: chat_messages.id < chat_message_attachments.message_id
+  Ref: chat_messages.id < chat_conversations.last_message_id
+  Ref: meetup_sessions.id < moment_posts.meetup_id [delete: cascade]
+  Ref: user_accounts.id < moment_posts.author_id
+  Ref: moment_posts.id < moment_attachments.post_id [delete: cascade]
+  Ref: moment_posts.id < moment_reactions.post_id [delete: cascade]
+  Ref: user_accounts.id < moment_reactions.user_id
+  Ref: moment_posts.id < moment_comments.post_id [delete: cascade]
+  Ref: user_accounts.id < moment_comments.author_id
+  Ref: moment_comments.id < moment_comments.parent_comment_id [delete: set null]
+  Ref: moment_comments.id < moment_comment_reactions.comment_id [delete: cascade]
+  Ref: user_accounts.id < moment_comment_reactions.user_id
+  Ref: user_accounts.id < device_tokens.user_account_id
   Ref: user_accounts.id < notification_campaigns.created_by_user_id
-  Ref: user_accounts.id < notification_deliveries.recipient_user_id
-  Ref: user_devices.id < notification_deliveries.device_id
-  Ref: notification_campaigns.id < notification_deliveries.notification_campaign_id
-  Ref: meetup_sessions.id < notification_deliveries.meetup_id
-  Ref: recommendation_runs.id < ai_explanation_cache.recommendation_run_id
-  Ref: user_accounts.id < nearby_preferences.user_id
-  Ref: user_accounts.id < nearby_suggestion_cooldowns.user_a_id
-  Ref: user_accounts.id < nearby_suggestion_cooldowns.user_b_id
   Ref: user_accounts.id < user_reports.reporter_id
   Ref: user_accounts.id < user_reports.reported_user_id
   Ref: user_accounts.id < user_reports.handled_by_id
-  Ref: user_accounts.id < audit_logs.actor_id
+  Ref: user_accounts.id < audit_logs.actor_id [delete: restrict]
 
   // Redis keys. They are deliberately not relational tables and have TTL.
   // location:{userId} -> latitude, longitude, accuracy, updatedAt; TTL 5 minutes
   // presence:{userId} -> online state, socketId, updatedAt; TTL short
   // active-meetup:{userId} -> meetupId; TTL follows session
-  // nearby-cooldown:{userA}:{userB} -> timestamp; TTL 2 hours
+  // nearby-state:{sortedUserA}:{sortedUserB} -> inside|outside; TTL 7 days
+  // nearby-cooldown:{sortedUserA}:{sortedUserB} -> eventId; TTL 2 hours
+  // ai-explanation:{sha256(snapshot+versions)} -> redacted text + referenced fact keys; TTL 24 hours

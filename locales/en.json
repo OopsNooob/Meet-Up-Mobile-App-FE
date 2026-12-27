@@ -904,7 +904,19 @@
       "attachment_unsupported_type": "Unsupported file format. Only images (JPG, PNG, GIF, WEBP), documents (PDF, Word, Excel, PowerPoint, TXT, CSV, MD), and archives (ZIP, RAR, 7Z, TAR, GZ) are allowed.",
       "attachment_file_too_large": "Each attachment must be 10 MB or smaller.",
       "attachment_total_too_large": "Total attachment size per message cannot exceed 25 MB.",
-      "attachment_empty_file": "Empty files cannot be sent."
+      "attachment_empty_file": "Empty files cannot be sent.",
+      "action_sheet_title": "Message options",
+      "action_copy_text": "Copy text",
+      "action_copy_text_sub": "Copy full message text to clipboard",
+      "action_copy_location": "Copy location",
+      "action_copy_link": "Copy link",
+      "action_open_link": "Open link",
+      "action_open_in_app_link": "Open in app",
+      "copied_toast": "Message copied",
+      "copied_link_toast": "Link copied",
+      "copied_location_toast": "Location copied",
+      "copy_failed_toast": "Could not copy to clipboard right now.",
+      "link_open_error": "Could not open this link."
     },
     "direct_chat": {
       "screen_title": "Direct Message",
@@ -1060,7 +1072,21 @@
     "close": "Close",
     "clear_search": "Clear search",
     "clear_filters": "Clear filters",
-    "all": "All"
+    "all": "All",
+    "text_actions": {
+      "sheet_title": "Content options",
+      "comment_sheet_title": "Comment options",
+      "post_sheet_title": "Post options",
+      "copy_text": "Copy text",
+      "copy_text_sub": "Copy full text to clipboard",
+      "copy_link": "Copy link",
+      "open_link": "Open link",
+      "open_in_app_link": "Open in app",
+      "copied_toast": "Copied to clipboard",
+      "copied_link_toast": "Link copied",
+      "copy_failed_toast": "Could not copy to clipboard right now.",
+      "link_open_error": "Could not open this link."
+    }
   },
   "status": {
     "live": "Live",
@@ -1894,7 +1920,11 @@
       "link_invalid_title": "This invite link no longer works",
       "link_invalid_message": "This invite link does not exist, has expired, was revoked, or the meetup was cancelled/closed. Ask the organizer to check or share a new link.",
       "meetup_closed_title": "This meetup is no longer accepting members",
-      "meetup_closed_message": "The meetup was cancelled, already picked a place, or has finished."
+      "meetup_closed_message": "The invitation deadline has passed or this meetup is no longer accepting new members.",
+      "meetup_cancelled_title": "This meetup was cancelled",
+      "meetup_cancelled_message": "The organizer cancelled this meetup, so this invite link can no longer be used.",
+      "meetup_finalized_title": "This meetup has already finalized a place",
+      "meetup_finalized_message": "This meetup already selected a place or has finished and is no longer accepting new members."
     }
   },
   "friend_qr": {

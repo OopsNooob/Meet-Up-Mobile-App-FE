@@ -31,18 +31,24 @@ export const INVITE_PATHS = {
 /** Lựa chọn thời hạn link (giờ) — link luôn hết hạn trước giờ hẹn */
 export const INVITE_LINK_DURATIONS_H = [1, 24, 72] as const;
 
-export type InviteErrorKind = 'link_invalid' | 'meetup_closed' | 'rate_limited' | 'other';
+export type InviteErrorKind =
+  | 'link_invalid'
+  | 'meetup_cancelled'
+  | 'meetup_finalized'
+  | 'meetup_closed'
+  | 'rate_limited'
+  | 'other';
 
 const CLOSED_CODES = new Set([
   'MEETUP_NOT_EDITABLE',
   'MEETUP_INVALID_TRANSITION',
   'MEETUP_INVITATION_EXPIRED',
-  'MEETUP_CANCELLED',
-  'MEETUP_FINALIZED',
 ]);
 
 export function getInviteErrorKind(err: unknown): InviteErrorKind {
   const error = normalizeApiError(err);
+  if (error.serverCode === 'MEETUP_CANCELLED') return 'meetup_cancelled';
+  if (error.serverCode === 'MEETUP_FINALIZED') return 'meetup_finalized';
   if (error.serverCode === 'MEETUP_INVITE_LINK_NOT_FOUND' || error.status === 404 || error.status === 410) {
     return 'link_invalid';
   }
@@ -54,7 +60,12 @@ export function getInviteErrorKind(err: unknown): InviteErrorKind {
 /** Lý do rõ ràng cho người dùng: link hết hạn/thu hồi, meetup đã hủy/chốt, thao tác quá nhanh... */
 export function getInviteErrorText(t: TFunction, err: unknown): { title: string; description: string } {
   const kind = getInviteErrorKind(err);
-  if (kind === 'link_invalid' || kind === 'meetup_closed') {
+  if (
+    kind === 'link_invalid' ||
+    kind === 'meetup_cancelled' ||
+    kind === 'meetup_finalized' ||
+    kind === 'meetup_closed'
+  ) {
     return { title: t(`invite.errors.${kind}_title`), description: t(`invite.errors.${kind}_message`) };
   }
   return getApiErrorText(t, err);

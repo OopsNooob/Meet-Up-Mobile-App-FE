@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -18,9 +19,12 @@ import {
   EmptyState,
   ErrorState,
   InlineAlert,
+  LinkedText,
   LoadingState,
   Screen,
+  TextActionSheet,
   useToast,
+  type TextActionTarget,
 } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import { MomentDeleteDialog, shareMomentPost } from '@/components/moments/MomentDeleteDialog';
@@ -275,6 +279,7 @@ function PostDetail({
   const [editingPost, setEditingPost] = useState<MomentPost | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
   const [pendingDeleteComment, setPendingDeleteComment] = useState<MomentComment | null>(null);
+  const [textActionTarget, setTextActionTarget] = useState<TextActionTarget | null>(null);
   const [replyTarget, setReplyTarget] = useState<MomentComment | null>(null);
   const [editingComment, setEditingComment] = useState<MomentComment | null>(null);
   const store = useMomentsMediaStore.getState;
@@ -671,6 +676,7 @@ function PostDetail({
         onToggleAudience={isMyPost ? handleToggleAudience : undefined}
         onToggleStatus={isMyPost && isServerMode ? handleToggleStatus : undefined}
         onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
+        onLongPressCaption={setTextActionTarget}
       />
 
       <Text style={[styles.sectionTitle, { color: colors.text }]} accessibilityRole="header">
@@ -726,12 +732,24 @@ function PostDetail({
               const canInteract = isServerMode && !c.status && !isHidden;
               const isEdited = Boolean(c.updatedAt && c.updatedAt !== c.createdAt);
               const likeCount = c.likeCount ?? 0;
+              const displayText = c.text.startsWith('moments.sample.') ? t(c.text) : c.text;
+              const canCopyComment = displayText.trim().length > 0;
+              const openCommentActions = () => {
+                if (!canCopyComment) return;
+                setTextActionTarget({
+                  authorName: c.authorName,
+                  text: displayText,
+                  title: t('common.text_actions.comment_sheet_title'),
+                });
+              };
 
               return (
                 <View key={c.id} style={[styles.comment, isReply ? styles.replyIndent : null]}>
                   <Avatar name={c.authorName} uri={c.authorAvatarUrl} size="sm" />
-                  <View
-                    style={[
+                  <Pressable
+                    delayLongPress={300}
+                    onLongPress={canCopyComment ? openCommentActions : undefined}
+                    style={({ pressed }) => [
                       styles.bubble,
                       {
                         backgroundColor: colors.surface,
@@ -743,6 +761,7 @@ function PostDetail({
                               : colors.border,
                         borderWidth: isHighlighted ? 2 : 1,
                       },
+                      pressed && canCopyComment && styles.bubblePressed,
                     ]}
                   >
                     <View style={styles.commentHeaderRow}>
@@ -772,9 +791,11 @@ function PostDetail({
                         </TouchableOpacity>
                       )}
                     </View>
-                    <Text style={{ color: colors.text, fontSize: fontSize.md }}>
-                      {c.text.startsWith('moments.sample.') ? t(c.text) : c.text}
-                    </Text>
+                    <LinkedText
+                      text={displayText}
+                      style={{ color: colors.text, fontSize: fontSize.md, lineHeight: fontSize.md * 1.4 }}
+                      onLongPress={canCopyComment ? openCommentActions : undefined}
+                    />
                     <View style={styles.commentMetaRow}>
                       <Text
                         style={[
@@ -854,7 +875,7 @@ function PostDetail({
                         </Text>
                       </TouchableOpacity>
                     )}
-                  </View>
+                  </Pressable>
                 </View>
               );
             };
@@ -923,6 +944,11 @@ function PostDetail({
         onCancel={() => setPendingDeleteComment(null)}
         onConfirm={handleConfirmDeleteComment}
       />
+
+      <TextActionSheet
+        target={textActionTarget}
+        onClose={() => setTextActionTarget(null)}
+      />
     </Screen>
   );
 }
@@ -934,6 +960,7 @@ const styles = StyleSheet.create({
   commentsSkeleton: { gap: spacing.sm },
   comment: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   bubble: { flex: 1, borderWidth: 1, borderRadius: radius.md, padding: spacing.sm, gap: spacing.xxs },
+  bubblePressed: { opacity: 0.88 },
   commentHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   author: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
   time: { fontSize: fontSize.xs },

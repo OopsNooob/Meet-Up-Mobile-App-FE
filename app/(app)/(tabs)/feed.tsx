@@ -11,7 +11,9 @@ import {
   LoadingState,
   PaginationFooter,
   Screen,
+  TextActionSheet,
   useToast,
+  type TextActionTarget,
 } from '@/components/common';
 import { SkeletonBox } from '@/components/common/Skeleton';
 import {
@@ -70,6 +72,7 @@ export default function FeedTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<MomentPost | null>(null);
   const [editingPost, setEditingPost] = useState<MomentPost | null>(null);
+  const [textActionTarget, setTextActionTarget] = useState<TextActionTarget | null>(null);
   const [viewerTarget, setViewerTarget] = useState<{ postId: string; media: MomentMediaItem } | null>(null);
   const [selectedAuthorIds, setSelectedAuthorIds] = useState<string[]>([]);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
@@ -357,6 +360,7 @@ export default function FeedTab() {
               onToggleAudience={isMine ? handleToggleAudience : undefined}
               onToggleStatus={isMine && isServerMode ? handleToggleStatus : undefined}
               onResolveMediaUrl={isServerMode ? resolveAttachmentUrl : undefined}
+              onLongPressCaption={setTextActionTarget}
             />
           );
         }}
@@ -403,6 +407,10 @@ export default function FeedTab() {
           setFilterModalOpen(false);
         }}
         onClose={() => setFilterModalOpen(false)}
+      />
+      <TextActionSheet
+        target={textActionTarget}
+        onClose={() => setTextActionTarget(null)}
       />
     </Screen>
   );
