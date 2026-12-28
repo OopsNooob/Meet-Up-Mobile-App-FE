@@ -60,6 +60,11 @@ const SERVER_TIME_POLL_ERRORS: Record<string, TimePollErrorCode> = {
   MEETUP_TIME_OPTION_EXPIRED: 'time_option_past',
   MEETUP_TIME_DEADLINE_CONFLICT: 'deadline_conflict',
   MEETUP_TIME_POLL_UNAVAILABLE: 'time_poll_unavailable',
+  PREFERENCE_ROUND_MISMATCH: 'round_mismatch',
+  MEETUP_COLLECTION_CYCLE_MISMATCH: 'round_mismatch',
+  PREFERENCE_COLLECTION_CLOSED: 'close_early_unavailable',
+  PREFERENCE_CLOSE_EARLY_UNAVAILABLE: 'close_early_unavailable',
+  MEETUP_NOT_EDITABLE: 'close_early_unavailable',
   MEETUP_FORBIDDEN: 'not_organizer',
 };
 
@@ -68,6 +73,10 @@ function mapServerTimePollError(err: unknown): TimePollError {
   const serverCode = (err as { serverCode?: string } | undefined)?.serverCode;
   if (serverCode && SERVER_TIME_POLL_ERRORS[serverCode]) {
     return fail(SERVER_TIME_POLL_ERRORS[serverCode]);
+  }
+  const apiCode = (err as { code?: string } | undefined)?.code;
+  if (apiCode === 'offline' || apiCode === 'network' || apiCode === 'timeout') {
+    return fail('network_error');
   }
   return fail('save_failed');
 }
@@ -172,7 +181,11 @@ export const meetupTimePollService = {
   async finalize(
     meetupId: string,
     optionId: string,
-    options?: { expectedCollectionCycle?: number },
+    options?: {
+      expectedCollectionCycle?: number;
+      invitationDeadlineAt?: string;
+      voteDeadlineAt?: string | null;
+    },
   ): Promise<{ poll: MeetupTimePoll; detail: MeetupDetail | null }> {
     if (!USE_MOCK_API) {
       try {
@@ -180,6 +193,12 @@ export const meetupTimePollService = {
           optionId,
           ...(options?.expectedCollectionCycle && options.expectedCollectionCycle > 1
             ? { expectedCollectionCycle: options.expectedCollectionCycle }
+            : {}),
+          ...(options?.invitationDeadlineAt !== undefined
+            ? { invitationDeadlineAt: options.invitationDeadlineAt }
+            : {}),
+          ...(options?.voteDeadlineAt !== undefined
+            ? { voteDeadlineAt: options.voteDeadlineAt }
             : {}),
         });
         const detail = toDetail(dto);
@@ -203,7 +222,12 @@ export const meetupTimePollService = {
   async closeEarlyAndFinalize(
     meetupId: string,
     optionId: string,
-    options: { expectedRound: number; expectedCollectionCycle?: number },
+    options: {
+      expectedRound: number;
+      expectedCollectionCycle?: number;
+      invitationDeadlineAt?: string;
+      voteDeadlineAt?: string | null;
+    },
   ): Promise<{ poll: MeetupTimePoll; detail: MeetupDetail | null }> {
     if (!USE_MOCK_API) {
       try {
@@ -212,6 +236,12 @@ export const meetupTimePollService = {
           optionId,
           ...(options.expectedCollectionCycle && options.expectedCollectionCycle > 1
             ? { expectedCollectionCycle: options.expectedCollectionCycle }
+            : {}),
+          ...(options.invitationDeadlineAt !== undefined
+            ? { invitationDeadlineAt: options.invitationDeadlineAt }
+            : {}),
+          ...(options.voteDeadlineAt !== undefined
+            ? { voteDeadlineAt: options.voteDeadlineAt }
             : {}),
         });
         const dto = await fetchDetailDto(meetupId);

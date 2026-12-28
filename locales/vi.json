@@ -2561,7 +2561,8 @@
       "my_count": "Bạn đã chọn {{count}} khung giờ",
       "my_none": "Bạn chưa phản hồi — vẫn tham gia buổi gặp bình thường",
       "place_after_time": "Chốt giờ hẹn để tìm địa điểm.",
-      "waiting_host": "Đang chờ host chốt giờ chính thức."
+      "waiting_host": "Đang chờ host chốt giờ chính thức.",
+      "rescheduled_from_poll": "Đã đổi giờ sau bình chọn (chốt ban đầu: {{time}})"
     },
     "action": {
       "vote": "Bình chọn giờ rảnh",
@@ -2605,6 +2606,12 @@
       "sync_failed": "Đã chốt giờ nhưng chưa cập nhật được giờ hẹn lên máy chủ. Kéo để làm mới sau.",
       "create_failed": "Đã tạo meetup nhưng chưa tạo được bình chọn giờ."
     },
+    "deadline_adjust": {
+      "title": "Tự động cập nhật thời hạn",
+      "invitation_only": "Hạn phản hồi lời mời cũ muộn hơn giờ hẹn nên sẽ tự động dời về {{time}}.",
+      "vote_only": "Hạn bình chọn địa điểm cũ muộn hơn giờ hẹn nên sẽ được gỡ bỏ.",
+      "both": "Hạn phản hồi lời mời sẽ tự động dời về {{time}} và hạn bình chọn địa điểm cũ sẽ được gỡ bỏ."
+    },
     "errors": {
       "time_poll_not_found": "Không tìm thấy bình chọn giờ của meetup này.",
       "time_poll_closed": "Hạn bình chọn đã qua — lựa chọn chưa được ghi nhận.",
@@ -2612,8 +2619,11 @@
       "time_poll_finalized": "Giờ hẹn đã được chốt.",
       "time_option_past": "Khung giờ này đã qua. Hãy chọn một giờ trong tương lai.",
       "not_organizer": "Chỉ host mới chốt được giờ.",
-      "deadline_conflict": "Hạn bình chọn không hợp lệ so với các khung giờ hoặc thời điểm hiện tại.",
+      "deadline_conflict": "Giờ đã chọn xung đột với hạn phản hồi lời mời hoặc hạn bình chọn địa điểm. Hệ thống đã tải lại dữ liệu mới nhất — vui lòng xác nhận lại.",
       "time_poll_unavailable": "Tính năng bình chọn giờ hẹn hiện chưa được bật trên máy chủ.",
+      "round_mismatch": "Vòng thu thập của meetup vừa thay đổi. Hệ thống đã tải lại dữ liệu mới nhất — vui lòng thử lại.",
+      "close_early_unavailable": "Không thể đóng sớm và chốt giờ lúc này vì meetup hoặc vòng thu thập đã thay đổi trạng thái.",
+      "network_error": "Mất kết nối mạng hoặc hết thời gian chờ. Vui lòng kiểm tra kết nối rồi thử lại.",
       "save_failed": "Lưu chưa được. Kiểm tra kết nối rồi thử lại."
     },
     "tester": {
@@ -2623,6 +2633,7 @@
       "fail_next_save": "Lỗi ở lần lưu tới",
       "fail_next_save_on": "Lần lưu kế tiếp sẽ báo lỗi"
     },
-    "finalized_direct_message": "Đã chốt giờ hẹn. Quay lại chi tiết meetup để xem hoặc chốt địa điểm bạn đã chọn."
+    "finalized_direct_message": "Đã chốt giờ hẹn. Quay lại chi tiết meetup để xem hoặc chốt địa điểm bạn đã chọn.",
+    "finalized_rescheduled_message": "Giờ hẹn hiện tại đã đổi sang {{currentTime}}. Danh sách bên dưới là kết quả bình chọn ban đầu ({{pollTime}})."
   }
 }

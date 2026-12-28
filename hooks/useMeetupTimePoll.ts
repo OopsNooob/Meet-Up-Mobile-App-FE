@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useMeetupStore } from '@/store/useMeetupStore';
 import { useSchedulingStore } from '@/store/useSchedulingStore';
 import { useTimePollStore } from '@/store/useTimePollStore';
 import { getFinalizedOption } from '@/utils/timePoll';
@@ -14,6 +15,7 @@ export function useMeetupTimePoll(
 ) {
   const skipInitialFetch = options?.skipInitialFetch ?? false;
   const poll = useTimePollStore((s) => (meetupId ? s.polls[meetupId] : undefined));
+  const meetupScheduledAt = useMeetupStore((s) => (meetupId ? s.details[meetupId]?.scheduledAt : undefined));
   const [error, setError] = useState(false);
 
   const reload = useCallback(async () => {
@@ -47,8 +49,14 @@ export function useMeetupTimePoll(
       return;
     }
     const chosen = getFinalizedOption(poll);
-    useSchedulingStore.getState().setTimeSelection(meetupId, !chosen, chosen?.startsAt);
-  }, [meetupId, poll]);
+    if (chosen) {
+      useSchedulingStore
+        .getState()
+        .setTimeSelection(meetupId, false, meetupScheduledAt ?? chosen.startsAt);
+    } else {
+      useSchedulingStore.getState().setTimeSelection(meetupId, true);
+    }
+  }, [meetupId, poll, meetupScheduledAt]);
 
   return { poll, error, reload };
 }

@@ -36,16 +36,28 @@ import {
   canShowVoteCounts,
   formatOptionLabel,
   formatTimezoneLabel,
+  getFinalizedOption,
   getMyOptionIds,
   getResponderCount,
   getTimePollErrorMessage,
   getTimePollPhase,
   getVoteCount,
   isOptionInPast,
+  isTimePollError,
   optionsSpanMultipleDays,
+  resolveTimePollDeadlineAdjustments,
 } from '@/utils/timePoll';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+const STALE_REFRESH_CODES = new Set([
+  'time_poll_closed',
+  'time_poll_finalized',
+  'time_option_past',
+  'round_mismatch',
+  'deadline_conflict',
+  'close_early_unavailable',
+]);
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
@@ -179,11 +191,45 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
     }
   };
 
+  const finalOption = poll.options.find((o) => o.id === finalChoice);
+  const deadlineAdjustments = useMemo(
+    () => (finalOption ? resolveTimePollDeadlineAdjustments(meetup, finalOption.startsAt) : null),
+    [meetup, finalOption],
+  );
+  const deadlineAdjustmentNotice = useMemo(() => {
+    if (!finalOption || !deadlineAdjustments) return null;
+    if (deadlineAdjustments.adjustInvitationDeadline && deadlineAdjustments.clearVoteDeadline) {
+      return t('time_poll.deadline_adjust.both', {
+        time: formatMeetupDateTime(finalOption.startsAt, locale),
+      });
+    }
+    if (deadlineAdjustments.adjustInvitationDeadline) {
+      return t('time_poll.deadline_adjust.invitation_only', {
+        time: formatMeetupDateTime(finalOption.startsAt, locale),
+      });
+    }
+    if (deadlineAdjustments.clearVoteDeadline) {
+      return t('time_poll.deadline_adjust.vote_only');
+    }
+    return null;
+  }, [finalOption, deadlineAdjustments, t, locale]);
+
+  const refreshMeetupAndPoll = () => {
+    void useMeetupStore.getState().refreshDetail(meetup.id);
+    void useTimePollStore.getState().load(meetup.id);
+  };
+
   const handleFinalize = async () => {
     if (!finalChoice) return;
     try {
       const updated = await useTimePollStore.getState().finalize(meetup.id, finalChoice, {
         expectedCollectionCycle: meetup.collectionCycle,
+        ...(deadlineAdjustments?.invitationDeadlineAt !== undefined
+          ? { invitationDeadlineAt: deadlineAdjustments.invitationDeadlineAt }
+          : {}),
+        ...(deadlineAdjustments?.voteDeadlineAt !== undefined
+          ? { voteDeadlineAt: deadlineAdjustments.voteDeadlineAt }
+          : {}),
       });
       if (USE_MOCK_API) {
         const option = updated.options.find((o) => o.id === finalChoice);
@@ -206,7 +252,12 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         }
       }
     } catch (err) {
-      throw { code: 'unknown', message: getTimePollErrorMessage(t, err) };
+      const msg = getTimePollErrorMessage(t, err);
+      const code = isTimePollError(err) ? err.code : undefined;
+      if (code && STALE_REFRESH_CODES.has(code)) {
+        refreshMeetupAndPoll();
+      }
+      throw { code: 'unknown', message: msg };
     }
     setConfirmVisible(false);
     toast.show(t('time_poll.toast.finalized'), { tone: 'success' });
@@ -218,14 +269,24 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
       await useTimePollStore.getState().closeEarlyAndFinalize(meetup.id, finalChoice, {
         expectedRound: meetup.preferenceRound ?? 1,
         expectedCollectionCycle: meetup.collectionCycle,
+        ...(deadlineAdjustments?.invitationDeadlineAt !== undefined
+          ? { invitationDeadlineAt: deadlineAdjustments.invitationDeadlineAt }
+          : {}),
+        ...(deadlineAdjustments?.voteDeadlineAt !== undefined
+          ? { voteDeadlineAt: deadlineAdjustments.voteDeadlineAt }
+          : {}),
       });
     } catch (err) {
       const msg = getTimePollErrorMessage(t, err);
-      const code = (err as { code?: string } | undefined)?.code;
-      if (code === 'time_poll_closed') {
+      const code = isTimePollError(err) ? err.code : undefined;
+      if (code && STALE_REFRESH_CODES.has(code)) {
+        refreshMeetupAndPoll();
+      }
+      if (code === 'time_poll_closed' || code === 'time_poll_finalized') {
         setEarlyPickMode(false);
         setEarlyConfirmVisible(false);
-        void useTimePollStore.getState().load(meetup.id);
+        toast.show(msg, { tone: 'warning' });
+        return;
       }
       throw { code: 'unknown', message: msg };
     }
@@ -234,7 +295,12 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
     toast.show(t('time_poll.toast.finalized'), { tone: 'success' });
   };
 
-  const finalOption = poll.options.find((o) => o.id === finalChoice);
+  const finalizedOption = useMemo(() => getFinalizedOption(poll), [poll]);
+  const rescheduledAfterPoll = Boolean(
+    meetup.scheduledAt &&
+      finalizedOption &&
+      Math.abs(new Date(meetup.scheduledAt).getTime() - new Date(finalizedOption.startsAt).getTime()) >= 60_000,
+  );
   const allPast = sortedOptions.every((o) => isOptionInPast(o, now));
 
   const footer =
@@ -243,7 +309,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         <Button
           label={t('common.cancel')}
           variant="ghost"
-          style={styles.flex}
+          style={styles.cancelBtn}
           onPress={() => {
             setEarlyPickMode(false);
             setFinalChoice(null);
@@ -252,7 +318,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         <Button
           label={t('time_poll.action.close_early_confirm')}
           icon={CalendarCheck}
-          style={styles.flex}
+          style={styles.confirmBtn}
           disabled={!finalChoice || allPast}
           onPress={() => setEarlyConfirmVisible(true)}
           testID="time-poll-close-early-confirm"
@@ -266,7 +332,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
             label={t('time_poll.action.clear_all')}
             icon={XCircle}
             variant="ghost"
-            style={styles.flex}
+            style={styles.actionBtn}
             disabled={selected.length === 0 || saveStatus === 'saving'}
             onPress={() => {
               setSelected([]);
@@ -277,7 +343,7 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
           <Button
             label={saveStatus === 'error' ? t('common.retry') : t('time_poll.action.save')}
             icon={Save}
-            style={styles.flex}
+            style={styles.actionBtn}
             loading={saveStatus === 'saving'}
             disabled={!dirty && saveStatus !== 'error'}
             onPress={handleSave}
@@ -391,9 +457,14 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
           icon={CheckCircle2}
           title={t('time_poll.finalized_title')}
           message={
-            meetup.placeSelectionMode === 'DIRECT'
-              ? t('time_poll.finalized_direct_message')
-              : t('time_poll.finalized_message')
+            rescheduledAfterPoll && finalizedOption
+              ? t('time_poll.finalized_rescheduled_message', {
+                  currentTime: formatMeetupDateTime(meetup.scheduledAt, locale),
+                  pollTime: formatMeetupDateTime(finalizedOption.startsAt, locale),
+                })
+              : meetup.placeSelectionMode === 'DIRECT'
+                ? t('time_poll.finalized_direct_message')
+                : t('time_poll.finalized_message')
           }
         />
       )}
@@ -460,7 +531,15 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         cancelLabel={t('common.cancel')}
         onCancel={() => setConfirmVisible(false)}
         onConfirm={handleFinalize}
-      />
+      >
+        {deadlineAdjustmentNotice ? (
+          <InlineAlert
+            tone="info"
+            title={t('time_poll.deadline_adjust.title')}
+            message={deadlineAdjustmentNotice}
+          />
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         visible={earlyConfirmVisible}
@@ -476,7 +555,15 @@ function TimePollContent({ meetup, poll }: { meetup: MeetupDetail; poll: MeetupT
         cancelLabel={t('common.cancel')}
         onCancel={() => setEarlyConfirmVisible(false)}
         onConfirm={handleCloseEarlyAndFinalize}
-      />
+      >
+        {deadlineAdjustmentNotice ? (
+          <InlineAlert
+            tone="info"
+            title={t('time_poll.deadline_adjust.title')}
+            message={deadlineAdjustmentNotice}
+          />
+        ) : null}
+      </ConfirmDialog>
     </Screen>
   );
 }
@@ -557,7 +644,9 @@ const styles = StyleSheet.create({
   note: { fontSize: fontSize.xs },
   footerColumn: { gap: spacing.sm },
   footerRow: { flexDirection: 'row', gap: spacing.sm },
-  flex: { flex: 1 },
+  actionBtn: { flex: 1, paddingHorizontal: spacing.sm },
+  cancelBtn: { flexShrink: 0, paddingHorizontal: spacing.md },
+  confirmBtn: { flex: 1, paddingHorizontal: spacing.md },
   saveStatus: { fontSize: fontSize.sm, textAlign: 'center' },
   tester: { gap: spacing.sm, borderWidth: 1, borderStyle: 'dashed' },
   testerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

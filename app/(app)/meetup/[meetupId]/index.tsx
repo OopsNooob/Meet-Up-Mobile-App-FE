@@ -123,11 +123,14 @@ export default function MeetupDetailScreen() {
   const meetup = useMemo(() => {
     if (!rawMeetup) return null;
     const overriddenStatus =
-      scheduleOverride?.meetupStatus === 'cancelled'
+      USE_MOCK_API && scheduleOverride?.meetupStatus === 'cancelled'
         ? ('cancelled' as const)
         : rawMeetup.status;
     const overriddenScheduledAt =
-      scheduleOverride && scheduleOverride.rescheduleCount > 0 && scheduleOverride.scheduledAt
+      USE_MOCK_API &&
+      scheduleOverride &&
+      scheduleOverride.rescheduleCount > 0 &&
+      scheduleOverride.scheduledAt
         ? scheduleOverride.scheduledAt
         : rawMeetup.scheduledAt;
 
@@ -369,6 +372,9 @@ export default function MeetupDetailScreen() {
       } else {
         void refresh();
       }
+      useSchedulingStore
+        .getState()
+        .setTimeSelection(meetup.id, false, updatedDetail?.scheduledAt ?? newScheduledAtIso);
       setRescheduleVisible(false);
       toast.show(t('scheduling.toast.time_saved'), { tone: 'success' });
     } catch (err) {
@@ -620,6 +626,7 @@ export default function MeetupDetailScreen() {
         <MeetupScheduleSection
           meetupId={meetup.id}
           poll={timePoll}
+          scheduledAt={meetup.scheduledAt}
           myId={myId}
           isOrganizer={isOrganizer}
           canParticipate={isOrganizer || myStatus === 'accepted'}

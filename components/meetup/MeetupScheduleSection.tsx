@@ -25,6 +25,8 @@ export function TimePollPhaseBadge({ phase }: { phase: TimePollPhase }) {
 export interface MeetupScheduleSectionProps {
   meetupId: string;
   poll: MeetupTimePoll;
+  /** Giờ hẹn chính thức hiện tại của meetup (`meetup.scheduledAt`), ưu tiên hơn poll lịch sử */
+  scheduledAt?: string | null;
   myId: string | null;
   isOrganizer: boolean;
   /** Đã tham gia (accepted) hoặc là host → được bình chọn */
@@ -37,12 +39,18 @@ export interface MeetupScheduleSectionProps {
 /**
  * FE-30 — khối **Giờ hẹn** trên chi tiết meetup, tách riêng với khối Địa điểm để người dùng phân biệt hai quyết định.
  */
-export function MeetupScheduleSection({ meetupId, poll, myId, isOrganizer, canParticipate, active, now }: MeetupScheduleSectionProps) {
+export function MeetupScheduleSection({ meetupId, poll, scheduledAt, myId, isOrganizer, canParticipate, active, now }: MeetupScheduleSectionProps) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
   const locale = i18n.language;
   const phase = getTimePollPhase(poll, now);
   const chosen = getFinalizedOption(poll);
+  const officialTime = scheduledAt ?? chosen?.startsAt ?? null;
+  const isRescheduledAfterPoll = Boolean(
+    scheduledAt &&
+      chosen &&
+      Math.abs(new Date(scheduledAt).getTime() - new Date(chosen.startsAt).getTime()) >= 60_000,
+  );
   const myCount = getMyOptionIds(poll, myId).length;
   const tz = formatTimezoneLabel();
   const openPoll = () => router.push(routes.meetupTimePoll(meetupId));
@@ -57,9 +65,16 @@ export function MeetupScheduleSection({ meetupId, poll, myId, isOrganizer, canPa
         <TimePollPhaseBadge phase={phase} />
       </View>
 
-      {phase === 'finalized' && chosen ? (
+      {phase === 'finalized' && officialTime ? (
         <>
-          <Text style={[styles.bigTime, { color: colors.text }]}>{formatMeetupDateTime(chosen.startsAt, locale)}</Text>
+          <Text style={[styles.bigTime, { color: colors.text }]}>{formatMeetupDateTime(officialTime, locale)}</Text>
+          {isRescheduledAfterPoll && chosen && (
+            <Text style={[styles.meta, { color: colors.subtext }]}>
+              {t('time_poll.section.rescheduled_from_poll', {
+                time: formatMeetupDateTime(chosen.startsAt, locale),
+              })}
+            </Text>
+          )}
           <Text style={[styles.meta, { color: colors.subtext }]}>{t('time_poll.timezone_note', { tz })}</Text>
         </>
       ) : (

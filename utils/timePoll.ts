@@ -1,15 +1,54 @@
 import type { TFunction } from 'i18next';
 import type { MeetupTimePollResponse } from '@/types/api';
-import type { MeetupTimePoll, TimePollError, TimePollOption, TimePollPhase } from '@/types/timePoll';
+import type { MeetupDetail } from '@/types/meetup';
+import {
+  TIME_POLL_ERROR_CODES,
+  type MeetupTimePoll,
+  type TimePollError,
+  type TimePollOption,
+  type TimePollPhase,
+} from '@/types/timePoll';
 import { formatMeetupDate, formatMeetupTime } from '@/utils/meetup';
 
 const MINUTE_MS = 60_000;
+const TIME_POLL_ERROR_CODE_SET = new Set<string>(TIME_POLL_ERROR_CODES);
 
 /** Chính xác tới phút — 2 khung giờ cùng phút coi là trùng */
 export const toMinuteKey = (d: Date) => Math.floor(d.getTime() / MINUTE_MS);
 
 export function isTimePollError(err: unknown): err is TimePollError {
-  return typeof err === 'object' && err !== null && typeof (err as TimePollError).code === 'string';
+  if (typeof err !== 'object' || err === null) return false;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' && TIME_POLL_ERROR_CODE_SET.has(code);
+}
+
+export interface TimePollDeadlineAdjustments {
+  adjustInvitationDeadline: boolean;
+  clearVoteDeadline: boolean;
+  invitationDeadlineAt?: string;
+  voteDeadlineAt?: null;
+}
+
+export function resolveTimePollDeadlineAdjustments(
+  meetup: Pick<MeetupDetail, 'invitationDeadlineAt' | 'voteDeadlineAt' | 'placeSelectionMode'>,
+  chosenStartsAtIso: string,
+): TimePollDeadlineAdjustments {
+  const chosenMs = new Date(chosenStartsAtIso).getTime();
+  const invMs = meetup.invitationDeadlineAt ? new Date(meetup.invitationDeadlineAt).getTime() : NaN;
+  const voteMs = meetup.voteDeadlineAt ? new Date(meetup.voteDeadlineAt).getTime() : NaN;
+  const adjustInvitationDeadline =
+    Number.isFinite(chosenMs) && Number.isFinite(invMs) && invMs > chosenMs;
+  const clearVoteDeadline =
+    meetup.placeSelectionMode !== 'DIRECT' &&
+    Number.isFinite(chosenMs) &&
+    Number.isFinite(voteMs) &&
+    voteMs > chosenMs;
+  return {
+    adjustInvitationDeadline,
+    clearVoteDeadline,
+    ...(adjustInvitationDeadline ? { invitationDeadlineAt: chosenStartsAtIso } : {}),
+    ...(clearVoteDeadline ? { voteDeadlineAt: null } : {}),
+  };
 }
 
 export function mapServerTimePoll(
