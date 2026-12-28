@@ -44,16 +44,22 @@ export interface MeetupTimePoll {
  */
 export type TimePollPhase = 'voting' | 'awaiting_host' | 'finalized';
 
-export type TimePollErrorCode =
-  | 'time_poll_not_found'
-  | 'time_poll_closed'
-  | 'time_poll_not_closed'
-  | 'time_poll_finalized'
-  | 'time_option_past'
-  | 'deadline_conflict'
-  | 'time_poll_unavailable'
-  | 'not_organizer'
-  | 'save_failed';
+export const TIME_POLL_ERROR_CODES = [
+  'time_poll_not_found',
+  'time_poll_closed',
+  'time_poll_not_closed',
+  'time_poll_finalized',
+  'time_option_past',
+  'deadline_conflict',
+  'time_poll_unavailable',
+  'not_organizer',
+  'round_mismatch',
+  'close_early_unavailable',
+  'network_error',
+  'save_failed',
+] as const;
+
+export type TimePollErrorCode = (typeof TIME_POLL_ERROR_CODES)[number];
 
 export interface TimePollError {
   code: TimePollErrorCode;

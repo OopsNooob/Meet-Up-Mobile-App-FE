@@ -2561,7 +2561,8 @@
       "my_count": "You picked {{count}} time(s)",
       "my_none": "You have not responded — you can still join",
       "place_after_time": "Confirm the meetup time to look for places.",
-      "waiting_host": "Waiting for the host to pick the official time."
+      "waiting_host": "Waiting for the host to pick the official time.",
+      "rescheduled_from_poll": "Rescheduled after poll (originally picked: {{time}})"
     },
     "action": {
       "vote": "Vote on free times",
@@ -2605,6 +2606,12 @@
       "sync_failed": "Time confirmed, but the meetup time could not be updated on the server yet. Pull to refresh later.",
       "create_failed": "Meetup created, but the time poll could not be created."
     },
+    "deadline_adjust": {
+      "title": "Deadlines will be adjusted",
+      "invitation_only": "The previous invitation deadline is later than this time and will be moved to {{time}}.",
+      "vote_only": "The previous place-voting deadline is later than this time and will be cleared.",
+      "both": "The invitation deadline will be moved to {{time}} and the previous place-voting deadline will be cleared."
+    },
     "errors": {
       "time_poll_not_found": "This meetup has no time poll.",
       "time_poll_closed": "The poll has closed — your choices were not saved.",
@@ -2612,8 +2619,11 @@
       "time_poll_finalized": "The meetup time is already confirmed.",
       "time_option_past": "This time has passed. Pick a future time.",
       "not_organizer": "Only the host can confirm the time.",
-      "deadline_conflict": "The poll deadline conflicts with the selected options or current time.",
+      "deadline_conflict": "The selected time conflicts with the invitation or place-voting deadline. Latest data has been refreshed — please confirm again.",
       "time_poll_unavailable": "The meetup time poll feature is not enabled on the server.",
+      "round_mismatch": "The meetup collection round just changed. Latest data has been refreshed — please try again.",
+      "close_early_unavailable": "Cannot close early and confirm right now because the meetup or collection round status changed.",
+      "network_error": "Network connection lost or timed out. Check your connection and try again.",
       "save_failed": "Could not save. Check your connection and try again."
     },
     "tester": {
@@ -2623,6 +2633,7 @@
       "fail_next_save": "Fail next save",
       "fail_next_save_on": "The next save will fail"
     },
-    "finalized_direct_message": "Meetup time is set. Return to meetup details to review or finalize your chosen place."
+    "finalized_direct_message": "Meetup time is set. Return to meetup details to review or finalize your chosen place.",
+    "finalized_rescheduled_message": "The meetup time has been changed to {{currentTime}}. Below are the original poll results ({{pollTime}})."
   }
 }

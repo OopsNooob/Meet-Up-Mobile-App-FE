@@ -83,7 +83,7 @@ export function MeetupCard({ meetup, isOrganizer, myStatus, onPress }: MeetupCar
               : t('time_poll.card.awaiting_host')
             : !chosenTime && schedulePending
               ? t('time_poll.phase.voting')
-              : formatMeetupDateTime(chosenTime ?? meetup.scheduledAt, locale)}
+              : formatMeetupDateTime(meetup.scheduledAt ?? chosenTime, locale)}
         </Text>
       </View>
       <View style={styles.meta}>

@@ -18,6 +18,7 @@ import { useMeetupDetail } from '@/hooks/useMeetupDetail';
 import { getActiveInviteeIds, meetupService, toMeetupError } from '@/services/meetupService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useMeetupStore } from '@/store/useMeetupStore';
+import { useSchedulingStore } from '@/store/useSchedulingStore';
 import type { MeetupDetail, MeetupFormValues } from '@/types/meetup';
 import { getMeetupErrorMessage, isMeetupSchedulePending } from '@/utils/meetup';
 
@@ -120,6 +121,11 @@ function EditForm({ meetup, onRefresh }: { meetup: MeetupDetail; onRefresh: () =
           placeId: values.selectedPlace.placeId,
         });
         useMeetupStore.getState().setDetail(updatedDetail);
+      }
+      await onRefresh();
+      const refreshedScheduledAt = useMeetupStore.getState().details[meetup.id]?.scheduledAt;
+      if (refreshedScheduledAt) {
+        useSchedulingStore.getState().setTimeSelection(meetup.id, false, refreshedScheduledAt);
       }
     } catch (err) {
       const error = toMeetupError(err);

@@ -23,12 +23,21 @@ interface TimePollState {
   finalize: (
     meetupId: string,
     optionId: string,
-    options?: { expectedCollectionCycle?: number },
+    options?: {
+      expectedCollectionCycle?: number;
+      invitationDeadlineAt?: string;
+      voteDeadlineAt?: string | null;
+    },
   ) => Promise<MeetupTimePoll>;
   closeEarlyAndFinalize: (
     meetupId: string,
     optionId: string,
-    options: { expectedRound: number; expectedCollectionCycle?: number },
+    options: {
+      expectedRound: number;
+      expectedCollectionCycle?: number;
+      invitationDeadlineAt?: string;
+      voteDeadlineAt?: string | null;
+    },
   ) => Promise<MeetupTimePoll>;
   devExpireNow: (meetupId: string) => Promise<void>;
   devAddSampleVotes: (meetupId: string) => Promise<void>;
