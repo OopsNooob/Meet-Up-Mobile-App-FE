@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MEETUP_RADIUS_MIN_M, MEETUP_RECOMMENDATION_MAX_RADIUS_M } from '@/constants/meetup';
 import i18n from '@/locales/i18n';
 import type { ApiError } from '@/services/apiClient';
 import { normalizeApiError } from '@/utils/apiError';
@@ -2559,7 +2560,10 @@ export const useRecommendationStore = create<RecommendationState>((set, get) => 
       const round = meetup.preferenceRound ?? state.preferenceRound ?? 1;
       const scheduleRevision = meetup.scheduleRevision ?? state.scheduleRevision ?? 0;
       const collectionCycle = meetup.collectionCycle ?? state.collectionCycle ?? 1;
-      const radiusMeters = Math.min(10000, Math.max(100, meetup.searchRadiusM || 5000));
+      const radiusMeters = Math.min(
+        MEETUP_RECOMMENDATION_MAX_RADIUS_M,
+        Math.max(MEETUP_RADIUS_MIN_M, meetup.searchRadiusM || 5000)
+      );
       const scopeFields =
         requestedMode === 'refresh'
           ? {

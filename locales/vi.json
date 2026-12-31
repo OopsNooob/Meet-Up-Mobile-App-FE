@@ -100,7 +100,6 @@
       "place_type": "Loại địa điểm",
       "radius": "Bán kính tìm địa điểm",
       "radius_hint": "Gợi ý địa điểm nằm trong bán kính này quanh vị trí của nhóm.",
-      "radius_recommendation_cap_hint": "Lưu ý: Meetup lưu được tới 50 km, nhưng lượt gợi ý địa điểm nhóm của máy chủ hiện giới hạn tối đa {{maxRec}}.",
       "members": "Thành viên",
       "members_selected": "Đã chọn {{count}} người",
       "members_more": "+{{count}} người khác",

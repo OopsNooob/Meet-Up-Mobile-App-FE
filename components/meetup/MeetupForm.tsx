@@ -10,7 +10,6 @@ import {
   MEETUP_RADIUS_MAX_M,
   MEETUP_RADIUS_MIN_M,
   MEETUP_RADIUS_OPTIONS_M,
-  MEETUP_RECOMMENDATION_MAX_RADIUS_M,
   MEETUP_TITLE_MAX_LENGTH,
 } from '@/constants/meetup';
 import { useTheme } from '@/hooks/useTheme';
@@ -362,13 +361,6 @@ export function MeetupForm({ initialValues, submitLabel, onSubmit, mode, schedul
               label={t('meetup.form.radius')}
             />
             <Text style={[styles.hint, { color: colors.placeholder }]}>{t('meetup.form.radius_hint')}</Text>
-            {values.searchRadiusM > MEETUP_RECOMMENDATION_MAX_RADIUS_M && (
-              <Text style={[styles.hint, { color: colors.warning }]}>
-                {t('meetup.form.radius_recommendation_cap_hint', {
-                  maxRec: formatRadius(MEETUP_RECOMMENDATION_MAX_RADIUS_M, locale),
-                })}
-              </Text>
-            )}
             {fieldError('searchRadiusM') && <Text style={[styles.error, { color: colors.danger }]}>{fieldError('searchRadiusM')}</Text>}
           </View>
         </>

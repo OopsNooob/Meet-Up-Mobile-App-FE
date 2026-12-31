@@ -100,7 +100,6 @@
       "place_type": "Place type",
       "radius": "Place search radius",
       "radius_hint": "Suggested places will be within this radius around the group.",
-      "radius_recommendation_cap_hint": "Note: Meetups can save up to 50 km, while group recommendation runs are currently capped at {{maxRec}} by the server.",
       "members": "Members",
       "members_selected": "{{count}} selected",
       "members_more": "+{{count}} more",
